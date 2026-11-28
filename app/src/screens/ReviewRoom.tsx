@@ -5,7 +5,7 @@ import { StateBlock } from '../components/StateBlock';
 import { hostCopy } from '../i18n/host';
 import { LIVE } from '../live/reads';
 import { hrefFor } from '../nav/routes';
-import { findPr, reviewRoomViewFor } from '../view/githubReadView';
+import { findPr, reviewRoomViewIn } from '../view/githubReadView';
 import '../styles/screens/review.css';
 import { ReviewInspector } from './review/ReviewInspector';
 import { ReviewList } from './review/ReviewList';
@@ -24,7 +24,7 @@ interface Props {
 export function ReviewRoom({ sourceId, number }: Props) {
   const { lang, shell } = useApp();
   const r = hostCopy('PORTFOLIO_COPY', lang).review;
-  const v = useMemo(() => (LIVE ? null : reviewRoomViewFor(window.location.search)), []);
+  const v = useMemo(() => reviewRoomViewIn(LIVE, window.location.search), []);
   const selected = v && sourceId !== undefined && number !== undefined ? findPr(v, sourceId, number) : undefined;
   const asked = sourceId !== undefined && number !== undefined;
 

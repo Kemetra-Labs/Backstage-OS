@@ -3,7 +3,8 @@
 // The question it answers (BACK-119 preflight §5): which pull requests are open, which are drafts, how long has each gone
 // without an update, and can the list be trusted as complete as of when it was read.
 import { describe, expect, it } from 'vitest';
-import { FIXTURE_NOW, findPr, reviewRoomView, reviewRoomViewFor, type ReviewRoomView } from './githubReadView';
+import { hostCopy } from '../i18n/host';
+import { FIXTURE_NOW, findPr, reviewRoomView, reviewRoomViewFor, reviewRoomViewIn, type ReviewRoomView } from './githubReadView';
 
 const SRC_A = '00000000-0000-4000-8000-0000000000b1';
 const SRC_B = '00000000-0000-4000-8000-0000000000b2';
@@ -97,6 +98,19 @@ describe('source states: unknown is never healthy', () => {
     expect(prs(v)).toEqual([]);
   });
 
+  it('a read with no usable time (future or missing) shows no pull request and never claims a whole or empty list', () => {
+    for (const lastReadAt of ['2026-11-26T00:00:00.000Z', null]) {
+      const v = reviewRoomView(body([src({ lastReadAt })]));
+      expect(v.sources[0]!.row.status, String(lastReadAt)).toBe('unknown');
+      expect(prs(v)).toEqual([]);
+      expect(v.sources[0]!.row.pullRequests.kind, String(lastReadAt)).toBe('notRead');
+    }
+  });
+
+  it('the stale seed never throws on a body with an unreadable time', () => {
+    expect(() => reviewRoomViewFor('?github=stale', FIXTURE_NOW, 'fixture', body([src({ lastReadAt: 'bad', items: [pr(1, { updatedAt: 'bad' })] })]))).not.toThrow();
+  });
+
   it('a malformed or empty answer is said as such, never as an empty room', () => {
     expect(reviewRoomViewFor('?github=malformed')).toMatchObject({ state: 'unreadable', project: null, demo: true });
     expect(reviewRoomViewFor('?github=empty')).toMatchObject({ state: 'empty', project: null, demo: true });
@@ -125,11 +139,31 @@ describe('links and origin', () => {
   });
 });
 
+describe('live mode (no read exists yet, BACK-120)', () => {
+  it('the screen gets no view at all in live mode, whatever the address says, so nothing is shown or requested', () => {
+    expect(reviewRoomViewIn(true, '')).toBeNull();
+    expect(reviewRoomViewIn(true, '?github=stale')).toBeNull();
+    expect(reviewRoomViewIn(false, '')?.demo).toBe(true);
+  });
+});
+
 describe('selection', () => {
   it('finds one pull request by source and number, and nothing for a pull request the read does not hold', () => {
     const v = reviewRoomView();
     expect(findPr(v, SRC_A, 14)?.number).toBe(14);
     expect(findPr(v, SRC_A, 999)).toBeUndefined();
     expect(findPr(v, 'nope', 12)).toBeUndefined();
+  });
+});
+
+describe('time without an update, in words', () => {
+  it('rounds down, so 3 h 50 min never reads as 4 h, and long waits read in days', () => {
+    for (const lang of ['en', 'ar'] as const) {
+      const idle = hostCopy('PORTFOLIO_COPY', lang).review.idle;
+      expect(idle(230)).toContain('{3}');
+      expect(idle(89)).toContain('{1}');
+      expect(idle(7 * 24 * 60)).toContain('{7}');
+    }
+    expect(hostCopy('PORTFOLIO_COPY', 'en').review.idle(7 * 24 * 60)).toBe('{7} d without an update');
   });
 });

@@ -119,7 +119,11 @@ type Source = { state: string; reason: string | null; lastReadAt: string | null;
 type Body = { projects: { sources: Source[] }[] };
 
 const STALE_SHIFT_MS = 3 * 60 * 60_000;
-const earlier = (iso: string): string => new Date(Date.parse(iso) - STALE_SHIFT_MS).toISOString();
+/** Three hours earlier; a value that is not a time is left as it is (the parser then reads it as unknown). */
+const earlier = (iso: string): string => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? iso : new Date(t - STALE_SHIFT_MS).toISOString();
+};
 
 /** Every source of a deep copy of `base`, changed in place (lists left as they were: a failed read must hide them). */
 function everySource(base: unknown, change: (s: Source) => void): unknown {
@@ -242,7 +246,10 @@ export function reviewRoomView(body: unknown = PROJECT_BODY, now: Date = FIXTURE
         link: url && !isInertLink(url, synthetic) ? url : null,
       }];
     });
-    return { row: sourceRow(s), prs };
+    const row = sourceRow(s);
+    // A read with no usable time yields no evidence: its list is not read either, never "whole" beside an empty room.
+    const usable = row.status === 'current' || row.status === 'stale';
+    return { row: usable ? row : { ...row, pullRequests: countDisplay({ ...s.pullRequests, value: null }) }, prs };
   });
   return { state: 'ok', demo: synthetic, incomplete, project: { id: p.id, name: p.name }, sources };
 }
@@ -250,6 +257,12 @@ export function reviewRoomView(body: unknown = PROJECT_BODY, now: Date = FIXTURE
 /** One pull request of the room by repository and number; undefined when the latest read does not hold it. */
 export const findPr = (v: ReviewRoomView, sourceId: string, number: number): ReviewPr | undefined =>
   v.sources.find((s) => s.row.id === sourceId)?.prs.find((p) => p.number === number);
+
+/**
+ * What the screen shows: in live mode nothing at all (no read for the room exists yet, BACK-120, so nothing is requested and no
+ * fixture is dressed up as live); otherwise the fixture view for the address.
+ */
+export const reviewRoomViewIn = (live: boolean, search: string): ReviewRoomView | null => (live ? null : reviewRoomViewFor(search));
 
 /** The room's view for a URL. As githubReadViewFor: the review seed applies to the fixture only and is ignored in live mode. */
 export function reviewRoomViewFor(search: string, now: Date = FIXTURE_NOW, origin: ReadOrigin = 'fixture', body: unknown = PROJECT_BODY): ReviewRoomView {

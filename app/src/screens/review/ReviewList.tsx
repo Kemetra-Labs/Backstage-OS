@@ -43,6 +43,7 @@ export function ReviewList({ view, selected }: Props) {
                 <bdi dir="ltr" className="rv-no">#{p.number}</bdi> <bdi>{p.title}</bdi>
               </a>
               <span className="rv-pr-meta">
+                {p.open !== true && <><span data-state={p.open === null ? 'unknown' : 'closed'}>{r.state[p.open === null ? 'unknown' : 'closed']}</span> · </>}
                 <span data-draft={p.draft}>{r.draft[p.draft]}</span> · <Text s={r.idle(p.idleMinutes)} />
               </span>
             </li>

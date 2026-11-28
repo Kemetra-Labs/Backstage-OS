@@ -78,7 +78,7 @@ export interface ReviewCopy {
   /** Time from the last update to the read; null when unknown. */
   readonly idle: (minutes: number | null) => string;
   readonly fields: {
-    readonly number: string; readonly state: string; readonly draft: string; readonly idle: string; readonly record: string; readonly link: string;
+    readonly state: string; readonly draft: string; readonly idle: string; readonly record: string; readonly link: string;
   };
   readonly noLink: string;
   readonly viewOnGitHub: string;
@@ -201,10 +201,11 @@ const en: PortfolioCopy = {
     idle: (m) => (m === null ? 'Time since update unknown'
       : m < 1 ? 'Updated at the read'
       : m < 60 ? `{${m}} min without an update`
-      : `{${Math.round(m / 60)}} h without an update`),
-    fields: { number: 'Pull request', state: 'State', draft: 'Draft', idle: 'Since last update', record: 'Record', link: 'Link' },
+      : m < 1440 ? `{${Math.floor(m / 60)}} h without an update`
+      : `{${Math.floor(m / 1440)}} d without an update`),
+    fields: { state: 'State', draft: 'Draft', idle: 'Since last update', record: 'Record', link: 'Link' },
     noLink: 'No link: demo data is never followable',
-    viewOnGitHub: 'View on GitHub',
+    viewOnGitHub: 'View on {GitHub}',
     verdictTitle: 'Review verdict and its evidence',
     verdictNote: 'No review or check was read, so the verdict stays unknown.',
     unobservedTitle: 'Not in the evidence',
@@ -325,8 +326,9 @@ const ar: PortfolioCopy = {
     idle: (m) => (m === null ? 'مدة عدم التحديث غير معروفة'
       : m < 1 ? 'حُدّث وقت القراءة'
       : m < 60 ? `{${m}} د دون تحديث`
-      : `{${Math.round(m / 60)}} س دون تحديث`),
-    fields: { number: 'طلب الدمج', state: 'الحالة', draft: 'مسودة', idle: 'منذ آخر تحديث', record: 'السجل', link: 'الرابط' },
+      : m < 1440 ? `{${Math.floor(m / 60)}} س دون تحديث`
+      : `{${Math.floor(m / 1440)}} ي دون تحديث`),
+    fields: { state: 'الحالة', draft: 'مسودة', idle: 'منذ آخر تحديث', record: 'السجل', link: 'الرابط' },
     noLink: 'لا رابط: البيانات التجريبية لا تُفتح أبدًا',
     viewOnGitHub: 'عرض على {GitHub}',
     verdictTitle: 'حكم المراجعة وأدلته',
