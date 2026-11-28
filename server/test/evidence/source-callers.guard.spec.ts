@@ -11,10 +11,13 @@ const SRC = resolve(process.cwd(), 'src');
 const WRITE_PATH_FILES = new Set(['evidence/evidence.repository.ts', 'ops/local-stack.ts']);
 // Sanctioned narrow callers (BACK-52 slice A): each may use ONLY the names listed, nothing else of the write paths.
 // The GitHub refresh runner is the one production caller of ingest; the operator connect command is the one caller
-// of connectSource outside the repository and the local seed. The scheduler goes through the runner and has no entry.
+// of connectSource outside the repository and the local seed. The scheduler and the one-shot refresh command
+// (ops/source-refresh.ts) go through the runner and have no entry.
 const NARROW_CALLERS = new Map<string, ReadonlySet<string>>([
   ['connectors/github/github.runner.ts', new Set(['ingest'])],
   ['ops/source-connect.ts', new Set(['connectSource'])],
+  // The operator revoke (BACK-52 activation, A3 b): the one caller of disconnectSource outside the repository.
+  ['ops/source-disconnect.ts', new Set(['disconnectSource'])],
 ]);
 const MINT_FILES = new Set(['evidence/source-approval.ts']);
 const WRITE_NAMES = new Set(['connectSource', 'reconnectSource', 'disconnectSource']);
@@ -93,14 +96,15 @@ describe('source write-path callers', () => {
     for (const name of [...WRITE_PATH_FILES, ...MINT_FILES, ...NARROW_CALLERS.keys()]) expect(files.has(name)).toBe(true);
   });
 
-  it('only the repository, the local stack and the two narrow BACK-52 callers use connect, reconnect, disconnect or ingest; only the definition mints a Reauthorization; src never imports test code', () => {
+  it('only the repository, the local stack and the three narrow BACK-52 callers use connect, reconnect, disconnect or ingest; only the definition mints a Reauthorization; src never imports test code', () => {
     expect(offendingFiles(files)).toEqual([]);
   });
 
-  it('lets the runner ingest and the connect command connect, and nothing more (self-test)', () => {
+  it('lets the runner ingest, the connect command connect and the disconnect command disconnect, and nothing more (self-test)', () => {
     const ok = new Map([
       ['connectors/github/github.runner.ts', 'await repo.ingest(ws, items);'],
       ['ops/source-connect.ts', 'await repo.connectSource(ws, u, i);'],
+      ['ops/source-disconnect.ts', 'await repo.disconnectSource(ws, u, id);'],
     ]);
     expect(offendingFiles(ok)).toEqual([]);
     const bad = new Map([
@@ -109,14 +113,12 @@ describe('source write-path callers', () => {
       ['connectors/github/github.scheduler.ts', 'await repo.ingest(ws, items);'],
       ['connectors/github/github.wiring.ts', 'await repo.connectSource(ws, u, i);'],
       ['ops/source-connect.ts ', 'await repo.reconnectSource(ws, u, i, r);'],
+      ['ops/source-connect.js', 'await repo.disconnectSource(ws, u, id);'],
+      ['ops/source-disconnect.ts', 'await repo.reconnectSource(ws, u, id, r); await repo.disconnectSource(ws, u, id);'],
+      ['ops/source-refresh.ts', 'await repo.disconnectSource(ws, u, id);'],
+      ['ops/source-refresh.ts ', 'const go = repo.ingest;'],
     ]);
-    expect(offendingFiles(bad)).toEqual([
-      'connectors/github/github.runner.ts',
-      'ops/source-connect.ts',
-      'connectors/github/github.scheduler.ts',
-      'connectors/github/github.wiring.ts',
-      'ops/source-connect.ts ',
-    ]);
+    expect(offendingFiles(bad)).toEqual([...bad.keys()]);
   });
 
   it('flags synthetic offenders however they are laid out (self-test)', () => {

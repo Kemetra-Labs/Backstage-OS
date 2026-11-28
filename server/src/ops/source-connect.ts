@@ -1,8 +1,9 @@
-// Operator command (BACK-52 slice A, decision T): `npm run source:connect` builds, then runs this.
-//   node dist/ops/source-connect.js
+// Operator command (BACK-52 slice A, decision T). In a checkout `npm run source:connect` builds, then runs this; the
+// production image has no build tools, so on the pilot host run the compiled file in the bff image instead:
+//   node dist/ops/source-connect.js   (host: dcm run --rm --no-deps --entrypoint node bff dist/ops/source-connect.js)
 // Connects the approved GitHub source(s) for the bound owner through EvidenceRepository.connectSource, so the BACK-131
 // policy decides (approved identity only, one project key, no second identity). It refuses unless every approved GitHub
-// entry pins a repository id (`github:owner/repo#id`), because the refresh runner will not read without it.
+// entry pins a repository id (`<project-key>=github:<owner>/<repo>#<id>`), because the refresh runner will not read without it.
 // It prints source ids only: no secret exists in its output. No HTTP route does this.
 import { basename } from 'node:path';
 import { WorkspaceResolver } from '../auth/workspace-resolver';
@@ -10,6 +11,7 @@ import { ConfigError, loadDatabaseConfig } from '../config/database-config';
 import { openDatabase } from '../db/open-database';
 import { ownerRefreshActor } from '../connectors/github/github.wiring';
 import { EvidenceRepository } from '../evidence/evidence.repository';
+import { NotVisibleError } from '../evidence/evidence.types';
 import { approvedSourceEntries, configuredApprovalPolicy, type ApprovedEntry } from '../evidence/source-approval';
 import type { RefreshActor } from '../connectors/github/github.scheduler';
 
@@ -26,7 +28,7 @@ export function githubEntriesToConnect(entries: readonly ApprovedEntry[]): Appro
   const github = entries.filter((e) => e.identity.provider === 'github');
   if (github.length === 0) throw new ConnectRefusedError('KAWALYS_APPROVED_SOURCES has no github entry to connect');
   if (github.some((e) => e.identity.repositoryId === undefined)) {
-    throw new ConnectRefusedError('every approved github entry must pin its repository id (github:owner/repo#id) before it is connected');
+    throw new ConnectRefusedError('every approved github entry must pin its repository id (<project-key>=github:<owner>/<repo>#<id>) before it is connected');
   }
   return github;
 }
@@ -45,9 +47,21 @@ export async function connectApprovedGithubSources(deps: ConnectDeps): Promise<s
   for (const { projectKey, identity } of entries) {
     const projectId =
       (await repo.projectIdByKey(target.workspaceId, projectKey)) ?? (await repo.createProject(target.workspaceId, target.actor, { key: projectKey, name: projectKey }));
-    ids.push(await repo.connectSource(target.workspaceId, target.actor, { projectId, provider: 'github', externalRef: identity.externalRef }));
+    ids.push(await connectOne(repo, target, projectId, identity.externalRef));
   }
   return ids;
+}
+
+/** One BACK-131 connect. Its refusal (NotVisibleError) becomes a fixed message, so the operator learns why, not just `failed`. */
+async function connectOne(repo: EvidenceRepository, target: RefreshActor, projectId: string, externalRef: string): Promise<string> {
+  try {
+    return await repo.connectSource(target.workspaceId, target.actor, { projectId, provider: 'github', externalRef });
+  } catch (err) {
+    if (!(err instanceof NotVisibleError)) throw err;
+    throw new ConnectRefusedError(
+      'the approved source cannot be connected: not approved for its project, bound elsewhere, or revoked (a reconnect needs a fresh owner sign-in)',
+    );
+  }
 }
 
 async function main(): Promise<void> {
