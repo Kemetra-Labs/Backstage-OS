@@ -289,7 +289,7 @@ op_run() { # extra env assignments (NAME=value ...), then the command file and i
   run_bounded 60 env ${envs[@]+"${envs[@]}"} docker compose -p "$PROJECT" -f "$COMPOSE_FILE_NATIVE" --env-file "$ENVF" run --rm --no-deps -T --entrypoint node bff "$@"
 }
 refused_with() { # $1 expected fixed text; the last op_run exited non-zero, did not time out, and printed it
-  [ "$BOUNDED_RC" -ne 0 ] && [ "$BOUNDED_RC" -ne 124 ] && grep -qF -- "$1" "$TMP/bounded.out"
+  [[ "$BOUNDED_RC" -ne 0 ]] && [[ "$BOUNDED_RC" -ne 124 ]] && grep -qF -- "$1" "$TMP/bounded.out"
 }
 check "running bff has the GitHub settings empty (passed through, nothing set)" bash -c '[ "$(docker exec "$0" sh -c "printf %s \"\$KAWALYS_APPROVED_SOURCES\$KAWALYS_GITHUB_APP_ID\$KAWALYS_GITHUB_REFRESH_MINUTES\"; env | grep -c ^KAWALYS_GITHUB_" | tr -d "\r")" = 4 ]' "$(dc ps -q bff)"
 check "empty settings: bff logged no GitHub scheduler line" bash -c '! docker logs "$0" 2>&1 | grep -qi github' "$(dc ps -q bff)"
