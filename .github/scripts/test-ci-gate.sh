@@ -10,16 +10,24 @@ FAIL=0
 
 # needs_json "<root> <app> <app_e2e> <live_e2e> <server> <g1>" <classify-result> then job=result[:ran] pairs.
 # A job given as "name=success" reports ran=true; "name=success:noran" reports no ran output.
+# Not delegated by default: DELEGATE=false and a skipped depot-result. Set DELEGATE, DR_RESULT, DR_APP and DR_SRV to change
+# that; DR_RESULT=missing leaves depot-result out of needs, DELEGATE=missing leaves delegate out of classify.
 needs_json() {
   local flags cres; read -r -a flags <<<"$1"; cres="$2"; shift 2
-  local jobs="" pair name rest result ran
+  local jobs="" pair name rest result ran dr_out del=""
   for pair in "$@"; do
     name="${pair%%=*}"; rest="${pair#*=}"; result="${rest%%:*}"
     if [[ "$rest" == *":noran" || "$result" != "success" ]]; then ran='{}'; else ran='{"ran":"true"}'; fi
     jobs="$jobs,\"$name\":{\"result\":\"$result\",\"outputs\":$ran}"
   done
-  printf '{"classify":{"result":"%s","outputs":{"root":"%s","app":"%s","app_e2e":"%s","live_e2e":"%s","server":"%s","g1":"%s","mode":"x","reason":"x"}}%s}' \
-    "$cres" "${flags[0]}" "${flags[1]}" "${flags[2]}" "${flags[3]}" "${flags[4]}" "${flags[5]}" "$jobs"
+  if [[ "${DR_RESULT:-skipped}" != "missing" ]]; then
+    dr_out='{}'
+    [[ -z "${DR_APP:-}${DR_SRV:-}" ]] || dr_out="{\"app_e2e\":\"${DR_APP:-}\",\"server\":\"${DR_SRV:-}\"}"
+    jobs="$jobs,\"depot-result\":{\"result\":\"${DR_RESULT:-skipped}\",\"outputs\":$dr_out}"
+  fi
+  [[ "${DELEGATE:-false}" == "missing" ]] || del=",\"delegate\":\"${DELEGATE:-false}\""
+  printf '{"classify":{"result":"%s","outputs":{"root":"%s","app":"%s","app_e2e":"%s","live_e2e":"%s","server":"%s","g1":"%s","mode":"x","reason":"x"%s}}%s}' \
+    "$cres" "${flags[0]}" "${flags[1]}" "${flags[2]}" "${flags[3]}" "${flags[4]}" "${flags[5]}" "$del" "$jobs"
 }
 
 check() {
@@ -82,6 +90,53 @@ check "live e2e succeeded without running its steps" fail "$(needs_json "$SRV" s
 check "live e2e ran although not selected" fail "$(needs_json "$NONEF" success   root=skipped app-check=skipped app-e2e=skipped live-e2e=success server=skipped g1=skipped)"
 check "live e2e missing from needs" fail "$(needs_json "$SRV" success   root=skipped app-check=skipped app-e2e=skipped server=success g1=skipped)"
 check "classifier did not report live_e2e (old classifier)" fail "$(needs_json "$SRV" success "${SERVER_ONLY[@]}" | sed 's/"live_e2e":"true",//')"
+# Depot delegation (docs/CI-DEPOT-RUNNERS.md). APP: app_e2e selected, server not. FULL: both selected.
+APP_DEPOT=(root=skipped app-check=success app-e2e=skipped live-e2e=success server=skipped g1=skipped)
+APP_FALLBACK=(root=skipped app-check=success app-e2e=success live-e2e=success server=skipped g1=skipped)
+FULL_DEPOT=(root=success app-check=success app-e2e=skipped live-e2e=success server=skipped g1=success)
+check "delegated: Depot success, GitHub-hosted skipped" pass \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=success DR_SRV=none needs_json "$APP" success "${APP_DEPOT[@]}")"
+check "delegated: both suites passed on Depot" pass \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=success DR_SRV=success needs_json "$FULL" success "${FULL_DEPOT[@]}")"
+check "delegated: Depot failure fails, even with a green GitHub-hosted run" fail \
+  "$(DELEGATE=true DR_RESULT=failure DR_APP=failure DR_SRV=none needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegated: Depot failure, GitHub-hosted skipped" fail \
+  "$(DELEGATE=true DR_RESULT=failure DR_APP=failure DR_SRV=none needs_json "$APP" success "${APP_DEPOT[@]}")"
+check "delegated: server failed on Depot, app passed there" fail \
+  "$(DELEGATE=true DR_RESULT=failure DR_APP=success DR_SRV=failure needs_json "$FULL" success "${FULL_DEPOT[@]}")"
+check "delegated: unavailable, fallback green" pass \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=unavailable DR_SRV=none needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegated: depot-result crashed without outputs, fallback green" pass \
+  "$(DELEGATE=true DR_RESULT=failure needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegated: depot-result timed out (cancelled), fallback green" pass \
+  "$(DELEGATE=true DR_RESULT=cancelled needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegated: malformed Depot output, fallback green" pass \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=maybe DR_SRV=none needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegated: unavailable, GitHub-hosted skipped" fail \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=unavailable DR_SRV=none needs_json "$APP" success "${APP_DEPOT[@]}")"
+check "delegated: unavailable, fallback failed" fail \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=unavailable DR_SRV=none needs_json "$APP" success \
+     root=skipped app-check=success app-e2e=failure live-e2e=success server=skipped g1=skipped)"
+check "delegated: fallback succeeded without running its steps" fail \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=unavailable DR_SRV=none needs_json "$APP" success \
+     root=skipped app-check=success app-e2e=success:noran live-e2e=success server=skipped g1=skipped)"
+check "delegated: Depot success claimed but depot-result did not succeed" fail \
+  "$(DELEGATE=true DR_RESULT=failure DR_APP=success DR_SRV=none needs_json "$APP" success "${APP_DEPOT[@]}")"
+check "delegated: depot-result missing from needs" fail \
+  "$(DELEGATE=true DR_RESULT=missing needs_json "$APP" success "${APP_DEPOT[@]}")"
+check "delegated: other suites still follow the normal rules" fail \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=success DR_SRV=none needs_json "$APP" success \
+     root=skipped app-check=skipped app-e2e=skipped live-e2e=success server=skipped g1=skipped)"
+check "delegated: unselected server must still be skipped" fail \
+  "$(DELEGATE=true DR_RESULT=success DR_APP=success DR_SRV=none needs_json "$APP" success \
+     root=skipped app-check=success app-e2e=skipped live-e2e=success server=success g1=skipped)"
+check "not delegated, but depot-result ran" fail \
+  "$(DR_RESULT=success DR_APP=success needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "not delegated, depot-result missing from needs" fail \
+  "$(DR_RESULT=missing needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegate is neither true nor false" fail "$(DELEGATE=yes needs_json "$APP" success "${APP_FALLBACK[@]}")"
+check "delegate missing (old classifier)" fail "$(DELEGATE=missing needs_json "$APP" success "${APP_FALLBACK[@]}")"
+
 check "empty needs" fail ""
 check "malformed needs" fail "{not json"
 

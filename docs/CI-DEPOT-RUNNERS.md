@@ -85,7 +85,7 @@ Merge protection for pull requests is unaffected by a Depot outage: PR runs neve
 
 ## Heavy CI on Depot for trusted PRs, `main` on GitHub-hosted only: rollout proposal (not implemented)
 
-Status: proposal, 2026-11-28, for owner approval. No workflow, setting, variable or spend changes until separately approved. Rollout step 2 (PR-A: `main` back to GitHub-hosted, chromium in 2 shards, static check) is implemented; steps 3 to 6 are not. It replaces the advisory-duplicate design merged in PR #203.
+Status: proposal, 2026-11-28, for owner approval. No workflow, setting, variable or spend changes until separately approved. Rollout step 2 (PR-A, #208: `main` back to GitHub-hosted, chromium in 2 shards, static check) is merged. Step 3 (PR-B: `ci-depot-pr.yml`, `depot-trust.sh`, `depot-result.sh`, the gate rules) is implemented with `DEPOT_PR_RUNNERS` unset, so nothing runs on Depot; steps 4 to 6 (owner settings, switch, verification) are not done. It replaces the advisory-duplicate design merged in PR #203.
 
 Goal (owner, 2026-11-28): get the most practical value out of the Depot allocation.
 - Depot runs the real heavy suites for trusted PRs. `main` runs on GitHub-hosted runners only (owner decision, 2026-11-28).
