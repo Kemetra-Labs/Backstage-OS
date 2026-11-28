@@ -60,4 +60,6 @@ The P1a task is narrow and read-only: list untested exports in a 2-file syntheti
 | **B. Separate low-privilege local account** | Create a standard (non-admin) Windows user that holds only the synthetic repo and its own Codex login. Run gate (b) from that account. | Reads are limited to what that account can read (OS-enforced by NTFS permissions). | Owner-only actions: create the account, and sign in to Codex there (a credential action under the delegation rules). |
 | Add-on to A or B: `[windows] sandbox = "elevated"` | Blocks writes and network for commands the agent runs | Does **not** limit reads | Owner-only: admin setup on the machine |
 
-**Recommendation (not a decision):** B, if the owner accepts the one-time setup cost, because it is the only option that bounds reads. A is acceptable only together with the synthetic-only scope (D-G6-5) and with the understanding that a stray read is detected, not prevented.
+**Owner decision (2026-11-28, BACK-167 comment 19252): Option B selected; Option A rejected.** The owner-operated isolation and readiness checklist is [`owner-runbook.md`](owner-runbook.md).
+
+**Recommendation at the time of writing:** B, if the owner accepts the one-time setup cost, because it is the only option that bounds reads. A is acceptable only together with the synthetic-only scope (D-G6-5) and with the understanding that a stray read is detected, not prevented.
