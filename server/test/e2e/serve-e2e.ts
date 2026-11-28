@@ -59,6 +59,18 @@ function startGrantHook(db: KawalysDb, projectId: string): Promise<Server> {
   const server = createServer((req, res) => {
     const done = (code: number) => { res.statusCode = code; res.end(); };
     const run = async (): Promise<void> => {
+      // BACK-61: read-only view of the audit row behind a decision, so the walk can compare it with what the API reports.
+      const auditMatch = /^\/audit\/decision\/([0-9a-f-]{36})$/.exec(req.url ?? '');
+      if (req.method === 'GET' && auditMatch) {
+        const { rows } = await db.admin.query(
+          `SELECT action, actor_user_id, target_type, request_id FROM kawalys.audit_events WHERE target_id = $1 AND action = 'decision.recorded'`,
+          [auditMatch[1]],
+        );
+        res.setHeader('content-type', 'application/json');
+        res.statusCode = 200;
+        res.end(JSON.stringify(rows));
+        return;
+      }
       if (req.method !== 'POST') return done(405);
       if (req.url === '/grants/revoke') await db.admin.query(`UPDATE kawalys.source_grants SET revoked_at = now() WHERE revoked_at IS NULL AND ${inProject}`, [projectId]);
       else if (req.url === '/grants/restore')
