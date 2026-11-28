@@ -24,7 +24,7 @@ for (const lang of LANGS) {
       await expect(c.locator('h3')).toHaveText(plain(k.cases[key]));
       await expect(c.locator('[data-step]')).toHaveText([plain(k.steps.deploy), plain(k.steps.error), plain(k.steps.ticket)].map((s) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
       // Every step names its source, in a left-to-right isolate.
-      await expect(c.locator('[data-step] .corr-status bdi')).toHaveText(['GitHub', 'Sentry', 'Jira']);
+      await expect(c.locator('[data-step] .corr-status bdi:first-child')).toHaveText(['GitHub', 'Sentry', 'Jira']);
     }
     expect(errors).toEqual([]);
   });
@@ -46,7 +46,7 @@ for (const lang of LANGS) {
     const hyp = c.locator('[data-link="deploy-error"]');
     await expect(hyp.locator('.corr-link-state')).toHaveText(k.linkState.hypothesis);
     await expect(hyp.locator('[data-truth]')).toHaveAttribute('data-truth', 'hypothesis');
-    await expect(hyp).toContainText(plain(k.noRule));
+    await expect(hyp).toContainText(plain(k.noRule['deploy-error']));
     await expect(c.locator('[data-chain-state]')).toHaveAttribute('data-chain-state', 'hypothesis');
     // Visibly different: the line style and the chip differ from the confirmed link beside it, not only the words.
     const style = (l: Locator) => l.evaluate((e) => {

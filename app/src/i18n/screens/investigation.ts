@@ -58,7 +58,10 @@ export interface InvestigationCopy {
     readonly ruleLabel: string;
     /** The written rule behind each link, in words (the fixture's rule text is English-only record data). */
     readonly rules: Readonly<Record<'deploy-error' | 'error-ticket', string>>;
-    readonly noRule: string;
+    /** Per link: why an unruled link is only inferred. */
+    readonly noRule: Readonly<Record<'deploy-error' | 'error-ticket', string>>;
+    /** A ruled link that is a hypothesis because a read behind it is not current. */
+    readonly notCurrent: string;
     readonly notClaimed: string;
   };
   /**
@@ -214,7 +217,11 @@ const en: InvestigationCopy = {
     },
     ruleLabel: 'Rule',
     rules: { 'deploy-error': 'The error events carry the deployed commit as their release tag', 'error-ticket': 'The ticket links the error issue' },
-    noRule: 'No written rule ties these: inferred from timing alone (the spike began {4} minutes after the deploy)',
+    noRule: {
+      'deploy-error': 'No written rule ties these: inferred from timing alone (the spike began {4} minutes after the deploy)',
+      'error-ticket': 'No written rule ties these: inferred from timing alone (the ticket was opened after the spike)',
+    },
+    notCurrent: 'A rule ties these, but a read behind this link is not current, so it is not proven now',
     notClaimed: 'Not claimed: a source this link rests on could not be read',
   },
   serverRecords: {
@@ -378,7 +385,11 @@ const ar: InvestigationCopy = {
     },
     ruleLabel: 'القاعدة',
     rules: { 'deploy-error': 'أحداث الخطأ تحمل الإيداع المنشور وسمًا لإصدارها', 'error-ticket': 'التذكرة تشير إلى مشكلة الخطأ' },
-    noRule: 'لا تربطهما قاعدة مكتوبة: مُستنتَج من التوقيت وحده (بدأ الارتفاع بعد النشر بـ {4} دقائق)',
+    noRule: {
+      'deploy-error': 'لا تربطهما قاعدة مكتوبة: مُستنتَج من التوقيت وحده (بدأ الارتفاع بعد النشر بـ {4} دقائق)',
+      'error-ticket': 'لا تربطهما قاعدة مكتوبة: مُستنتَج من التوقيت وحده (فُتحت التذكرة بعد الارتفاع)',
+    },
+    notCurrent: 'تربطهما قاعدة، لكن قراءة يستند إليها هذا الرابط ليست حديثة، فهو غير مُثبت الآن',
     notClaimed: 'غير مُدّعى: تعذّرت قراءة مصدر يستند إليه هذا الرابط',
   },
   serverRecords: {

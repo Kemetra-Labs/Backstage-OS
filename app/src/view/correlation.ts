@@ -1,14 +1,18 @@
 // BACK-182 (DIFF-02): the one rule for a cross-source link. Pure: the panel renders what this returns and never decides itself.
 // Built on the contract's rules (resolveLabel, effectiveFreshness), so a link is held to the same evidence standard as a verdict.
-import { effectiveFreshness, resolveLabel } from '../contract/rules';
+import { effectiveFreshness, freshnessOf, resolveLabel } from '../contract/rules';
 import type { DisplayLabel, EvidenceReference } from '../contract/types';
 import type { CaseKey, CorrelationCase, CorrelationLink, CorrelationStep, StepKey } from '../fixture/correlation';
 
 /** A link as displayed, in truth-label words: correlated is a confirmed link, hypothesis is inferred, unknown is not claimed. */
 export type LinkState = 'correlated' | 'hypothesis' | 'unknown';
 
-/** Read now: there is an observation and its source is reachable. A source that is down proves nothing, even with a last read held. */
-const isReadNow = (e: EvidenceReference): boolean => e.observation?.source.connectivity === 'reachable';
+/**
+ * Read now: there is an observation, its source is reachable, and that source has a good read (freshnessOf is not unknown). A source
+ * that is down proves nothing, even with a last read held; a reachable source that was never read proves nothing either.
+ */
+const isReadNow = (e: EvidenceReference): boolean =>
+  e.observation?.source.connectivity === 'reachable' && freshnessOf(e.observation.source) !== 'unknown';
 
 const isCurrentObserved = (e: EvidenceReference): boolean =>
   isReadNow(e) && resolveLabel(e) === 'observed' && effectiveFreshness(e) === 'current';

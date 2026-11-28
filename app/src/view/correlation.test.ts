@@ -25,6 +25,8 @@ describe('BACK-182 correlation fixture', () => {
         expect(e.observation?.source.synthetic).toBe(true);
         expect(e.observation?.sourceUrl).toMatch(/\.example\.invalid\//);
         expect(e.id).toMatch(/^C-\d-/);
+        // The panel applies no persona scoping, so every fixture record must be visible to every persona.
+        expect(e.visibility).toBe('all');
       }
     }
   });
@@ -80,7 +82,7 @@ describe('BACK-182 regression: a down source never produces a confirmed link', (
     expect(stepLabel(c.steps[1]!.evidence)).toBe('unknown');
   });
 
-  it('the shipped down case keeps a ruled link on a down source, so the guard is what stops it, not a missing rule', () => {
+  it('the shipped down case keeps a ruled link on a down source, and the connectivity guard makes it unknown, not a hypothesis', () => {
     const down = byKey('down');
     expect(down.links[0]!.evidence.rule).toBeTruthy();
     expect(down.links[0]!.evidence.observation?.source.connectivity).toBe('unavailable');
@@ -102,6 +104,12 @@ describe('BACK-182 edges of the rule', () => {
     expect(linkState(deploy, error, { ...ruled, rule: '  ' })).toBe('hypothesis');
   });
 
+  it('a reachable source that was never read is unknown, not observed and not a hypothesis', () => {
+    const neverRead = { ...error, observation: { ...error.observation!, source: { ...error.observation!.source, lastSuccessAt: null, ageMinutes: null } } };
+    expect(stepLabel(neverRead)).toBe('unknown');
+    expect(linkState(deploy, neverRead, ruled)).toBe('unknown');
+  });
+
   it('a link whose own read is missing is unknown', () => {
     expect(linkState(deploy, error, { ...ruled, observation: null, notReadReason: 'unavailable' })).toBe('unknown');
   });
@@ -119,6 +127,8 @@ describe('BACK-182 copy, EN and AR', () => {
       const k = INVESTIGATION[lang].correlation;
       for (const key of ['confirmed', 'hypothesis', 'down'] as const) expect(k.cases[key].trim()).not.toBe('');
       for (const key of ['deploy', 'error', 'ticket'] as const) expect(k.steps[key].trim()).not.toBe('');
+      for (const key of ['deploy-error', 'error-ticket'] as const) expect(k.noRule[key].trim()).not.toBe('');
+      expect(k.notCurrent.trim()).not.toBe('');
       const linkWords = (['correlated', 'hypothesis', 'unknown'] as const).map((s) => k.linkState[s]);
       expect(new Set(linkWords).size).toBe(3);
       expect(k.title && k.lede && k.fixture).toBeTruthy();

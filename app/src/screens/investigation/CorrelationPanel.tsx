@@ -35,7 +35,8 @@ export function CorrelationPanel() {
 
   const linkBasis = (l: LinkView): string => {
     if (l.state === 'unknown') return k.notClaimed;
-    if (!l.evidence.rule) return k.noRule;
+    if (!l.evidence.rule?.trim()) return k.noRule[l.key];
+    if (l.state === 'hypothesis') return k.notCurrent;
     return `${k.ruleLabel}: ${k.rules[l.key]}`;
   };
 
@@ -52,8 +53,9 @@ export function CorrelationPanel() {
           <section key={v.key} className="corr-case" data-case={v.key} aria-labelledby={`corr-${v.key}`}>
             <h3 id={`corr-${v.key}`}><Text s={k.cases[v.key]} /></h3>
             <ol className="corr-chain">
-              {v.steps.map((s, i) => {
-                const l = v.links[i];
+              {v.steps.map((s) => {
+                // The link that leaves this step, looked up by its endpoint rather than by position.
+                const l = v.links.find((x) => x.from === s.key);
                 return (
                   <li key={s.key} className="corr-item">
                     <div className="corr-step" data-step={s.key} data-label={s.label}>
