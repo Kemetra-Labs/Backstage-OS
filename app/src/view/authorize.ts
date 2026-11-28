@@ -15,7 +15,7 @@ import { componentFacts } from '../domain/project';
 import { graphNodeFacts } from '../domain/project';
 
 /** True when this persona may not read the evidence item. The rule for evidence the canonical fixture does not own. */
-export const isWithheld = (e: EvidenceReference, persona: Persona): boolean =>
+export const isWithheld = (e: Pick<EvidenceReference, 'visibility'>, persona: Persona): boolean =>
   persona !== 'technical' && e.visibility === 'technical';
 
 type Keep = (e: EvidenceReference) => boolean;
