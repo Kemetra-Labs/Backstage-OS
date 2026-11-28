@@ -14,6 +14,8 @@ export type Route =
   | { readonly name: 'sources'; readonly view?: 'observatory'; readonly src?: Provider }
   | { readonly name: 'shadow' }
   | { readonly name: 'access' }
+  /** BACK-121: the Code Review Room; with a source id and a pull request number, that pull request is selected. */
+  | { readonly name: 'review'; readonly sourceId?: string; readonly number?: number }
   | { readonly name: 'notFound'; readonly path: string };
 
 export type RouteName = Route['name'];
@@ -90,6 +92,11 @@ export function parseHash(hash: string): Route {
       if (n === 2 && b === 'observatory') return { name: 'sources', view: 'observatory' };
       if (n === 3 && b === 'observatory' && isProvider(c)) return { name: 'sources', view: 'observatory', src: c };
       return notFound;
+    case 'review':
+      // BACK-121: `#/review` is the room; `#/review/<sourceId>/<number>` selects one pull request of one repository.
+      if (n === 1) return { name: 'review' };
+      if (n === 3 && b && c && /^[1-9][0-9]{0,8}$/.test(c)) return { name: 'review', sourceId: b, number: Number(c) };
+      return notFound;
     case 'shadow':
       // COG-07: the read-only shadow view of the cognitive core (committed fixture, no request).
       return n === 1 ? { name: 'shadow' } : notFound;
@@ -118,6 +125,7 @@ export function hrefFor(r: Route): string {
     case 'sources': return r.view ? (r.src ? `#/sources/observatory/${enc(r.src)}` : '#/sources/observatory') : '#/sources';
     case 'shadow': return '#/shadow';
     case 'access': return '#/access';
+    case 'review': return r.sourceId !== undefined && r.number !== undefined ? `#/review/${enc(r.sourceId)}/${r.number}` : '#/review';
     case 'notFound': return '#/';
   }
 }
@@ -127,6 +135,7 @@ export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 
   switch (r.name) {
     case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'agents': case 'sources': case 'access': return r.name;
     case 'evidence': return 'investigation';
+    case 'review': return 'portfolio';
     case 'decisions': case 'decision': return 'decisions';
     case 'shadow': case 'notFound': return null;
   }

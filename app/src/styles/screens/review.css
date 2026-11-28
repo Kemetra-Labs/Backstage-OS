@@ -1,0 +1,26 @@
+/* Code Review Room (BACK-121): a ledger list of repositories and pull requests beside a quiet inspector. Read states reuse the
+   Portfolio GitHub read colours (.pf-gh-status); nothing here is a health colour. Logical properties only, so RTL needs nothing. */
+.rv-main { min-width: 0; }
+.rv-project { margin: 0; color: var(--muted); font-size: 13.5px; }
+.rv-source { display: grid; gap: 6px; padding-top: 14px; min-width: 0; }
+.rv-source + .rv-source { border-block-start: 1px solid var(--line); margin-block-start: 8px; }
+.rv-source h3 { font-size: 16px; margin: 0; font-family: var(--f-mono); overflow-wrap: anywhere; }
+.rv-src-state, .rv-complete, .rv-none { margin: 0; font-size: 14px; }
+.rv-complete[data-complete="atLeast"] { color: var(--amber); }
+.rv-complete[data-complete="notRead"], .rv-none { color: var(--unk); }
+.rv-prs li { display: grid; gap: 2px 16px; padding: 8px 0; border-block-start: 1px dashed var(--line); min-width: 0; }
+.rv-prs li:first-child { border-block-start: 0; }
+.rv-prs a { overflow-wrap: anywhere; }
+.rv-prs a[aria-current="true"] { font-weight: 600; }
+.rv-no { font-family: var(--f-mono); }
+.rv-pr-meta { color: var(--muted); font-size: 13.5px; }
+.rv-pr-meta [data-draft="draft"] { color: var(--amber); }
+.rv-pr-meta [data-draft="unknown"] { color: var(--unk); }
+@media (min-width: 760px) { .rv-prs li { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; } }
+
+.rv-pr { display: grid; gap: 12px; min-width: 0; }
+.rv-pr h3 { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+.rv-pr h4 { font-size: 14px; margin: 4px 0 0; color: var(--ink-2); }
+.rv-pr .note { margin: 0; }
+.rv-unobserved > div { display: contents; }
+.rv-unobserved dd { color: var(--unk); }

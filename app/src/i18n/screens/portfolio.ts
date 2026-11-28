@@ -56,6 +56,36 @@ export interface PortfolioCopy {
     readonly component: string;
   };
   readonly provenance: { readonly from: string; readonly noProvider: string };
+  /** BACK-121: the read-only Code Review Room, a drill-down of the GitHub reads. No label here may name an action Kawalys cannot take. */
+  readonly review: ReviewCopy;
+}
+
+export interface ReviewCopy {
+  readonly title: string;
+  readonly lede: string;
+  /** The Portfolio's link to the room. */
+  readonly entry: string;
+  readonly demo: string;
+  readonly liveUnavailable: { readonly title: string; readonly body: string };
+  readonly listTitle: string;
+  readonly inspectorTitle: string;
+  readonly pick: { readonly title: string; readonly body: string };
+  readonly notInRead: { readonly title: string; readonly body: string };
+  readonly noPullRequests: string;
+  readonly complete: { readonly exact: (n: number) => string; readonly atLeast: (n: number) => string; readonly notRead: string };
+  readonly draft: Readonly<Record<'draft' | 'ready' | 'unknown', string>>;
+  readonly state: Readonly<Record<'open' | 'closed' | 'unknown', string>>;
+  /** Time from the last update to the read; null when unknown. */
+  readonly idle: (minutes: number | null) => string;
+  readonly fields: {
+    readonly state: string; readonly draft: string; readonly idle: string; readonly record: string; readonly link: string;
+  };
+  readonly noLink: string;
+  readonly viewOnGitHub: string;
+  readonly verdictTitle: string;
+  readonly verdictNote: string;
+  readonly unobservedTitle: string;
+  readonly unobserved: Readonly<Record<'review' | 'checks' | 'diff' | 'commits' | 'author', string>>;
 }
 
 const en: PortfolioCopy = {
@@ -144,6 +174,43 @@ const en: PortfolioCopy = {
     component: 'Component',
   },
   provenance: { from: 'from', noProvider: 'no provider read' },
+  review: {
+    title: 'Code Review Room',
+    lede: 'Which pull requests are open, which are drafts, how long each has gone without an update, and whether each list is complete as of its read. Read only: nothing here changes a pull request.',
+    entry: 'Code Review Room: pull requests by repository',
+    demo: 'Demo data: synthetic pull requests, not live',
+    liveUnavailable: {
+      title: 'Pull request evidence is not connected yet',
+      body: 'This room shows demo data only, so nothing is shown from the server. Until a real repository read exists, every pull request is unknown, not healthy.',
+    },
+    listTitle: 'Pull requests',
+    inspectorTitle: 'Selected pull request',
+    pick: { title: 'Pick a pull request', body: 'Choose one from the list to see its evidence and what was not read.' },
+    notInRead: {
+      title: 'Not in the latest read',
+      body: 'The latest read does not hold this pull request, so nothing about it is shown. That is unknown, not healthy.',
+    },
+    noPullRequests: 'No pull request in this read.',
+    complete: {
+      exact: (n) => `Whole list: {${n}} as of the read`,
+      atLeast: (n) => `At least {${n}}: more may exist`,
+      notRead: 'Not read: the list could not be read',
+    },
+    draft: { draft: 'Draft', ready: 'Not a draft', unknown: 'Draft state not read' },
+    state: { open: 'Open', closed: 'Closed', unknown: 'State not read' },
+    idle: (m) => (m === null ? 'Time since update unknown'
+      : m < 1 ? 'Updated at the read'
+      : m < 60 ? `{${m}} min without an update`
+      : m < 1440 ? `{${Math.floor(m / 60)}} h without an update`
+      : `{${Math.floor(m / 1440)}} d without an update`),
+    fields: { state: 'State', draft: 'Draft', idle: 'Since last update', record: 'Record', link: 'Link' },
+    noLink: 'No link: demo data is never followable',
+    viewOnGitHub: 'View on {GitHub}',
+    verdictTitle: 'Review verdict and its evidence',
+    verdictNote: 'No review or check was read, so the verdict stays unknown.',
+    unobservedTitle: 'Not in the evidence',
+    unobserved: { review: 'Review status', checks: 'Checks', diff: 'Diff', commits: 'Commits', author: 'Author' },
+  },
 };
 
 const ar: PortfolioCopy = {
@@ -232,6 +299,43 @@ const ar: PortfolioCopy = {
     component: 'المكوّن',
   },
   provenance: { from: 'من', noProvider: 'لا قراءة من مزوّد' },
+  review: {
+    title: 'غرفة مراجعة الشيفرة',
+    lede: 'أي طلبات الدمج مفتوحة، وأيها مسودات، وكم مضى على كل منها دون تحديث، وهل كل قائمة كاملة وقت قراءتها. للقراءة فقط: لا شيء هنا يغيّر طلب دمج.',
+    entry: 'غرفة مراجعة الشيفرة: طلبات الدمج حسب المستودع',
+    demo: 'بيانات تجريبية: طلبات دمج اصطناعية، ليست حية',
+    liveUnavailable: {
+      title: 'أدلة طلبات الدمج غير موصولة بعد',
+      body: 'تعرض هذه الغرفة بيانات تجريبية فقط، فلا يُعرض شيء من الخادم. إلى أن توجد قراءة حقيقية لمستودع، كل طلب دمج غير معروف، لا سليم.',
+    },
+    listTitle: 'طلبات الدمج',
+    inspectorTitle: 'طلب الدمج المحدد',
+    pick: { title: 'اختر طلب دمج', body: 'اختر واحدًا من القائمة لترى أدلته وما لم يُقرأ.' },
+    notInRead: {
+      title: 'ليس في آخر قراءة',
+      body: 'آخر قراءة لا تتضمن طلب الدمج هذا، فلا يُعرض عنه شيء. هذا غير معروف، لا سليم.',
+    },
+    noPullRequests: 'لا طلب دمج في هذه القراءة.',
+    complete: {
+      exact: (n) => `القائمة كاملة: {${n}} وقت القراءة`,
+      atLeast: (n) => `على الأقل {${n}}: قد يوجد المزيد`,
+      notRead: 'غير مقروء: تعذّرت قراءة القائمة',
+    },
+    draft: { draft: 'مسودة', ready: 'ليس مسودة', unknown: 'حالة المسودة غير مقروءة' },
+    state: { open: 'مفتوح', closed: 'مغلق', unknown: 'الحالة غير مقروءة' },
+    idle: (m) => (m === null ? 'مدة عدم التحديث غير معروفة'
+      : m < 1 ? 'حُدّث وقت القراءة'
+      : m < 60 ? `{${m}} د دون تحديث`
+      : m < 1440 ? `{${Math.floor(m / 60)}} س دون تحديث`
+      : `{${Math.floor(m / 1440)}} ي دون تحديث`),
+    fields: { state: 'الحالة', draft: 'مسودة', idle: 'منذ آخر تحديث', record: 'السجل', link: 'الرابط' },
+    noLink: 'لا رابط: البيانات التجريبية لا تُفتح أبدًا',
+    viewOnGitHub: 'عرض على {GitHub}',
+    verdictTitle: 'حكم المراجعة وأدلته',
+    verdictNote: 'لم تُقرأ أي مراجعة أو فحص، فيبقى الحكم غير معروف.',
+    unobservedTitle: 'غير موجود في الأدلة',
+    unobserved: { review: 'حالة المراجعة', checks: 'الفحوص', diff: 'الفروق', commits: 'الإيداعات', author: 'المؤلف' },
+  },
 };
 
 export const PORTFOLIO_COPY: Readonly<Record<Lang, PortfolioCopy>> = { en, ar };
