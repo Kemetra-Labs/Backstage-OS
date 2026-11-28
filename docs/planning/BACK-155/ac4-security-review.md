@@ -1,6 +1,6 @@
 # BACK-155 AC4: independent security review of K.Brain (2026-11-28)
 
-**Verdict: PASS for single-owner use, by code review.** The review found no critical, high or major findings, so this record contains no code change. Items 1 and 6 rest on reading the code and the migrations. The database specs that exercise RLS, grants and triggers at this code are PENDING in CI run 46193999728 (see "Cases run"). Until that run reports green, database-backed isolation counts as unverified. Two low findings and four limitations are recorded below as residuals. Following "Design for scale, build lean", none of them gets a ticket.
+**Verdict: PASS for single-owner use, by code review.** The review found no critical, high or major findings, so this record contains no code change. Items 1 and 6 rest on reading the code and the migrations. The database specs that exercise RLS, grants and triggers on this code passed in CI run 46193999728 (see "Cases run"). Two low findings and four limitations are recorded below as residuals. Following "Design for scale, build lean", none of them gets a ticket.
 
 ## Reviewed revision
 
@@ -66,7 +66,7 @@ REPRO {"q":"33 tokens","hidden":{"status":404,"reads":1},"visible":{"status":400
 REPRO {"q":"valid","hidden":{"status":404,"reads":1},"visible":{"status":200,"reads":1}}
 ```
 
-**Database specs (real PostgreSQL):** `cognition-db`, `second-project-db`, `memory-db` and `reasoning-db` run in the PR's CI. The push run for `9a7c6cc` (run 46191799058) skipped the server job, because that change touched only `app/`. The evidence for these specs is therefore a manual `ci.yml` run on this PR's branch. A manual run selects every job, so they run at the PR head: run [46193999728](https://github.com/Kemetra-Labs/Backstage-OS/actions/runs/46193999728), dispatched at head `5d59247`. Compared with `9a7c6cc`, the PR changes only this document (`main` has moved since): `git diff --quiet 9a7c6cc HEAD -- server app && echo IDENTICAL` prints `IDENTICAL`, so the code under test is the reviewed code. **Status when this was written: PENDING.** The result is recorded in a PR comment. Until it reports, these four specs count as NOT RUN.
+**Database specs (real PostgreSQL):** `cognition-db`, `second-project-db`, `memory-db` and `reasoning-db` run in the PR's CI. The push run for `9a7c6cc` (run 46191799058) skipped the server job, because that change touched only `app/`. The evidence for these specs is therefore a manual `ci.yml` run on this PR's branch. A manual run selects every job, so they run at the PR head: run [46193999728](https://github.com/Kemetra-Labs/Backstage-OS/actions/runs/46193999728), dispatched at head `5d59247`. Compared with `9a7c6cc`, the PR changes only this document (`main` has moved since): `git diff --quiet 9a7c6cc HEAD -- server app && echo IDENTICAL` prints `IDENTICAL`, so the code under test is the reviewed code. **Result: PASS.** The job `Server typecheck and tests (Node 24)` (job 141131247735, head `5d59247`) completed with `success`. That job runs `npm run check` (typecheck plus every server spec on real PostgreSQL; database specs are never skipped).
 
 ## Findings
 
