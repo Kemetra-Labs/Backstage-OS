@@ -43,6 +43,28 @@ export interface InvestigationCopy {
   };
   readonly notFound: { readonly title: string; readonly body: string };
   /**
+   * BACK-182 (DIFF-02): one fixture scenario, deploy -> error -> ticket, in three cases. A link is confirmed only when every source
+   * behind it was read, is current and a written rule ties them; otherwise a hypothesis, or unknown when a source is down.
+   */
+  readonly correlation: {
+    readonly title: string;
+    readonly lede: string;
+    readonly fixture: string;
+    readonly cases: Readonly<Record<'confirmed' | 'hypothesis' | 'down', string>>;
+    readonly steps: Readonly<Record<'deploy' | 'error' | 'ticket', string>>;
+    readonly linkState: Readonly<Record<'correlated' | 'hypothesis' | 'unknown', string>>;
+    readonly chainLabel: string;
+    readonly chain: Readonly<Record<'correlated' | 'hypothesis' | 'unknown', string>>;
+    readonly ruleLabel: string;
+    /** The written rule behind each link, in words (the fixture's rule text is English-only record data). */
+    readonly rules: Readonly<Record<'deploy-error' | 'error-ticket', string>>;
+    /** Per link: why an unruled link is only inferred. */
+    readonly noRule: Readonly<Record<'deploy-error' | 'error-ticket', string>>;
+    /** A ruled link that is a hypothesis because a read behind it is not current. */
+    readonly notCurrent: string;
+    readonly notClaimed: string;
+  };
+  /**
    * BACK-57 (owner decision 2026-11-26): records shaped like the server's answer, from committed synthetic files. Read states
    * only, never health; always demo data. The empty state reuses the BACK-62 evidence copy (COPY.noEvidence).
    */
@@ -180,6 +202,28 @@ const en: InvestigationCopy = {
     },
   },
   notFound: { title: 'Case not found', body: 'No investigation with this id exists in the demo data.' },
+  correlation: {
+    title: 'Correlation across sources: deploy, error, ticket',
+    lede: 'A link is confirmed only when every source behind it was read, is current and a written rule ties them. Otherwise it is a hypothesis, or unknown when a source it rests on is down.',
+    fixture: 'Fixture data: one synthetic scenario, not live',
+    cases: { confirmed: 'Case 1: every source agrees', hypothesis: 'Case 2: one link is inferred', down: 'Case 3: {Sentry} is down' },
+    steps: { deploy: 'Deploy of {stock-sync}', error: 'Error spike in {stock-sync}', ticket: 'Ticket opened for the errors' },
+    linkState: { correlated: 'Confirmed link', hypothesis: 'Not proven: a hypothesis', unknown: 'Unknown: link not claimed' },
+    chainLabel: 'Whole chain',
+    chain: {
+      correlated: 'Confirmed by every source',
+      hypothesis: 'Not proven: at least one link is a hypothesis',
+      unknown: 'Unknown: a source the chain rests on is down',
+    },
+    ruleLabel: 'Rule',
+    rules: { 'deploy-error': 'The error events carry the deployed commit as their release tag', 'error-ticket': 'The ticket links the error issue' },
+    noRule: {
+      'deploy-error': 'No written rule ties these: inferred from timing alone (the spike began {4} minutes after the deploy)',
+      'error-ticket': 'No written rule ties these: inferred from timing alone (the ticket was opened after the spike)',
+    },
+    notCurrent: 'A rule ties these, but a read behind this link is not current, so it is not proven now',
+    notClaimed: 'Not claimed: a source this link rests on could not be read',
+  },
   serverRecords: {
     title: 'Server-shaped demo records',
     lede: 'Records of a separate synthetic case, shaped like the Kawalys server\'s answer and read from a committed file. Nothing is requested. These are read states, not a health claim.',
@@ -326,6 +370,28 @@ const ar: InvestigationCopy = {
     },
   },
   notFound: { title: 'الحالة غير موجودة', body: 'لا يوجد تحقيق بهذا المعرّف في البيانات التجريبية.' },
+  correlation: {
+    title: 'الربط بين المصادر: نشر، خطأ، تذكرة',
+    lede: 'يُعدّ الرابط مؤكدًا فقط عندما تكون كل المصادر التي يستند إليها مقروءة وحديثة وتربطها قاعدة مكتوبة. وإلا فهو فرضية، أو مجهول عندما يتوقف مصدر يستند إليه.',
+    fixture: 'بيانات تجريبية: سيناريو واحد مصطنع، ليس مباشرًا',
+    cases: { confirmed: 'الحالة 1: كل المصادر متفقة', hypothesis: 'الحالة 2: رابط واحد مُستنتَج', down: 'الحالة 3: {Sentry} متوقف' },
+    steps: { deploy: 'نشر {stock-sync}', error: 'ارتفاع الأخطاء في {stock-sync}', ticket: 'فتح تذكرة لهذه الأخطاء' },
+    linkState: { correlated: 'رابط مؤكد', hypothesis: 'غير مُثبت: فرضية', unknown: 'مجهول: الرابط غير مُدّعى' },
+    chainLabel: 'السلسلة كاملة',
+    chain: {
+      correlated: 'مؤكدة من كل المصادر',
+      hypothesis: 'غير مُثبتة: رابط واحد على الأقل فرضية',
+      unknown: 'مجهولة: مصدر تستند إليه السلسلة متوقف',
+    },
+    ruleLabel: 'القاعدة',
+    rules: { 'deploy-error': 'أحداث الخطأ تحمل الإيداع المنشور وسمًا لإصدارها', 'error-ticket': 'التذكرة تشير إلى مشكلة الخطأ' },
+    noRule: {
+      'deploy-error': 'لا تربطهما قاعدة مكتوبة: مُستنتَج من التوقيت وحده (بدأ الارتفاع بعد النشر بـ {4} دقائق)',
+      'error-ticket': 'لا تربطهما قاعدة مكتوبة: مُستنتَج من التوقيت وحده (فُتحت التذكرة بعد الارتفاع)',
+    },
+    notCurrent: 'تربطهما قاعدة، لكن قراءة يستند إليها هذا الرابط ليست حديثة، فهو غير مُثبت الآن',
+    notClaimed: 'غير مُدّعى: تعذّرت قراءة مصدر يستند إليه هذا الرابط',
+  },
   serverRecords: {
     title: 'سجلات تجريبية بصيغة الخادم',
     lede: 'سجلات حالة اصطناعية منفصلة، بصيغة إجابة خادم {Kawalys}، مقروءة من ملف محفوظ. لا يُرسل أي طلب. هذه حالات قراءة، وليست حكمًا على السلامة.',

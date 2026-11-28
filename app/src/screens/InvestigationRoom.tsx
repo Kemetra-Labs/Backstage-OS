@@ -13,6 +13,7 @@ import { Text } from '../components/Text';
 import { hrefFor } from '../nav/routes';
 import { crumbTrail } from '../view/investigationView';
 import { investigationById } from '../view/world';
+import { CorrelationPanel } from './investigation/CorrelationPanel';
 import { RoomExtras } from './investigation/RoomExtras';
 import { ServerRecords } from './investigation/ServerRecords';
 import { hostCopy } from '../i18n/host';
@@ -116,6 +117,9 @@ export function InvestigationRoom({ persona, lang, copy }: Props) {
           </span>
         </div>
       </section>
+
+      {/* BACK-182: the fixture correlation scenario, deploy then error then ticket, in its three cases. */}
+      <CorrelationPanel />
 
       <RoomExtras id={meta.id} />
 
