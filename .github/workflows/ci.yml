@@ -133,7 +133,8 @@ jobs:
   # test count, and a WebKit test takes about 3x as long as a Chromium one in CI (run 45418356590: chromium 461 s for
   # 987 tests, webkit 1410 s for 978), so mixed shards came out at 5, 11 and 15 minutes of tests. Chromium runs in two jobs
   # and WebKit in three, so no shard is far above the others (chromium in one job had become the slowest, about 15 min on
-  # GitHub-hosted). Each project's shards cover all its tests, so the union is the whole suite. The gate sees one result for the matrix: success only if every job in it succeeded.
+  # GitHub-hosted). Each project's shards cover all its tests, so the union is the whole suite. The gate sees one result
+  # for the matrix: success only if every job in it succeeded.
   # This is the app's only browser suite (job id and name shortened in BACK-102): the standalone lens suite (app/e2e-v2, job
   # app-e2e-v2) retired with its entry in BACK-92 R4, and its checks were moved into app/e2e first.
   app-e2e:
