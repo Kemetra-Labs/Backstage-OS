@@ -38,6 +38,7 @@ jobs:
       g1: ${{ steps.classify.outputs.g1 }}
       mode: ${{ steps.classify.outputs.mode }}
       reason: ${{ steps.classify.outputs.reason }}
+      delegate: ${{ steps.delegate.outputs.delegate }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +49,7 @@ jobs:
         run: |
           bash .github/scripts/test-classify-changes.sh
           bash .github/scripts/test-ci-gate.sh
+          bash .github/scripts/test-depot.sh
           bash .github/scripts/check-workflow-runners.sh
 
       - name: Classify changed paths
@@ -63,6 +65,26 @@ jobs:
             *) BASE="" ;;
           esac
           bash .github/scripts/classify-changes.sh "$EVENT" "$BASE" HEAD | tee -a "$GITHUB_OUTPUT"
+
+      # Trusted PRs run app-e2e and server on Depot through ci-depot-pr.yml, and depot-result reads that result
+      # (docs/CI-DEPOT-RUNNERS.md). Off unless the repository variable DEPOT_PR_RUNNERS is `on`. Fails closed to false.
+      - name: Decide Depot delegation
+        id: delegate
+        env:
+          SWITCH: ${{ vars.DEPOT_PR_RUNNERS }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          APP_E2E: ${{ steps.classify.outputs.app_e2e }}
+          SERVER: ${{ steps.classify.outputs.server }}
+        run: |
+          out="$(bash .github/scripts/depot-trust.sh pr HEAD^1 HEAD)" || out="trusted=false"
+          echo "$out"
+          delegate=false
+          if grep -qx 'trusted=true' <<<"$out" && [[ "$APP_E2E" == true || "$SERVER" == true ]]; then delegate=true; fi
+          echo "delegate=$delegate" | tee -a "$GITHUB_OUTPUT"
 
   # Static prototype: index.html, js/, css/ and tests/ on chromium + webkit. playwright.config.js serves it with python.
   root:
@@ -128,6 +150,43 @@ jobs:
       - id: done
         run: echo "ran=true" >> "$GITHUB_OUTPUT"
 
+  # Trusted PRs only (classify delegate=true): waits for this attempt's ci-depot-pr.yml run on main and reports, per suite,
+  # success, failure or unavailable (docs/CI-DEPOT-RUNNERS.md, point 3). A Depot failure fails this job and is never retried
+  # away; anything else falls back to the GitHub-hosted app-e2e and server below. Reads the Actions API only.
+  depot-result:
+    name: Depot result (trusted PRs)
+    needs: classify
+    if: needs.classify.outputs.delegate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      app_e2e: ${{ steps.evaluate.outputs.app_e2e }}
+      server: ${{ steps.evaluate.outputs.server }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Wait for the Depot run and read its jobs
+        id: evaluate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+          WANT_APP: ${{ needs.classify.outputs.app_e2e }}
+          WANT_SRV: ${{ needs.classify.outputs.server }}
+        run: bash .github/scripts/depot-result.sh poll | tee -a "$GITHUB_OUTPUT"
+      - name: Fail on a Depot test failure (no fallback)
+        if: steps.evaluate.outputs.any_failure == 'true'
+        run: |
+          echo "A Depot job failed. Re-run failed jobs to re-test on GitHub-hosted runners." >&2
+          exit 1
+
   # Builds the app, then runs app/e2e against `vite preview`. As one step on chromium + webkit this took about 27 minutes,
   # so it runs on parallel runners (BACK-93), split by browser project and then by Playwright shard. Playwright shards by
   # test count, and a WebKit test takes about 3x as long as a Chromium one in CI (run 45418356590: chromium 461 s for
@@ -139,8 +198,10 @@ jobs:
   # app-e2e-v2) retired with its entry in BACK-92 R4, and its checks were moved into app/e2e first.
   app-e2e:
     name: App e2e (${{ matrix.project }}) ${{ matrix.shard }}/${{ matrix.shards }}
-    needs: classify
-    if: needs.classify.outputs.app_e2e == 'true'
+    needs: [classify, depot-result]
+    # Runs as before unless delegated; when delegated, only as the fallback (Depot result neither success nor failure).
+    # ci-depot-pr.yml runs the same matrix: keep both, and the job names in depot-result.sh, in step.
+    if: ${{ !cancelled() && needs.classify.outputs.app_e2e == 'true' && (needs.classify.outputs.delegate != 'true' || (needs.depot-result.outputs.app_e2e != 'success' && needs.depot-result.outputs.app_e2e != 'failure')) }}
     # GitHub-hosted on every event, main included (owner decision 2026-11-28, docs/CI-DEPOT-RUNNERS.md).
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -187,8 +248,8 @@ jobs:
   # using the Docker engine on the GitHub-hosted runner. No browsers, no secrets.
   server:
     name: Server typecheck and tests (Node 24)
-    needs: classify
-    if: needs.classify.outputs.server == 'true'
+    needs: [classify, depot-result]
+    if: ${{ !cancelled() && needs.classify.outputs.server == 'true' && (needs.classify.outputs.delegate != 'true' || (needs.depot-result.outputs.server != 'success' && needs.depot-result.outputs.server != 'failure')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -279,7 +340,7 @@ jobs:
   # The required check on main. Its name is the historic one so branch protection needs no change (BACK-93).
   gate:
     name: Playwright (chromium + webkit)
-    needs: [classify, root, app-check, app-e2e, live-e2e, server, g1]
+    needs: [classify, root, app-check, depot-result, app-e2e, live-e2e, server, g1]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
