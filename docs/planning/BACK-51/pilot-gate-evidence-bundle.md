@@ -95,7 +95,7 @@ Release 4 web: `sha256:58f356644715e2b30d379aa6d1be641617a9db0ad53a9320046539d58
 | R3 | Sign-off scope is the Personal Alpha subset only | Confirm |
 | R4 | Defer L1, L4, L5, L7 to gate D; real Descope verification and deployed HTTPS are now evidenced above | Approve |
 | O1 | Live Portfolio/Investigation/decision path on the pilot needs data in Neon (synthetic seed, or wait for the real GitHub read slice) | Seed synthetic data once, then run the live walk with the owner |
-| O3 | CI on `main` (push runs use Depot runners): the `server` and `app-e2e` jobs get no runner. The documented kill switch is the repository variable `DEPOT_RUNNERS=off` ([CI-DEPOT-RUNNERS.md](../../CI-DEPOT-RUNNERS.md)); then start a fresh `gh workflow run ci.yml --ref main` | Wait a short while and re-run once; if the pool is still down, set the variable (a repository setting, so your call) and re-run |
+| O3 | CI on `main` stalls or a heavy job gets no runner. Since Depot rollout PR-A every `ci.yml` job runs on GitHub-hosted `ubuntu-latest`; the old `DEPOT_RUNNERS` variable is no longer read ([CI-DEPOT-RUNNERS.md](../../CI-DEPOT-RUNNERS.md)) | Re-run once; if it still stalls, check githubstatus.com, then start a fresh `gh workflow run ci.yml --ref main` |
 | O2 | Font on `/sign-in`: the CSP blocks the Descope font (cosmetic fallback font). Fix = add `descopecdn.com` to `font-src` on the `/sign-in` matcher | Bundle into the next release; not urgent |
 
 **Operational follow-ups (not gate rows)**

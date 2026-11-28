@@ -1,9 +1,9 @@
-# CI on Depot runners (current state: trusted main only)
+# CI on Depot runners (current state: none; `main` back on GitHub-hosted)
 
-Status: live on `main` since PR #121 (merged 2026-11-26); every push run since then put `app-e2e` and `server` on `depot-ubuntu-24.04-4` (measured below). The runner-group pin in "Open verification" is still not confirmed from a Claude session (org admin scope missing). Tracker: BACK-112. A rollout proposal for the real heavy suites of trusted PRs on Depot, feeding the required gate, with `main` back on GitHub-hosted runners, is in "Heavy CI on Depot for trusted PRs" (not implemented). This page documents the `runs-on` routing in `.github/workflows/ci.yml` for the jobs `app-e2e` and `server`.
-Scope of the current routing (PR #121): infrastructure only. No test, shard, classifier, gate or job-name change. The repository stays public. Depot CI (`.depot/workflows`) is not used.
+Status: since PR-A (rollout step 2 below), no `ci.yml` job runs on Depot; `check-workflow-runners.sh` enforces it. The routing this page describes was live on `main` from PR #121 (merged 2026-11-26) until then, and is kept as history; every push run in that period put `app-e2e` and `server` on `depot-ubuntu-24.04-4` (measured below). The runner-group pin in "Open verification" is still not confirmed from a Claude session (org admin scope missing). Tracker: BACK-112. A rollout proposal for the real heavy suites of trusted PRs on Depot, feeding the required gate, with `main` back on GitHub-hosted runners, is in "Heavy CI on Depot for trusted PRs" (not implemented). The sections "What changed" to "Rollback" document that past `runs-on` routing for `app-e2e` and `server`; their kill switch and rollback steps no longer apply.
+Scope of that routing (PR #121): infrastructure only. No test, shard, classifier, gate or job-name change. The repository stays public. Depot CI (`.depot/workflows`) is not used.
 
-## What changed
+## What changed (history, PR #121 until PR-A)
 
 | Job | Pull requests, forks, other refs | Push to `main`, manual run on `main` |
 |---|---|---|
@@ -22,7 +22,7 @@ Also changed in those two jobs: `actions/checkout` now has `persist-credentials:
 
 `gate` and `classify` stay on GitHub-hosted runners so the required check `Playwright (chromium + webkit)` keeps being reported by the GitHub Actions app (check source app id 15368, as in branch protection) and a Depot outage can never remove it.
 
-## Security model
+## Security model (history, PR #121 until PR-A)
 
 1. **The routing expression is defence in depth, not the barrier.** Pull requests (same repo or fork) and `workflow_dispatch` from other branches resolve to `ubuntu-latest` through the ternary. But a pull request run reads `ci.yml` from its own merge ref, so a same-repo PR author, or a fork contributor after a maintainer's approval click, can write `runs-on: depot-ubuntu-24.04-4` unconditionally, and the ternary does nothing against that. **The only barrier for that case is item 2. It is an organization setting this session could not verify: do not merge until it is confirmed.**
 2. **Runner group allowlist (owner setting, NOT verified from this session).** The Depot runner group must restrict workflows to `Kemetra-Labs/Backstage-OS/.github/workflows/ci.yml@refs/heads/main`. With that pin, a run on `refs/pull/N/merge` or on a feature branch cannot use the group even if it asks for the label: the job waits unassigned and never runs (**UNVERIFIED** on this org; the proposal below relies on it only through the 10-minute `unavailable` rule, which then falls back). A stronger confirmation (needs a pushed branch, so it needs the owner's approval): open a throwaway same-repo PR whose workflow requests the Depot label unconditionally and check that its job stays queued, then close the PR.
@@ -70,7 +70,7 @@ depot jobs analytics --repo Kemetra-Labs/Backstage-OS --job "App e2e" --output j
 
 Record at least three runs. Compare with the GitHub-hosted baseline (run 45858400387, 2026-11-26): chromium 1034 s, WebKit shards 812, 860, 581 s, server 54 s, whole run 1061 s. Expected from the Depot CI pilot, **not yet measured on runners**: about 1.65x faster per job. Accept if test counts are unchanged (chromium 1242 passed + 59 skipped, WebKit 1225 passed + 76 skipped across shards; server 49 suites, 753 tests) and there are no new failures or flakes. Confirm Docker and Testcontainers work on the first `server` job.
 
-## Rollback
+## Rollback (history, PR #121 until PR-A)
 
 1. Fastest, no PR: set the repository variable and re-run.
    ```powershell
@@ -85,7 +85,7 @@ Merge protection for pull requests is unaffected by a Depot outage: PR runs neve
 
 ## Heavy CI on Depot for trusted PRs, `main` on GitHub-hosted only: rollout proposal (not implemented)
 
-Status: proposal, 2026-11-28, for owner approval. No workflow, setting, variable or spend changes until separately approved. It replaces the advisory-duplicate design merged in PR #203.
+Status: proposal, 2026-11-28, for owner approval. No workflow, setting, variable or spend changes until separately approved. Rollout step 2 (PR-A: `main` back to GitHub-hosted, chromium in 2 shards, static check) is implemented; steps 3 to 6 are not. It replaces the advisory-duplicate design merged in PR #203.
 
 Goal (owner, 2026-11-28): get the most practical value out of the Depot allocation.
 - Depot runs the real heavy suites for trusted PRs. `main` runs on GitHub-hosted runners only (owner decision, 2026-11-28).
