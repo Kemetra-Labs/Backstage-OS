@@ -30,16 +30,19 @@ export function HealthTriad({ triad, variant = 'panel', compact = false, healthC
   const health = copy.health[triad.health];
 
   if (variant === 'node') {
+    const healthCls = healthClass ? `verdict-health ${healthClass}` : 'verdict-health';
+    // The node form has no visible labels; screen readers get the panel form's labels (outside each data-dim value).
+    const sr = (label: string) => <span className="verdict-sr">{label}: </span>;
     return (
       <span className="verdict-node" data-verdict="">
-        <span className={`verdict-health${healthClass ? ` ${healthClass}` : ''}`} data-dim="health" data-health={triad.health}>{health}</span>
+        <span className={healthCls} data-dim="health" data-health={triad.health}>{health}</span>
         <span className="verdict-evidence">
           <span className={`fresh-${triad.freshness}`} data-dim="freshness">{freshness}</span>
           {triad.connectivity !== 'reachable' && (
             <> · <span className={`conn-${triad.connectivity}`} data-dim="connectivity">{copy.connectivity[triad.connectivity]}</span></>
           )}
-          {' · '}<span data-dim="source">{source}</span>
-          {' · '}<span data-dim="basis">{basis}</span>
+          {' · '}{sr(shell.triad.source)}<span data-dim="source">{source}</span>
+          {' · '}{sr(shell.triad.basis)}<span data-dim="basis">{basis}</span>
         </span>
       </span>
     );
