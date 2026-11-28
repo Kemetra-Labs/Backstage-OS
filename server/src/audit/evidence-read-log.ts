@@ -7,6 +7,7 @@
 // query and before COMMIT, so a read whose log row cannot be written is refused (the transaction rolls back and the route
 // answers 500). Like a HumanDecision without its audit row (BACK-100), an unlogged read never reaches the reader.
 import type pg from 'pg';
+import { runWithWorkspaceContext } from '../db/workspace-context';
 
 /** How the evidence was read: the API route family that returned it. Mirrors the CHECK in migration 0007. */
 export const READ_VIAS = ['list', 'get', 'decisions', 'investigation', 'portfolio', 'search'] as const;
@@ -48,3 +49,17 @@ export const insertEvidenceReads: ReadLogWriter = async (client, workspaceId, ac
   if (ids.length === 0) return;
   await client.query(INSERT_SQL, [workspaceId, actorUserId, log.requestId, log.via, ids]);
 };
+
+/** Records reads in a workspace transaction of its own, for a route whose answer is built after its read has committed. */
+export type EvidenceReadLogger = (workspaceId: string, actorUserId: string, evidenceIds: readonly string[], log: ReadLog) => Promise<void>;
+
+/**
+ * The logger for such a route (BACK-183: the cognitive core search ranks hits in memory after its read). The caller awaits it
+ * before answering, so a failed write fails the request and nothing is shown unlogged (fail closed). No ids, no transaction.
+ */
+export function evidenceReadLogger(pool: pg.Pool): EvidenceReadLogger {
+  return async (workspaceId, actorUserId, evidenceIds, log) => {
+    if (evidenceIds.length === 0) return;
+    await runWithWorkspaceContext(pool, workspaceId, (c) => insertEvidenceReads(c, workspaceId, actorUserId, evidenceIds, log));
+  };
+}
