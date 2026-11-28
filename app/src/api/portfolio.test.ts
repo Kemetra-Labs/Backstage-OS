@@ -217,3 +217,24 @@ describe('the cap (BACK-49): limit and capped', () => {
     expect(toPortfolio(parsePortfolio({ nope: 1 }), opts)).toMatchObject({ limit: null, capped: false, malformed: true });
   });
 });
+
+// BACK-121 (VIE-03): the Code Review Room answers "which are drafts, and how long has each gone without an update", so the
+// parser keeps the pull request's own state, draft flag and update time. Fail closed: what cannot be read is null (unknown),
+// never `false` or "just now".
+describe('pull request fields for the Code Review Room (BACK-121)', () => {
+  const item = (over: Record<string, unknown>) => parsePortfolio({ projects: [project([source({ items: [{ ...source().items[0], ...over }] })])] }).projects[0]!.sources[0]!.items[0]!;
+
+  it('keeps state, draft and updatedAt of a pull request', () => {
+    expect(item({})).toMatchObject({ state: 'open', draft: false, updatedAt: '2026-11-24T08:00:00.000Z' });
+    expect(item({ draft: true, state: 'closed' })).toMatchObject({ state: 'closed', draft: true });
+  });
+
+  it('reads an unknown state, a non-boolean draft and a bad time as unknown (null), never as a value', () => {
+    expect(item({ state: 'merged-ish', draft: 'yes', updatedAt: 'not a time' })).toMatchObject({ state: null, draft: null, updatedAt: null });
+    expect(item({ draft: undefined, updatedAt: undefined })).toMatchObject({ draft: null, updatedAt: null });
+  });
+
+  it('an issue has no draft flag', () => {
+    expect(item({ kind: 'issue', draft: true })).toMatchObject({ kind: 'issue', draft: null });
+  });
+});

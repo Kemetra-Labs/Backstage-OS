@@ -18,6 +18,7 @@ import { InvestigationRoute } from './screens/InvestigationRoute';
 import { NotFound } from './screens/NotFound';
 import { Portfolio } from './screens/Portfolio';
 import { Project } from './screens/Project';
+import { ReviewRoom } from './screens/ReviewRoom';
 import { Shadow } from './screens/Shadow';
 import { Sources } from './screens/Sources';
 import { hostCopy } from './i18n/host';
@@ -52,6 +53,7 @@ function screenFor(route: Route) {
     case 'agents': return <Agents />;
     case 'sources': return <Sources />;
     case 'shadow': return <Shadow />;
+    case 'review': return <ReviewRoom {...(route.sourceId !== undefined && route.number !== undefined ? { sourceId: route.sourceId, number: route.number } : {})} />;
     case 'notFound': return <NotFound />;
   }
 }
@@ -102,6 +104,7 @@ function MainApp() {
     : route.name === 'decision' ? shell.nav.decisions
     : route.name === 'notFound' ? shell.notFound.title
     : route.name === 'shadow' ? hostCopy('SHADOW_COPY', lang).title
+    : route.name === 'review' ? hostCopy('PORTFOLIO_COPY', lang).review.title
     : shell.nav[route.name];
 
   useEffect(() => {
