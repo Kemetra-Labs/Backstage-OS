@@ -5,6 +5,7 @@
 // admission gate detects it, and that the recorded admission step closes it before traffic. Run alone with
 // `npm run rehearse:restore`; the report it prints is LOCAL timing, not a production recovery objective.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { jest } from '@jest/globals';
 import pg from 'pg';
 import { PostgresSessionStore } from '../../src/auth/session/postgres-session-store';
 import type { TokenHash } from '../../src/auth/session/session.types';
@@ -19,6 +20,7 @@ import {
   admit,
   backup,
   consistencyViolations,
+  contentHashes,
   isAdmissible,
   onDatabase,
   restoreInto,
@@ -28,6 +30,9 @@ import {
   timed,
   type GrantRevocation,
 } from './restore-rehearsal';
+
+// Docker exec steps on a shared CI runner: generous per-test timeout (the steps depend on each other in order).
+jest.setTimeout(120_000);
 
 const RESTORED = 'kawalys_restore';
 const owner = randomUUID();
@@ -50,6 +55,7 @@ let restoredSessions: PostgresSessionStore;
 const ids = { projectA: '', sourceA: '', investigationA: '', obsA: '', decisionA: '', projectB: '', sourceB: '', investigationB: '', obsB: '', decisionB: '' };
 const sessionToken = randomBytes(32) as TokenHash;
 let ledger: GrantRevocation[] = [];
+let hashesAtBackup: Record<string, string> = {};
 const report: Record<string, unknown> = { label: 'LOCAL rehearsal on disposable Docker Postgres 18.7, synthetic data; not production RTO/RPO' };
 
 const observation = (sourceId: string, investigationId: string, ref: string) => ({
@@ -104,6 +110,7 @@ describe('BACK-174 restore rehearsal (LOCAL, synthetic)', () => {
     report.backupMs = dump.ms;
     report.dumpBytes = dump.value;
     report.rowsAtBackup = await rowCounts(db!.admin);
+    hashesAtBackup = await contentHashes(db!.admin);
 
     await live.disconnectSource(ws, owner, ids.sourceA);
     ids.decisionB = await live.recordDecision(ws, owner, { investigationId: ids.investigationB, decision: 'Hold', rationale: 'Synthetic', evidenceIds: [ids.obsB] }, null);
@@ -146,6 +153,8 @@ describe('BACK-174 restore rehearsal (LOCAL, synthetic)', () => {
     const verify = await timed(async () => ({ violations: await consistencyViolations(restoredAdmin!), counts: await rowCounts(restoredAdmin!) }));
     expect(verify.value.violations).toEqual([]);
     expect(verify.value.counts).toEqual(report.rowsAtBackup);
+    // Not only the counts: every row of every table is byte-for-byte the row at the backup.
+    expect(await contentHashes(restoredAdmin!)).toEqual(hashesAtBackup);
     report.verifyMs = verify.ms;
 
     const liveCounts = await rowCounts(db!.admin);
@@ -216,6 +225,6 @@ describe('BACK-174 restore rehearsal (LOCAL, synthetic)', () => {
       expect(await consistencyViolations(c)).toEqual([`source event without grant history ${ids.sourceA}`]);
       expect((await admissionGaps(c, ledger)).revivedGrants.map((g) => g.sourceId)).toEqual([ids.sourceA]);
     });
-    report.recoveryMsLocal =['restoreMs', 'migrateNoopMs', 'verifyMs', 'admissionMs'].reduce((sum, k) => sum + Number(report[k] ?? 0), 0);
+    report.recoveryMsLocal = ['restoreMs', 'migrateNoopMs', 'verifyMs', 'admissionMs'].reduce((sum, k) => sum + Number(report[k] ?? 0), 0);
   });
 });

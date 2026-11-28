@@ -5,6 +5,7 @@
 import pg from 'pg';
 import { provisionDatabase } from '../../src/db/provision';
 import { EvidenceRepository } from '../../src/evidence/evidence.repository';
+import { NotVisibleError } from '../../src/evidence/evidence.types';
 import { PostgresSessionStore } from '../../src/auth/session/postgres-session-store';
 import type { KawalysDb } from '../db/kawalys-db';
 
@@ -50,40 +51,77 @@ export interface StructureSnapshot {
   readonly migrations: readonly string[];
   readonly rowSecurity: readonly string[];
   readonly triggers: readonly string[];
-  readonly tablePrivileges: readonly string[];
-  readonly columnPrivileges: readonly string[];
+  readonly relationAcl: readonly string[];
+  readonly columnAcl: readonly string[];
+  readonly schemaAcl: readonly string[];
+  readonly functions: readonly string[];
   readonly policies: readonly string[];
+  readonly constraints: readonly string[];
+  readonly indexes: readonly string[];
 }
 
 const lines = async (db: Queryable, sql: string): Promise<string[]> => (await db.query<{ l: string }>(sql)).rows.map((r) => r.l);
+
+// Raw ACL entries for every grantee, PUBLIC included (grantee 0), with grantor and grant option: a privilege leaked
+// to PUBLIC or any other role by a restore shows up as a difference.
+const ACL_ENTRY = `CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ' ' || a.privilege_type
+  || ' grantable=' || a.is_grantable || ' by=' || a.grantor::regrole::text`;
 
 export async function structureOf(admin: Queryable): Promise<StructureSnapshot> {
   return {
     migrations: await lines(admin, `SELECT name || ' ' || checksum AS l FROM kawalys.schema_migrations ORDER BY name`),
     rowSecurity: await lines(
       admin,
-      `SELECT c.relname || ' rls=' || c.relrowsecurity || ' force=' || c.relforcerowsecurity AS l
-         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'kawalys' AND c.relkind = 'r' ORDER BY c.relname`,
+      `SELECT c.relname || ' kind=' || c.relkind::text || ' owner=' || c.relowner::regrole::text || ' rls=' || c.relrowsecurity
+              || ' force=' || c.relforcerowsecurity AS l
+         FROM pg_class c WHERE c.relnamespace = 'kawalys'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'S') ORDER BY 1`,
     ),
-    // tgenabled 'A' = ENABLE ALWAYS: the append-only and decision-audit triggers must stay ALWAYS after a restore.
+    // Full definitions (timing, events, WHEN, DEFERRABLE) and tgenabled: 'A' = ENABLE ALWAYS must survive a restore.
     triggers: await lines(
       admin,
-      `SELECT c.relname || '.' || t.tgname || ' enabled=' || t.tgenabled::text AS l
-         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'kawalys' AND NOT t.tgisinternal ORDER BY 1`,
+      `SELECT pg_get_triggerdef(t.oid) || ' enabled=' || t.tgenabled::text AS l
+         FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE c.relnamespace = 'kawalys'::regnamespace AND NOT t.tgisinternal ORDER BY 1`,
     ),
-    tablePrivileges: await lines(
+    relationAcl: await lines(
       admin,
-      `SELECT grantee || ' ' || privilege_type || ' ' || table_name AS l FROM information_schema.role_table_grants
-        WHERE table_schema = 'kawalys' AND grantee LIKE 'kawalys\\_%' ORDER BY 1`,
+      `SELECT c.relname || ' ' || ${ACL_ENTRY} AS l FROM pg_class c, aclexplode(c.relacl) a
+        WHERE c.relnamespace = 'kawalys'::regnamespace ORDER BY 1`,
     ),
-    columnPrivileges: await lines(
+    columnAcl: await lines(
       admin,
-      `SELECT grantee || ' ' || privilege_type || ' ' || table_name || '.' || column_name AS l FROM information_schema.column_privileges
-        WHERE table_schema = 'kawalys' AND grantee LIKE 'kawalys\\_%' ORDER BY 1`,
+      `SELECT c.relname || '.' || att.attname || ' ' || ${ACL_ENTRY} AS l
+         FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid, aclexplode(att.attacl) a
+        WHERE c.relnamespace = 'kawalys'::regnamespace AND att.attacl IS NOT NULL ORDER BY 1`,
     ),
-    policies: await lines(admin, `SELECT tablename || ' ' || policyname || ' ' || coalesce(qual, '') AS l FROM pg_policies WHERE schemaname = 'kawalys' ORDER BY 1`),
+    schemaAcl: await lines(
+      admin,
+      `SELECT n.nspname || ' owner=' || n.nspowner::regrole::text || ' ' || coalesce((SELECT string_agg(${ACL_ENTRY}, ', ' ORDER BY 1)
+                FROM aclexplode(n.nspacl) a), 'default') AS l
+         FROM pg_namespace n WHERE n.nspname IN ('kawalys', 'public') ORDER BY 1`,
+    ),
+    // Owner, SECURITY DEFINER/INVOKER, volatility, pinned settings (search_path), body and EXECUTE grants.
+    functions: await lines(
+      admin,
+      `SELECT p.oid::regprocedure::text || ' owner=' || p.proowner::regrole::text || ' secdef=' || p.prosecdef
+              || ' vol=' || p.provolatile::text || ' cfg=' || coalesce(p.proconfig::text, '') || ' md5=' || md5(p.prosrc)
+              || ' acl=' || coalesce(p.proacl::text, 'default') AS l
+         FROM pg_proc p WHERE p.pronamespace = 'kawalys'::regnamespace ORDER BY 1`,
+    ),
+    policies: await lines(
+      admin,
+      `SELECT tablename || ' ' || policyname || ' ' || permissive || ' ' || cmd || ' ' || roles::text || ' using=' || coalesce(qual, '')
+              || ' check=' || coalesce(with_check, '') AS l
+         FROM pg_policies WHERE schemaname = 'kawalys' ORDER BY 1`,
+    ),
+    // Parentheses stripped: a restore re-deparses a nested AND with flatter parentheses (seen on 18.7), which is not a change.
+    constraints: await lines(
+      admin,
+      `SELECT conrelid::regclass::text || ' ' || conname || ' ' || regexp_replace(pg_get_constraintdef(oid), '[()]', '', 'g')
+              || ' validated=' || convalidated AS l
+         FROM pg_constraint WHERE connamespace = 'kawalys'::regnamespace ORDER BY 1`,
+    ),
+    indexes: await lines(admin, `SELECT indexdef AS l FROM pg_indexes WHERE schemaname = 'kawalys' ORDER BY 1`),
   };
 }
 
@@ -98,11 +136,21 @@ export async function rowCounts(admin: Queryable): Promise<Record<string, number
   return counts;
 }
 
+/** An md5 of every row of every kawalys table (rows as text, sorted), so a changed or truncated row is caught, not only a count. */
+export async function contentHashes(admin: Queryable): Promise<Record<string, string>> {
+  const hashes: Record<string, string> = {};
+  for (const t of Object.keys(await rowCounts(admin))) {
+    hashes[t] = (await admin.query<{ h: string }>(`SELECT md5(coalesce(string_agg(r::text, E'\\n' ORDER BY r::text), '')) AS h FROM kawalys.${t} r`)).rows[0]!.h;
+  }
+  return hashes;
+}
+
 /**
  * Data consistency of a database, as lists of violations (empty = consistent): every HumanDecision has its
- * decision.recorded audit row, every citation resolves to evidence of the same project, every grant points at a
- * source of its own workspace, at most one active grant per (source, user), and every revoked grant is a history row
- * that a later grant may follow, never a deleted one.
+ * decision.recorded audit row (the deferred trigger does not run during a data load, so this is a real check), every
+ * source.* audit event has grant history for its actor, and every revoked grant has a source.disconnected audit row.
+ * The citation, foreign-source and one-active-grant checks are defence in depth only: the composite foreign keys and
+ * the source_grants_one_active index make pg_restore --exit-on-error fail first.
  */
 export async function consistencyViolations(admin: Queryable): Promise<string[]> {
   return lines(
@@ -122,32 +170,38 @@ export async function consistencyViolations(admin: Queryable): Promise<string[]>
       WHERE revoked_at IS NULL GROUP BY source_id, user_id HAVING count(*) > 1
      UNION ALL
      SELECT 'source event without grant history ' || a.target_id FROM kawalys.audit_events a
-      WHERE a.action IN ('source.connected', 'source.reconnected', 'source.disconnected')
-        AND NOT EXISTS (SELECT 1 FROM kawalys.source_grants g WHERE g.source_id = a.target_id AND g.user_id = a.actor_user_id)`,
+      WHERE a.action IN ('source.connected', 'source.reconnected', 'source.disconnected') AND a.actor_user_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM kawalys.source_grants g WHERE g.source_id = a.target_id AND g.user_id = a.actor_user_id)
+     UNION ALL
+     SELECT DISTINCT 'revoked grant without audit ' || g.source_id || ' ' || g.user_id FROM kawalys.source_grants g
+      WHERE g.revoked_at IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM kawalys.audit_events a WHERE a.workspace_id = g.workspace_id AND a.action = 'source.disconnected'
+           AND a.target_id = g.source_id AND a.actor_user_id = g.user_id)`,
   );
 }
 
-/** One revocation that took effect: this user's grant on this source was revoked. */
+/** One revocation that took effect: this user's grants on this source are all revoked. */
 export interface GrantRevocation {
   readonly workspaceId: string;
   readonly sourceId: string;
   readonly userId: string;
-  readonly revokedAt: string;
 }
 
 /**
- * The revocation ledger, exported from the SURVIVING side (the old primary, or a later point-in-time restore) before
- * the restored copy takes traffic: every (source, user) whose latest grant is revoked. Sessions are not in the ledger:
- * admission revokes every session (everyone signs in again), which needs no ledger.
+ * The revocation ledger, exported from the SURVIVING side (the old primary with its writers stopped, or a later
+ * point-in-time restore) before the restored copy takes traffic: every (source, user) whose grants are all revoked.
+ * Sessions are not in the ledger: admission revokes every session (everyone signs in again), which needs no ledger.
+ * Read as a superuser here. An operator runs it with `SET row_security = off` first (runbook 8a), so a role that RLS
+ * would filter fails loudly instead of returning an empty ledger.
  */
 export async function revocationLedger(admin: Queryable): Promise<GrantRevocation[]> {
-  const { rows } = await admin.query<{ workspace_id: string; source_id: string; user_id: string; revoked_at: Date }>(
-    `SELECT g.workspace_id, g.source_id, g.user_id, max(g.revoked_at) AS revoked_at FROM kawalys.source_grants g
+  const { rows } = await admin.query<{ workspace_id: string; source_id: string; user_id: string }>(
+    `SELECT g.workspace_id, g.source_id, g.user_id FROM kawalys.source_grants g
       GROUP BY g.workspace_id, g.source_id, g.user_id
      HAVING bool_and(g.revoked_at IS NOT NULL)
       ORDER BY 2, 3`,
   );
-  return rows.map((r) => ({ workspaceId: r.workspace_id, sourceId: r.source_id, userId: r.user_id, revokedAt: r.revoked_at.toISOString() }));
+  return rows.map((r) => ({ workspaceId: r.workspace_id, sourceId: r.source_id, userId: r.user_id }));
 }
 
 /** What still blocks traffic on a restored database: ledger revocations that are active again, and live sessions. */
@@ -159,10 +213,10 @@ export interface AdmissionGaps {
 export async function admissionGaps(restoredAdmin: Queryable, ledger: readonly GrantRevocation[]): Promise<AdmissionGaps> {
   const revivedGrants: GrantRevocation[] = [];
   for (const r of ledger) {
-    const { rowCount } = await restoredAdmin.query('SELECT 1 FROM kawalys.source_grants WHERE source_id = $1 AND user_id = $2 AND revoked_at IS NULL', [
-      r.sourceId,
-      r.userId,
-    ]);
+    const { rowCount } = await restoredAdmin.query(
+      'SELECT 1 FROM kawalys.source_grants WHERE workspace_id = $1 AND source_id = $2 AND user_id = $3 AND revoked_at IS NULL',
+      [r.workspaceId, r.sourceId, r.userId],
+    );
     if ((rowCount ?? 0) > 0) revivedGrants.push(r);
   }
   const sessions = await restoredAdmin.query<{ n: string }>('SELECT count(*) AS n FROM kawalys.sessions WHERE revoked_at IS NULL');
@@ -175,18 +229,28 @@ export const isAdmissible = (g: AdmissionGaps): boolean => g.revivedGrants.lengt
  * The admission step (runbook section 8, "Restore admission"), through the product's own code paths and least-privilege
  * roles: each revived grant is revoked again with EvidenceRepository.disconnectSource (kawalys_app, writes a fresh
  * source.disconnected audit row), and every session of every user is revoked with PostgresSessionStore.revokeAllForUser
- * (kawalys_auth). Idempotent: a second run finds nothing to do.
+ * (kawalys_auth). Idempotent: a second run finds nothing to do. disconnectSource records the grant holder as the actor
+ * and the restore time as the time (no schema change here); the operator records the reconciliation in the ticket.
  */
 export async function admit(
   restored: { readonly repo: EvidenceRepository; readonly sessions: PostgresSessionStore; readonly admin: Queryable },
   ledger: readonly GrantRevocation[],
 ): Promise<{ grantsRevoked: number; sessionsRevoked: number }> {
   const gaps = await admissionGaps(restored.admin, ledger);
-  for (const r of gaps.revivedGrants) await restored.repo.disconnectSource(r.workspaceId, r.userId, r.sourceId);
+  let grantsRevoked = 0;
+  for (const r of gaps.revivedGrants) {
+    try {
+      await restored.repo.disconnectSource(r.workspaceId, r.userId, r.sourceId);
+      grantsRevoked += 1;
+    } catch (err) {
+      // Already revoked between the gap query and the update: the goal holds. Anything else is a real failure.
+      if (!(err instanceof NotVisibleError)) throw err;
+    }
+  }
   const users = await lines(restored.admin, 'SELECT DISTINCT user_id::text AS l FROM kawalys.sessions WHERE revoked_at IS NULL');
   let sessionsRevoked = 0;
   for (const u of users) sessionsRevoked += await restored.sessions.revokeAllForUser(u);
-  return { grantsRevoked: gaps.revivedGrants.length, sessionsRevoked };
+  return { grantsRevoked, sessionsRevoked };
 }
 
 /** Milliseconds taken by `work`, with its result. */
