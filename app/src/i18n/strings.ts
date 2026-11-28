@@ -28,7 +28,6 @@ export interface Copy {
   readonly stageNote: string;
   readonly node: Readonly<Record<'pos' | 'stock-sync' | 'inventory', string>>;
   readonly checkFailing: ByPersona;
-  readonly lastSeen: (age: string) => string;
   readonly ledgerTitle: string;
   readonly facts: Readonly<Record<FactKey, ByPersona>>;
   readonly factSource: Readonly<Record<FactKey, ByPersona>>;
@@ -104,7 +103,6 @@ const en: Copy = {
   stageNote: 'Dashed lines are not verified. The map keeps its direction in Arabic.',
   node: { pos: 'POS client', 'stock-sync': '{stock-sync}', inventory: 'Inventory service' },
   checkFailing: { owner: 'CI check failing', technical: 'CI check failing', nontechnical: 'An automatic check is failing' },
-  lastSeen: (age) => `last read ${age}, stale`,
   ledgerTitle: 'What we know',
   facts: {
     observed: {
@@ -261,7 +259,6 @@ const ar: Copy = {
   stageNote: 'الخطوط المتقطعة غير مؤكدة. تحتفظ الخريطة باتجاهها في العربية.',
   node: { pos: 'عميل نقطة البيع', 'stock-sync': '{stock-sync}', inventory: 'خدمة المخزون' },
   checkFailing: { owner: 'فحص {CI} فاشل', technical: 'فحص {CI} فاشل', nontechnical: 'فحص آلي يفشل' },
-  lastSeen: (age) => `آخر قراءة ${age}، قديمة`,
   ledgerTitle: 'ما نعرفه',
   facts: {
     observed: {

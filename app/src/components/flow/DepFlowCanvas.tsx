@@ -13,6 +13,7 @@ import { useApp } from '../../app/AppContext';
 import { plain } from '../../i18n/format';
 import { toFlowModel } from '../../view/flowModel';
 import type { GraphEdge, GraphNode } from '../DepGraph';
+import { HealthTriad } from '../HealthTriad';
 import { Text } from '../Text';
 import { hostCopy } from '../../i18n/host';
 
@@ -45,7 +46,7 @@ function FlowNode({ data }: NodeProps<KwNode>) {
         <span className="dg-box" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           <bdi dir="ltr" className="dg-name">{n.name}</bdi>
           {n.checkFailing && <span className="dg-check"><Text s={copy.checkFailing[persona]} /></span>}
-          <span className="dg-health" data-health={n.triad.health}>{copy.health[n.triad.health]}</span>
+          <HealthTriad triad={n.triad} variant="node" healthClass="dg-health" />
           {n.sub && <span className="dg-sub">{n.sub}</span>}
         </span>
       </button>

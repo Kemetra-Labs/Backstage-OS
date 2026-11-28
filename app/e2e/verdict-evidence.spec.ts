@@ -22,7 +22,11 @@ const verdicts = (page: Page) =>
   page.locator('main [data-health]').evaluateAll((els) =>
     els.map((el) => {
       const v = el.closest('[data-verdict]');
-      const dim = (d: string) => (v?.querySelector(`[data-dim="${d}"]`)?.textContent ?? '').trim();
+      // In the panel form the value is the <dd>; its <dt> label must not count as evidence.
+      const dim = (d: string) => {
+        const box = v?.querySelector(`[data-dim="${d}"]`);
+        return ((box?.querySelector('dd') ?? box)?.textContent ?? '').trim();
+      };
       return { health: el.getAttribute('data-health'), inVerdict: !!v, source: dim('source'), freshness: dim('freshness'), basis: dim('basis') };
     }),
   );

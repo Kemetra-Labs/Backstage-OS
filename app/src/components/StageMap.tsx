@@ -1,7 +1,7 @@
 import type { Lang, Persona } from '../contract/types';
-import { formatAge } from '../i18n/format';
 import type { Copy } from '../i18n/strings';
 import type { NodeView } from '../view/viewFor';
+import { HealthTriad } from './HealthTriad';
 import { Text } from './Text';
 
 interface Props {
@@ -23,10 +23,7 @@ export function StageMap({ nodes, persona, copy, lang }: Props) {
             <span className="node-box" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
               <span className="node-name"><Text s={copy.node[n.id]} /></span>
               {n.checkFailing && <span className="node-check"><Text s={copy.checkFailing[persona]} /></span>}
-              <span className="node-health" data-health={n.health}>{copy.health[n.health]}</span>
-              {n.freshness === 'stale' && n.ageMinutes !== null && (
-                <span className="node-stale">{copy.lastSeen(formatAge(n.ageMinutes, lang))}</span>
-              )}
+              <HealthTriad triad={n.triad} variant="node" healthClass="node-health" />
             </span>
           </li>
         ))}

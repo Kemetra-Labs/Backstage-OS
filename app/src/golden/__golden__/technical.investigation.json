@@ -1883,9 +1883,13 @@
         ],
         "triad": {
           "ageMinutes": 3,
+          "basis": "observed",
           "connectivity": "reachable",
           "freshness": "current",
-          "health": "degraded"
+          "health": "degraded",
+          "sources": [
+            "sentry"
+          ]
         }
       },
       "decision": {
@@ -2736,21 +2740,47 @@
         "checkFailing": false,
         "freshness": "unknown",
         "health": "unknown",
-        "id": "pos"
+        "id": "pos",
+        "triad": {
+          "ageMinutes": null,
+          "basis": "unknown",
+          "connectivity": "not_configured",
+          "freshness": "unknown",
+          "health": "unknown",
+          "sources": []
+        }
       },
       {
         "ageMinutes": null,
         "checkFailing": true,
         "freshness": "unknown",
         "health": "unknown",
-        "id": "stock-sync"
+        "id": "stock-sync",
+        "triad": {
+          "ageMinutes": null,
+          "basis": "unknown",
+          "connectivity": "not_configured",
+          "freshness": "unknown",
+          "health": "unknown",
+          "sources": []
+        }
       },
       {
         "ageMinutes": 540,
         "checkFailing": false,
         "freshness": "stale",
         "health": "unknown",
-        "id": "inventory"
+        "id": "inventory",
+        "triad": {
+          "ageMinutes": 540,
+          "basis": "unknown",
+          "connectivity": "reachable",
+          "freshness": "stale",
+          "health": "unknown",
+          "sources": [
+            "sentry"
+          ]
+        }
       }
     ],
     "persona": "technical",

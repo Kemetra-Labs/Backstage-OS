@@ -4,6 +4,7 @@ import {
   confidenceDisplay, effectiveFreshness, freshnessOf, needsDemoMarker, resolveHealth, resolveLabel, worstFreshness,
 } from '../contract/rules';
 import { evidenceViewFor } from './evidence';
+import { triadOf, type Triad } from './world';
 import type { ConfidenceView } from '../contract/rules';
 import type {
   DisplayLabel, Environment, EvidenceReference, FactKey, FactRef, Freshness, Health, InvestigationData, MapNode, NodeId,
@@ -46,6 +47,8 @@ export interface NodeView {
   readonly freshness: Freshness;
   readonly ageMinutes: number | null;
   readonly checkFailing: boolean;
+  /** BACK-181: the same verdict with its evidence, for the one evidence presentation (HealthTriad). */
+  readonly triad: Triad;
 }
 
 export interface MetaView {
@@ -97,6 +100,7 @@ function nodeFor(n: MapNode): NodeView {
     freshness,
     ageMinutes: ages.length ? Math.max(...ages) : null,
     checkFailing: n.check === 'failing',
+    triad: triadOf(n.state),
   };
 }
 

@@ -1,5 +1,6 @@
 import { useApp } from '../../app/AppContext';
 import { DepGraph, DepTable, type GraphNode } from '../../components/DepGraph';
+import { HealthTriad } from '../../components/HealthTriad';
 import { Panel } from '../../components/Panel';
 import { Segmented } from '../../components/Segmented';
 import { StateBlock } from '../../components/StateBlock';
@@ -133,8 +134,9 @@ export function MapPanel({ project, selectedId, filters, onFilters, mode, onMode
                 >
                   <bdi dir="ltr" className="ltr">{n.name}</bdi>
                 </a>
+                <HealthTriad triad={n.triad} variant="node" />
                 <span className="proj-comp-meta">
-                  {copy.health[n.triad.health]} · {layerWords[n.layer]}
+                  {layerWords[n.layer]}
                   {n.checkFailing && <> · <Text s={copy.checkFailing[persona]} /></>}
                   {n.id === selectedId && <> · {t.selectedMark}</>}
                 </span>

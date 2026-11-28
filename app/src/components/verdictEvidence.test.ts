@@ -46,7 +46,7 @@ const render = (lang: Lang, state: DisplayState, variant: 'panel' | 'node', pers
 /** The text inside the first element carrying `data-dim="<dim>"` (tags stripped). */
 const dimText = (html: string, dim: string): string | null => {
   const m = new RegExp(`data-dim="${dim}"[^>]*>(.*?)</(?:div|span)>`, 's').exec(html);
-  return m ? m[1]!.replace(/<[^>]+>/g, '').trim() : null;
+  return m ? m[1]!.replace(/<dt>.*?<\/dt>/s, '').replace(/<[^>]+>/g, '').trim() : null;
 };
 
 const healthOf = (html: string): string | null => /data-health="([a-z]+)"/.exec(html)?.[1] ?? null;

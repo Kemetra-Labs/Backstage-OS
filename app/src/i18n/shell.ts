@@ -21,7 +21,11 @@ export interface ShellCopy {
     readonly kind: Readonly<Record<'project' | 'component' | 'investigation' | 'evidence' | 'decision' | 'workItem', string>>;
   };
   readonly states: Readonly<Record<StateKind, { readonly title: string; readonly body: string }>>;
-  readonly triad: { readonly connectivity: string; readonly freshness: string; readonly health: string };
+  readonly triad: {
+    readonly connectivity: string; readonly freshness: string; readonly health: string;
+    /** BACK-181: where the verdict was read from, its confidence, and the word for "nothing was read". */
+    readonly source: string; readonly basis: string; readonly notRead: string;
+  };
   readonly edge: Readonly<Record<EdgeKind, string>>;
   readonly edgeNote: Readonly<Record<EdgeKind, string>>;
   readonly severity: Readonly<Record<Severity, string>>;
@@ -120,7 +124,7 @@ const en: ShellCopy = {
     not_configured: { title: 'Source not set up', body: 'Nothing has been read, so health is unknown, not healthy.' },
     unknown: { title: 'Unknown', body: 'There is no evidence either way.' },
   },
-  triad: { connectivity: 'Source', freshness: 'Freshness', health: 'Health' },
+  triad: { connectivity: 'Source', freshness: 'Freshness', health: 'Health', source: 'Read from', basis: 'Confidence', notRead: 'Not read' },
   edge: { authored: 'Declared', provisional: 'Provisional', hypothesis: 'Suspected' },
   edgeNote: {
     authored: 'declared in a catalog',
@@ -220,7 +224,7 @@ const ar: ShellCopy = {
     not_configured: { title: 'المصدر غير مُعدّ', body: 'لم يُقرأ شيء، لذا الحالة غير معروفة وليست سليمة.' },
     unknown: { title: 'غير معروف', body: 'لا يوجد دليل في أي اتجاه.' },
   },
-  triad: { connectivity: 'المصدر', freshness: 'الحداثة', health: 'الحالة' },
+  triad: { connectivity: 'المصدر', freshness: 'الحداثة', health: 'الحالة', source: 'مقروء من', basis: 'الثقة', notRead: 'لم يُقرأ' },
   edge: { authored: 'مُعلن', provisional: 'مبدئي', hypothesis: 'مشتبه' },
   edgeNote: {
     authored: 'مُعلن في كتالوج',
