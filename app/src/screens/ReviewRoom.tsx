@@ -5,10 +5,10 @@ import { StateBlock } from '../components/StateBlock';
 import { hostCopy } from '../i18n/host';
 import { LIVE } from '../live/reads';
 import { hrefFor } from '../nav/routes';
-import { findPr, reviewRoomViewIn } from '../view/githubReadView';
+import { reviewRoomViewIn } from '../view/githubReadView';
+import { prEntityId, reviewScene } from '../view/scene';
 import '../styles/screens/review.css';
-import { ReviewInspector } from './review/ReviewInspector';
-import { ReviewList } from './review/ReviewList';
+import { reviewDomRenderer } from './review/reviewDomRenderer';
 
 interface Props {
   readonly sourceId?: string;
@@ -20,13 +20,16 @@ interface Props {
  * slice (owner decision 2026-11-28): the synthetic `GET /portfolio/:projectId` body, marked as demo data, or a review-seed form of it
  * (?github=stale|error|…). Live mode has no read for it yet (BACK-120), so it shows nothing from the server and says so. Selection
  * lives in the address (#/review/<source>/<number>), so links, keyboard and back navigation need no extra state.
+ * BACK-122 (VIE-04): the view is scoped to the persona and projected into the authorized scene model, and drawn through the
+ * renderer port by the DOM renderer. A persona switch rebuilds the scene.
  */
 export function ReviewRoom({ sourceId, number }: Props) {
-  const { lang, shell } = useApp();
+  const { lang, shell, persona } = useApp();
   const r = hostCopy('PORTFOLIO_COPY', lang).review;
   const v = useMemo(() => reviewRoomViewIn(LIVE, window.location.search), []);
-  const selected = v && sourceId !== undefined && number !== undefined ? findPr(v, sourceId, number) : undefined;
+  const scene = useMemo(() => reviewScene(v, persona), [v, persona]);
   const asked = sourceId !== undefined && number !== undefined;
+  const entityId = asked ? prEntityId(sourceId, number) : null;
 
   return (
     <>
@@ -34,15 +37,10 @@ export function ReviewRoom({ sourceId, number }: Props) {
         title={r.title}
         crumbs={[{ label: shell.nav.portfolio, href: hrefFor({ name: 'portfolio' }) }, { label: r.title }]}
         lede={r.lede}
-        meta={v?.demo ? <li><span className="demo" data-testid="review-demo">{r.demo}</span></li> : undefined}
+        meta={scene.demo ? <li><span className="demo" data-testid="review-demo">{r.demo}</span></li> : undefined}
       />
-      {!v && <StateBlock kind="unavailable" title={r.liveUnavailable.title} body={r.liveUnavailable.body} />}
-      {v && (
-        <div className="grid-main-side rv-main" data-testid="review-room">
-          <ReviewList view={v} selected={selected} />
-          <ReviewInspector pr={selected} asked={asked} />
-        </div>
-      )}
+      {scene.availability === 'unavailable' && <StateBlock kind="unavailable" title={r.liveUnavailable.title} body={r.liveUnavailable.body} />}
+      {scene.availability === 'available' && reviewDomRenderer.render(scene, { entityId, asked })}
     </>
   );
 }

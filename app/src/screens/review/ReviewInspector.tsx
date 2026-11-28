@@ -5,10 +5,10 @@ import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
 import { hostCopy } from '../../i18n/host';
-import type { ReviewPr } from '../../view/githubReadView';
+import type { PrEntity } from '../../view/scene';
 
 interface Props {
-  readonly pr: ReviewPr | undefined;
+  readonly pr: PrEntity | undefined;
   /** True when the address named a pull request; false when nothing is selected yet. */
   readonly asked: boolean;
 }
