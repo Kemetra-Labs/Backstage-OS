@@ -9,7 +9,8 @@ import { NotVisibleError } from '../../src/evidence/evidence.types';
 import { PostgresSessionStore } from '../../src/auth/session/postgres-session-store';
 import type { KawalysDb } from '../db/kawalys-db';
 
-export const DUMP_PATH = '/tmp/kawalys-rehearsal.dump';
+// Inside the disposable container, in the postgres home (not a world-writable directory).
+export const DUMP_PATH = '/var/lib/postgresql/kawalys-rehearsal.dump';
 
 type Queryable = Pick<pg.Pool | pg.PoolClient, 'query'>;
 
