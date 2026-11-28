@@ -5,7 +5,7 @@
 // clock. This file makes no request (src/live/live.guard.test.ts). Pure: the clock is passed in, never read here.
 import { parsePortfolio, toPortfolio, GITHUB_TTL_SECONDS, type ApiSource } from '../api/portfolio';
 import { countDisplay, freshnessOf, isInertLink, resolveLabel, type CountView } from '../contract/rules';
-import type { DisplayLabel } from '../contract/types';
+import type { DisplayLabel, EvidenceReference } from '../contract/types';
 import RESPONSE from '../fixture/portfolio-response.json';
 import PROJECT from '../fixture/portfolio-project-response.json';
 import { triadOf, type Triad } from './world';
@@ -193,6 +193,8 @@ export interface ReviewPr {
   readonly triad: Triad;
   /** A followable GitHub link, only for a live (non-synthetic) read; null otherwise. */
   readonly link: string | null;
+  /** BACK-122: who may read the record behind this pull request, copied from its evidence. The scene model scopes on it. */
+  readonly visibility: EvidenceReference['visibility'];
 }
 
 export interface ReviewSource {
@@ -244,6 +246,7 @@ export function reviewRoomView(body: unknown = PROJECT_BODY, now: Date = FIXTURE
         // Health is claimed unknown: no review, check or diff was read, so there is nothing a verdict could rest on.
         triad: triadOf({ connectivity: s.authority.connectivity, freshness: ref.freshness, health: 'unknown', basis: [ref] }),
         link: url && !isInertLink(url, synthetic) ? url : null,
+        visibility: ref.visibility,
       }];
     });
     const row = sourceRow(s);
