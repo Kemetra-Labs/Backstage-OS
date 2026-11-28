@@ -1,5 +1,6 @@
 import { Text } from '../../components/Text';
 import { useApp } from '../../app/AppContext';
+import { HealthTriad } from '../../components/HealthTriad';
 import { Panel } from '../../components/Panel';
 import { formatAge } from '../../i18n/format';
 import { hrefFor } from '../../nav/routes';
@@ -32,7 +33,8 @@ export function RisksPanel({ projectId, risks, hasComponents }: Props) {
               <a className="proj-comp-link" href={hrefFor({ name: 'project', projectId, componentId: u.id })}>
                 <bdi dir="ltr" className="ltr">{u.name}</bdi>
               </a>
-              <span className="note">{copy.health.unknown} · {t.reason[u.reason]}</span>
+              <HealthTriad triad={u.triad} variant="node" />
+              <span className="note">{t.reason[u.reason]}</span>
             </li>
           ))}
         </ul>

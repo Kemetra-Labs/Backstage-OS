@@ -63,6 +63,25 @@
 .triad-item.health-down dd { color: var(--coral); }
 .triad-item.health-unknown { border-style: dotted; border-color: var(--unk-line); }
 .triad-item.health-unknown dd { color: var(--unk); }
+.triad-item.src-none { border-style: dotted; border-color: var(--unk-line); }
+.triad-item.src-none dd { color: var(--unk); }
+.triad dd .truth { min-height: 0; padding: 0 6px; }
+
+/* BACK-181: the node form of the same evidence presentation (map and path nodes, component rows) */
+.verdict-node { display: grid; gap: 2px; min-width: 0; }
+.verdict-health { font-size: 12.5px; color: var(--unk); }
+.verdict-health[data-health="healthy"] { color: var(--green); }
+.verdict-health[data-health="degraded"] { color: var(--amber); }
+.verdict-health[data-health="down"] { color: var(--coral); }
+.verdict-evidence { font-size: 12px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.verdict-evidence .fresh-current { color: var(--green); }
+.verdict-evidence .fresh-stale { color: var(--amber); }
+.verdict-evidence .fresh-unknown, .verdict-evidence .conn-not_configured { color: var(--unk); }
+.verdict-evidence .conn-unavailable { color: var(--coral); }
+.verdict-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.verdict-evidence .truth { min-height: 0; padding: 0 5px; font-size: 10.5px; vertical-align: baseline; }
 
 /* state blocks */
 .state-block { display: grid; gap: 4px; padding: 14px 16px; border-radius: var(--r-md); border: 1px dashed var(--unk-line); background: var(--bg-2); }

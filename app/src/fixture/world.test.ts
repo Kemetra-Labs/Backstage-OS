@@ -142,11 +142,11 @@ describe('world view helpers', () => {
   const rt = projectById(WORLD, 'RT');
   it('triad keeps connectivity, freshness and health separate', () => {
     const inv = rt && componentById(rt, 'inventory');
-    expect(inv && triadOf(inv.state)).toEqual({ connectivity: 'reachable', freshness: 'stale', health: 'unknown', ageMinutes: 540 });
+    expect(inv && triadOf(inv.state)).toEqual({ connectivity: 'reachable', freshness: 'stale', health: 'unknown', ageMinutes: 540, sources: ['sentry'], basis: 'unknown' });
     const gw = rt && componentById(rt, 'api-gateway');
-    expect(gw && triadOf(gw.state)).toEqual({ connectivity: 'reachable', freshness: 'current', health: 'healthy', ageMinutes: 6 });
+    expect(gw && triadOf(gw.state)).toEqual({ connectivity: 'reachable', freshness: 'current', health: 'healthy', ageMinutes: 6, sources: ['github'], basis: 'observed' });
     const pos = rt && componentById(rt, 'pos');
-    expect(pos && triadOf(pos.state)).toEqual({ connectivity: 'not_configured', freshness: 'unknown', health: 'unknown', ageMinutes: null });
+    expect(pos && triadOf(pos.state)).toEqual({ connectivity: 'not_configured', freshness: 'unknown', health: 'unknown', ageMinutes: null, sources: [], basis: 'unknown' });
   });
   it('summarises sources without hiding unknown', () => {
     expect(rt && sourceSummary(rt.sources)).toEqual({ total: 5, current: 2, stale: 2, unknown: 1, unavailable: 1, notConfigured: 1 });

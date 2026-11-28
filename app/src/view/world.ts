@@ -1,6 +1,8 @@
 // Shared lookups and truth helpers over the synthetic world. Screens call these; they never decide health themselves.
-import { effectiveFreshness, freshnessOf, resolveHealth, worstFreshness } from '../contract/rules';
-import type { Connectivity, DisplayState, EvidenceReference, Freshness, Health, Lang, Persona, SourceAuthority } from '../contract/types';
+import { effectiveFreshness, freshnessOf, resolveHealth, resolveLabel, worstFreshness } from '../contract/rules';
+import type {
+  Connectivity, DisplayLabel, DisplayState, EvidenceReference, Freshness, Health, Lang, Persona, Provider, SourceAuthority,
+} from '../contract/types';
 import type {
   ByPersonaL10n, Decision, InvestigationSummary, L10n, World, WorldComponent, WorldProject,
 } from '../contract/world';
@@ -11,17 +13,41 @@ export interface Triad {
   /** Resolved by the contract: unknown unless current Observed evidence supports healthy. */
   readonly health: Health;
   readonly ageMinutes: number | null;
+  /** BACK-181: providers of the read evidence behind the verdict, each once, sorted. Empty means nothing was read. */
+  readonly sources: readonly Provider[];
+  /**
+   * BACK-181: confidence in the verdict, as the truth label of its strongest read evidence. Unknown whenever the health
+   * resolved to unknown, so a stale "observed" read never sits beside an unknown verdict looking like proof.
+   */
+  readonly basis: DisplayLabel;
 }
 
-/** Connectivity, freshness and health kept as three independent values. Unread basis gives unknown freshness. */
+/** Strongest first. Unknown is not ranked: it is what remains when no read evidence supports the verdict. */
+const LABEL_RANK: readonly DisplayLabel[] = ['observed', 'approved', 'correlated', 'proposed', 'hypothesis'];
+
+function basisOf(health: Health, read: readonly EvidenceReference[]): DisplayLabel {
+  if (health === 'unknown') return 'unknown';
+  const labels = new Set(read.map(resolveLabel));
+  return LABEL_RANK.find((l) => labels.has(l)) ?? 'unknown';
+}
+
+/**
+ * Connectivity, freshness and health kept as three independent values, plus the evidence behind the verdict (sources and
+ * confidence). Unread basis gives unknown freshness. The world is already scoped per persona (authorize.ts), so a withheld
+ * item never reaches here and its provider is never named.
+ */
 export function triadOf(state: DisplayState): Triad {
   const read = state.basis.filter((r) => r.observation !== null);
   const ages = read.map((r) => r.observation?.source.ageMinutes).filter((a): a is number => typeof a === 'number');
+  const health = resolveHealth(state);
+  const sources = [...new Set(read.flatMap((r) => (r.observation ? [r.observation.source.provider] : [])))].sort((a, b) => a.localeCompare(b));
   return {
     connectivity: state.connectivity,
     freshness: worstFreshness(read.map(effectiveFreshness)),
-    health: resolveHealth(state),
+    health,
     ageMinutes: ages.length ? Math.max(...ages) : null,
+    sources,
+    basis: basisOf(health, read),
   };
 }
 

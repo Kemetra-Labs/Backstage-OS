@@ -112,7 +112,7 @@ export function unknownReason(c: WorldComponent): UnknownReason {
 }
 
 export interface Risks {
-  readonly unknown: readonly { readonly id: string; readonly name: string; readonly reason: UnknownReason }[];
+  readonly unknown: readonly { readonly id: string; readonly name: string; readonly reason: UnknownReason; readonly triad: Triad }[];
   readonly edges: readonly { readonly from: string; readonly to: string; readonly fromName: string; readonly toName: string; readonly kind: Exclude<EdgeKind, 'authored'> }[];
   readonly sources: readonly SourceRow[];
 }
@@ -122,8 +122,9 @@ export function risksFor(p: WorldProject): Risks {
   const name = (id: string) => p.components.find((c) => c.id === id)?.name ?? id;
   return {
     unknown: p.components
-      .filter((c) => triadOf(c.state).health === 'unknown')
-      .map((c) => ({ id: c.id, name: c.name, reason: unknownReason(c) })),
+      .map((c) => ({ c, triad: triadOf(c.state) }))
+      .filter(({ triad }) => triad.health === 'unknown')
+      .map(({ c, triad }) => ({ id: c.id, name: c.name, reason: unknownReason(c), triad })),
     edges: p.edges.flatMap((e) => {
       const kind = resolveEdgeKind(e);
       return kind === 'authored' ? [] : [{ from: e.from, to: e.to, fromName: name(e.from), toName: name(e.to), kind }];

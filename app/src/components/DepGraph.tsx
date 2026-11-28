@@ -4,6 +4,7 @@ import { resolveLabel } from '../contract/rules';
 import type { EvidenceReference } from '../contract/types';
 import type { EdgeKind } from '../contract/world';
 import { splitEdges } from './depGraphEdges';
+import { HealthTriad } from './HealthTriad';
 import { Text } from './Text';
 import { TruthChip } from './TruthChip';
 import type { Triad } from '../view/world';
@@ -79,7 +80,7 @@ export function DepGraph({ nodes, edges, selectedId, onSelect, label }: Props) {
               <span className="dg-box" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 <bdi dir="ltr" className="dg-name">{n.name}</bdi>
                 {n.checkFailing && <span className="dg-check"><Text s={copy.checkFailing[persona]} /></span>}
-                <span className="dg-health" data-health={n.triad.health}>{copy.health[n.triad.health]}</span>
+                <HealthTriad triad={n.triad} variant="node" healthClass="dg-health" />
                 {n.sub && <span className="dg-sub">{n.sub}</span>}
               </span>
             );

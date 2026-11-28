@@ -120,7 +120,6 @@ main:focus { outline: none; }
 .node-check { color: var(--coral); font-size: 13px; }
 .node-health { font-size: 13px; color: var(--unk); }
 .node-health[data-health="healthy"] { color: var(--green); }
-.node-stale { font-size: 12.5px; color: var(--amber); }
 
 .facts { display: grid; }
 .fact { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
