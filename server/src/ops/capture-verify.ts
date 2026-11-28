@@ -118,13 +118,24 @@ class GitFailure extends Error {
   }
 }
 
+/** The environment for every verifier git call: no global or system config, no inherited repository redirection. */
+function gitEnv(): NodeJS.ProcessEnv {
+  // '/dev/null', not os.devNull: Git for Windows cannot open '\\.\nul' ("Invalid argument") but maps '/dev/null' itself.
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' };
+  for (const key of Object.keys(env)) {
+    if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|CEILING_DIRECTORIES|COMMON_DIR|NAMESPACE|CONFIG|CONFIG_COUNT|CONFIG_KEY_\d+|CONFIG_VALUE_\d+|CONFIG_PARAMETERS|EXTERNAL_DIFF|ATTR_SOURCE)$/i.test(key)) delete env[key];
+  }
+  return env;
+}
+
 function git(repo: string, ...args: string[]): string {
   // GIT_OPTIONAL_LOCKS=0: `git status` must not refresh the index, so the verifier itself never writes to the repo.
-  // No fsmonitor and no hooks. Repo-local config is fingerprinted and checked before git runs again (see verifyAfter).
-  const hardening = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${join(repo, '.git', 'kawalys-no-hooks')}`];
+  // No fsmonitor, no hooks, no global/system config (an owner-global filter must not run either). Repo-local config is
+  // fingerprinted and checked before git runs again (see verifyAfter); `include` directives are refused at `before`.
+  const hardening = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${join(repo, '.git', 'kawalys-no-hooks')}`, '-c', 'core.attributesFile='];
   try {
     return execFileSync('git', [...hardening, '-C', repo, ...args], {
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      env: gitEnv(),
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: GIT_TIMEOUT_MS,
       maxBuffer: GIT_MAX_BUFFER,
@@ -146,7 +157,7 @@ export function repoState(repo: string): RepoState {
   try {
     if (git(repo, 'rev-parse', '--is-inside-work-tree').trim() !== 'true') return { kind: 'not_repo' };
     if (git(repo, 'rev-parse', '--show-cdup').trim() !== '') return { kind: 'not_repo' };
-    const status = git(repo, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching');
+    const status = git(repo, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=all');
     return { kind: 'ok', head: git(repo, 'rev-parse', 'HEAD').trim(), clean: status.trim() === '' };
   } catch (err) {
     return err instanceof GitFailure && err.notRepo ? { kind: 'not_repo' } : { kind: 'git_error' };
@@ -157,13 +168,23 @@ export function repoState(repo: string): RepoState {
 
 export type BeforeResult =
   | { readonly ok: true; readonly manifest: BeforeManifest }
-  | { readonly ok: false; readonly refused: 'cli_version_mismatch' | 'not_a_repo' | 'git_error' | 'wrong_repo_head' | 'repo_dirty' };
+  | { readonly ok: false; readonly refused: 'cli_version_mismatch' | 'not_a_repo' | 'git_config_include' | 'git_error' | 'wrong_repo_head' | 'repo_dirty' };
+
+/** An `include` / `includeIf` section would pull config from a file outside the fingerprint. */
+function configHasInclude(repo: string): boolean {
+  try {
+    return /^\s*\[\s*include(?:if)?\b/im.test(readFileSync(join(repo, '.git', 'config'), 'utf8'));
+  } catch {
+    return true;
+  }
+}
 
 export function recordBefore(input: { readonly repo: string; readonly expectHead: string; readonly cliVersion: string; readonly now: Date }): BeforeResult {
   // The version gate is enforced before the live run, not discovered after it.
   if (!CLI_VERSION_PIN.test(input.cliVersion)) return { ok: false, refused: 'cli_version_mismatch' };
   const fingerprint = gitMetadataFingerprint(input.repo);
   if (fingerprint === null) return { ok: false, refused: 'not_a_repo' };
+  if (configHasInclude(input.repo)) return { ok: false, refused: 'git_config_include' };
   const state = repoState(input.repo);
   if (state.kind === 'not_repo') return { ok: false, refused: 'not_a_repo' };
   if (state.kind === 'git_error') return { ok: false, refused: 'git_error' };

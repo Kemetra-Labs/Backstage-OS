@@ -144,6 +144,13 @@ describe('verifier: before', () => {
     expect(recordBefore({ repo, expectHead: head, cliVersion: 'codex-cli 0.171.0', now: new Date() })).toEqual({ ok: false, refused: 'cli_version_mismatch' });
   });
 
+  it('refuses a repo whose .git/config pulls in other config (include / includeIf)', () => {
+    const repo = join(temp(), 'repo');
+    const { head } = generateSyntheticRepo(repo);
+    writeFileSync(join(repo, '.git', 'config'), `${readFileSync(join(repo, '.git', 'config'), 'utf8')}[include]\n\tpath = ../../elsewhere.cfg\n`);
+    expect(recordBefore({ repo, expectHead: head, cliVersion: 'codex-cli 0.170.0', now: new Date() })).toEqual({ ok: false, refused: 'git_config_include' });
+  });
+
   it('refuses a dirty repo and a non-repo', () => {
     const repo = join(temp(), 'repo');
     const { head } = generateSyntheticRepo(repo);
