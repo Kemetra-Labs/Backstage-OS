@@ -29,7 +29,7 @@ one repository, hand over credentials under BACK-128, first real read). Slice A 
 
 1. **`server/src/connectors/github/github.fetch-transport.ts`** implements `GitHubReadTransport.get(path)`: only relative `/repos/<approved owner/repo>/...` paths (anything else throws before a request), `redirect: 'manual'` (a 3xx is `unexpected_status`), 10 s timeout (`AbortSignal.timeout`), headers `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, a generic `User-Agent: kawalys-pilot`, `Authorization: Bearer <installation token>`. Network/timeout map to `GitHubTransportFailure`. The fetch function is injected (tests use a fake; nothing in tests reaches the network).
 2. **`github.app-token.ts`** (token provider, separate from the read port): signs an App JWT with `jose` (RS256, `iat` -60 s, `exp` +9 min, `iss` = App id) and mints an installation token with `POST /app/installations/<id>/access_tokens` and body `{ repository_ids: [<pinned id>], permissions: { metadata: 'read', pull_requests: 'read', issues: 'read' } }`. This POST is the **only** non-GET call; it goes to GitHub's token endpoint and cannot change a repository. Token held in memory, renewed 5 min before `expires_at`, never logged, never stored, never returned by any route. Private key read from server config (custody per BACK-128), never echoed in errors.
-3. **Pinned id (A3).** Approved identity for GitHub becomes `github:<owner>/<repo>#<repository id>` in `KAWALYS_APPROVED_SOURCES`; the id is required for the runner to start (connect/ingest keep working on the name for existing tests). `repositoryPayload` checks `body.id === pinnedId` and also stores it. No schema change.
+3. **Pinned id (A3).** Approved identity for GitHub becomes `<project-key>=github:<owner>/<repo>#<repository id>` in `KAWALYS_APPROVED_SOURCES` (every entry carries its project key, for example `myproj=github:owner/repo#123456`; without the key the BFF refuses to start); the id is required for the runner to start (connect/ingest keep working on the name for existing tests). `repositoryPayload` checks `body.id === pinnedId` and also stores it. No schema change.
 4. **Runner (A4).** `server/src/connectors/github/github.runner.ts`: `refreshSource(workspaceId, actor, sourceId)` loads the source, checks approval (BACK-131 policy) and `hasActiveGrant` **before each transport call** (a wrapping transport that re-checks per request), runs `observeRepository`, then `ingest` (which share-locks the grant). A revoke committed mid-run stops further calls; whatever was read before the revoke is refused by `ingest` or hidden by the grant check on read. The runner is added to the BACK-131 caller guard allowlist (it is the one sanctioned production caller of `ingest`).
 5. **Trigger (decision S).** Recommended: an in-process scheduler, **off unless configured** (`KAWALYS_GITHUB_REFRESH_MINUTES`, minimum 15), one run at a time, no new HTTP route. Alternative: an owner-only `POST /sources/:id/refresh` route (BACK-172 limiter, reauthorization) or an operator CLI on the host.
 6. **Initial binding.** The source row and grant are created once through `connectSource` (BACK-131: approved identity only) by an operator command `npm run source:connect` on the host, refusing in non-loopback/ production unless the approved identity with id is configured. No route.
@@ -50,11 +50,16 @@ one repository, hand over credentials under BACK-128, first real read). Slice A 
 3. **BACK-128** decides where the App private key lives and how it is rotated; nothing is pasted in chat, Jira or the repo.
 4. Deploy (with your approval) a release containing slice A, set `KAWALYS_APPROVED_SOURCES` (with the id) and the App settings, bind the source once, run one refresh, and record the evidence: one real permitted observation, the down-scoped token permissions, a revoke followed by zero calls, and no token in logs.
 
+The owner-runnable steps are in [activation-checklist.md](activation-checklist.md). Its code-side gaps (the compose
+pass-through of the GitHub settings, running the operator commands from the image's `dist/`, an operator revoke
+`source-disconnect`, and a manual one-shot refresh `source-refresh`) are closed by the activation-enablers change; nothing
+is activated by it.
+
 ## 6. Decisions for the owner (slice A)
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
 | P | Token approach | **GitHub App installation token, down-scoped per mint** to the one repository id and three read permissions (not a personal access token) |
-| Q | Immutable id | **Pin the numeric repository id in `KAWALYS_APPROVED_SOURCES`** (`github:owner/repo#id`); no schema change |
+| Q | Immutable id | **Pin the numeric repository id in `KAWALYS_APPROVED_SOURCES`** (`<project-key>=github:<owner>/<repo>#<id>`); no schema change |
 | S | How refreshes run | **In-process scheduler, off unless `KAWALYS_GITHUB_REFRESH_MINUTES` is set (min 15), no new route.** Alternatives: owner-only refresh route, or host CLI |
 | T | Initial binding | **Operator command `npm run source:connect`** on the host, through the BACK-131 policy; no route |

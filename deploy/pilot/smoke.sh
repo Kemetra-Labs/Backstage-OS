@@ -113,6 +113,7 @@ grep -v -E '^(KAWALYS_ADMIN_DATABASE_URL|KAWALYS_ROLE_PASSWORD_[A-Z]+)=' "$TMP/m
 check "managed: config succeeds with runtime vars only (no admin URL or role passwords, no ops profile)" quiet docker compose -f "$MANAGED_FILE" --env-file "$TMP_NATIVE/managed-runtime.env" config
 check "managed: no NODE_EXTRA_CA_CERTS and no pg-tls mount" managed_json_check '!("NODE_EXTRA_CA_CERTS" in c.services.bff.environment)&&!JSON.stringify(c).includes("pg-tls")' --profile ops
 check "managed: bff gets KAWALYS_ALLOWED_HOSTS from the env file (BACK-172)" managed_json_check 'c.services.bff.environment.KAWALYS_ALLOWED_HOSTS==="localhost,127.0.0.1"'
+check "managed: bff receives the five GitHub activation settings, empty when the env file has none (BACK-52 G0.2)" managed_json_check 'const e=c.services.bff.environment;["KAWALYS_APPROVED_SOURCES","KAWALYS_GITHUB_APP_ID","KAWALYS_GITHUB_INSTALLATION_ID","KAWALYS_GITHUB_APP_PRIVATE_KEY","KAWALYS_GITHUB_REFRESH_MINUTES"].every(n=>e[n]==="")'
 grep -v '^KAWALYS_ALLOWED_HOSTS=' "$TMP/managed.env" > "$TMP/managed-nohosts.env"
 check "managed: config fails and names KAWALYS_ALLOWED_HOSTS when it is unset (BACK-172)" bash -c '! env -u KAWALYS_ALLOWED_HOSTS docker compose -f "$0" --env-file "$1" config >"$2" 2>&1 && grep -q KAWALYS_ALLOWED_HOSTS "$2"' "$MANAGED_FILE" "$TMP_NATIVE/managed-nohosts.env" "$TMP_NATIVE/managed-nohosts.out"
 grep -v '^KAWALYS_DATABASE_URL_APP=' "$TMP/managed.env" > "$TMP/managed-missing.env"
@@ -226,6 +227,7 @@ CF_RANGES="173.245.48.0/20 2400:cb00::/32"
 check "compose.yml: web gets KAWALYS_TRUSTED_PROXIES, default 127.0.0.1/32 (trust nobody)" stack_json_check 'c.services.web.environment.KAWALYS_TRUSTED_PROXIES==="127.0.0.1/32"'
 # A value in the shell wins over the env file in Compose, so exporting it for this one subshell is the same as setting it in .env.pilot.
 check "compose.yml: a value set for the stack reaches web unchanged" bash -c 'export KAWALYS_TRUSTED_PROXIES="$1"; docker compose -p "$2" -f "$3" --env-file "$4" config --format json 2>/dev/null | docker run --rm -i --network none node:24.22.3-alpine node -e "$0" "c.services.web.environment.KAWALYS_TRUSTED_PROXIES===\"$1\""' "$NODE_EVAL" "$CF_RANGES" "$PROJECT" "$COMPOSE_FILE_NATIVE" "$ENVF"
+check "compose.yml: bff receives the five GitHub activation settings, empty when the env file has none (BACK-52 G0.2)" stack_json_check 'const e=c.services.bff.environment;["KAWALYS_APPROVED_SOURCES","KAWALYS_GITHUB_APP_ID","KAWALYS_GITHUB_INSTALLATION_ID","KAWALYS_GITHUB_APP_PRIVATE_KEY","KAWALYS_GITHUB_REFRESH_MINUTES"].every(n=>e[n]==="")'
 
 quiet dc up -d --wait postgres || { fail "postgres healthy"; exit 1; }
 pass "postgres healthy"
@@ -279,6 +281,29 @@ check "listed Host with a port -> 200 (BACK-172)" test "$(bff_host_probe localho
 check "bff container healthcheck is healthy with the allowlist on (BACK-172)" test "$(docker inspect --format '{{.State.Health.Status}}' "$(dc ps -q bff)" | tr -d '\r\n')" = healthy
 check "bff container healthcheck uses liveness (/process), not the database probe" grep -q "8787/process" "$HERE/compose.yml"
 check "bff container healthcheck does not call /health" bash -c '! grep -q "8787/health" "$0"' "$HERE/compose.yml"
+
+log "GitHub activation: operator commands run from dist in the bff image; empty settings keep GitHub off (BACK-52 G0.2/G0.3)"
+# The host form is the same with the pilot's dcm helper: dcm run --rm --no-deps --entrypoint node bff dist/ops/<command>.js
+op_run() { # extra env assignments (NAME=value ...), then the command file and its arguments; output in $TMP/bounded.out
+  local envs=(); while [[ "${1:-}" == *=* ]]; do envs+=("$1"); shift; done
+  run_bounded 60 env ${envs[@]+"${envs[@]}"} docker compose -p "$PROJECT" -f "$COMPOSE_FILE_NATIVE" --env-file "$ENVF" run --rm --no-deps -T --entrypoint node bff "$@"
+}
+refused_with() { # $1 expected fixed text; the last op_run exited non-zero, did not time out, and printed it
+  [[ "$BOUNDED_RC" -ne 0 ]] && [[ "$BOUNDED_RC" -ne 124 ]] && grep -qF -- "$1" "$TMP/bounded.out"
+}
+check "running bff has the GitHub settings empty (passed through, nothing set)" bash -c '[ "$(docker exec "$0" sh -c "printf %s \"\$KAWALYS_APPROVED_SOURCES\$KAWALYS_GITHUB_APP_ID\$KAWALYS_GITHUB_REFRESH_MINUTES\"; env | grep -c ^KAWALYS_GITHUB_" | tr -d "\r")" = 4 ]' "$(dc ps -q bff)"
+check "empty settings: bff logged no GitHub scheduler line" bash -c '! docker logs "$0" 2>&1 | grep -qi github' "$(dc ps -q bff)"
+op_run dist/ops/source-connect.js
+check "source-connect.js runs in the image and refuses: no approved github entry" refused_with "source-connect: KAWALYS_APPROVED_SOURCES has no github entry to connect"
+op_run KAWALYS_APPROVED_SOURCES=smoke=github:acme/smoke#1 dist/ops/source-connect.js
+check "source-connect.js: a set KAWALYS_APPROVED_SOURCES reaches the container and the database is read (no owner bound)" refused_with "source-connect: no owner is bound yet"
+op_run dist/ops/source-refresh.js
+check "source-refresh.js runs in the image and refuses: GitHub App configuration missing" refused_with "source-refresh: GitHub App configuration is missing"
+op_run dist/ops/source-disconnect.js
+check "source-disconnect.js runs in the image and refuses without a source id (usage)" refused_with "source-disconnect: usage:"
+op_run dist/ops/source-disconnect.js 0b5d8f2e-4c1a-4f7e-9a3b-2d6c8e1f0a9b
+check "source-disconnect.js reads the database and refuses: no owner bound" refused_with "source-disconnect: no owner is bound yet"
+check "the operator commands left no extra container behind (run --rm)" test "$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.oneoff=True -q | wc -l)" = 0
 check_headers() { # $1 label, $2 url
   local h; h="$(curl -skI --max-time 10 "$2")"
   check "security header on $1: Strict-Transport-Security" bash -c 'echo "$0" | grep -qi "^strict-transport-security:"' "$h"
