@@ -3,7 +3,9 @@ name: CI on Depot (trusted PRs)
 # workflow_run always reads and runs this file from main, so PR code can never change which jobs get a Depot runner; the
 # Depot runner group is pinned to ci-depot-pr.yml@refs/heads/main. The PR's own CI (`depot-result`) reads this run's job
 # results, matched by run-name, and falls back to GitHub-hosted runners when they are unavailable.
-# Off unless the repository variable DEPOT_PR_RUNNERS is `on`: then `admit` only logs and every Depot job is skipped.
+# Off unless the repository variable DEPOT_PR_RUNNERS is `on`: then `admit`, and with it every Depot job, is skipped.
+# workflow_run runs are recorded against main's tip commit, so a PR's Depot jobs (red ones too) appear in main's checks;
+# the PR's own `depot-result` and gate are what count. The merge ref is fetched without a token: public repository only.
 # Never: secrets, caches, pull_request_target, or `${{ github.event.* }}` strings inside a run block (they are attacker text).
 # check-workflow-runners.sh enforces the gating, cache and secrets rules for this file.
 run-name: depot-pr ${{ github.event.workflow_run.id }} ${{ github.event.workflow_run.run_attempt }}
@@ -27,6 +29,7 @@ jobs:
   # GitHub-hosted. Executes no PR code: main's scripts, the event payload (through env) and git only. Fails closed.
   admit:
     name: admit
+    if: vars.DEPOT_PR_RUNNERS == 'on' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -37,19 +40,11 @@ jobs:
       app_e2e: ${{ steps.admit.outputs.app_e2e }}
       server: ${{ steps.admit.outputs.server }}
     steps:
-      - name: Check the switch
-        id: switch
-        env:
-          SWITCH: ${{ vars.DEPOT_PR_RUNNERS }}
-        run: |
-          if [[ "$SWITCH" == "on" ]]; then echo "on=true" >> "$GITHUB_OUTPUT"; else echo "DEPOT_PR_RUNNERS is not on: nothing runs on Depot."; fi
       - uses: actions/checkout@v4
-        if: steps.switch.outputs.on == 'true'
         with:
           persist-credentials: false
       - name: Admit or refuse
         id: admit
-        if: steps.switch.outputs.on == 'true'
         shell: bash
         env:
           SWITCH: ${{ vars.DEPOT_PR_RUNNERS }}
@@ -57,7 +52,8 @@ jobs:
           WF_PATH: ${{ github.event.workflow_run.path }}
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
-          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           ACTOR: ${{ github.event.workflow_run.actor.login }}
           TRIGGERING_ACTOR: ${{ github.event.workflow_run.triggering_actor.login }}
         run: bash .github/scripts/depot-trust.sh admit | tee -a "$GITHUB_OUTPUT"

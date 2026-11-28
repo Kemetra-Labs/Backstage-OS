@@ -201,7 +201,7 @@ jobs:
     needs: [classify, depot-result]
     # Runs as before unless delegated; when delegated, only as the fallback (Depot result neither success nor failure).
     # ci-depot-pr.yml runs the same matrix: keep both, and the job names in depot-result.sh, in step.
-    if: ${{ !cancelled() && needs.classify.outputs.app_e2e == 'true' && (needs.classify.outputs.delegate != 'true' || (needs.depot-result.outputs.app_e2e != 'success' && needs.depot-result.outputs.app_e2e != 'failure')) }}
+    if: ${{ !cancelled() && needs.classify.result == 'success' && needs.classify.outputs.app_e2e == 'true' && (needs.classify.outputs.delegate != 'true' || (needs.depot-result.outputs.app_e2e != 'success' && needs.depot-result.outputs.app_e2e != 'failure')) }}
     # GitHub-hosted on every event, main included (owner decision 2026-11-28, docs/CI-DEPOT-RUNNERS.md).
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -249,7 +249,7 @@ jobs:
   server:
     name: Server typecheck and tests (Node 24)
     needs: [classify, depot-result]
-    if: ${{ !cancelled() && needs.classify.outputs.server == 'true' && (needs.classify.outputs.delegate != 'true' || (needs.depot-result.outputs.server != 'success' && needs.depot-result.outputs.server != 'failure')) }}
+    if: ${{ !cancelled() && needs.classify.result == 'success' && needs.classify.outputs.server == 'true' && (needs.classify.outputs.delegate != 'true' || (needs.depot-result.outputs.server != 'success' && needs.depot-result.outputs.server != 'failure')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:

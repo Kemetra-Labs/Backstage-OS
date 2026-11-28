@@ -7,7 +7,8 @@
 #     Used by ci.yml `classify` in the PR's own run. Env: SWITCH EVENT REPO HEAD_REPO ACTOR TRIGGERING_ACTOR.
 #     Prints trusted=true|false and trust_reason=.
 #   depot-trust.sh admit
-#     Used by ci-depot-pr.yml `admit`, always from main's copy of this file. Env: as above plus WF_PATH and PR.
+#     Used by ci-depot-pr.yml `admit`, always from main's copy of this file. Env: as above plus WF_PATH, PRS (the
+#     workflow_run pull_requests array as JSON) and DEFAULT_BRANCH; exactly one PR against the default branch must match.
 #     Fetches refs/pull/<PR>/merge, applies the same rule to it, runs main's classifier on it and prints
 #     admitted=, merge=, app_e2e=, server=, trust_reason=. It never executes code from the pull request.
 # Tests: .github/scripts/test-depot.sh
@@ -24,7 +25,7 @@ rule() {
   [[ "${EVENT:-}" == "pull_request" ]] || refuse "event is not pull_request"
   [[ -n "${REPO:-}" && "${HEAD_REPO:-}" == "$REPO" ]] || refuse "head repository is not this repository"
   for a in "${ACTOR:-}" "${TRIGGERING_ACTOR:-}"; do
-    [[ -n "$a" && "$a" != *"[bot]" ]] || refuse "actor or triggering actor is empty or a bot"
+    [[ -n "$a" && "$a" != *"[bot]" && "$a" != "Copilot" ]] || refuse "actor or triggering actor is empty, a bot or Copilot"
   done
   [[ -n "$base" && -n "$head" ]] || refuse "no base or head"
   changed="$(git diff --no-renames --name-only "$base" "$head" -- .github/ 2>/dev/null)" || refuse "git diff failed"
@@ -33,9 +34,12 @@ rule() {
 }
 
 admit() {
-  local out merge cls app srv
+  local out merge cls app srv PR
   [[ "${WF_PATH:-}" == ".github/workflows/ci.yml" ]] || refuse "triggering workflow is not .github/workflows/ci.yml"
-  [[ "${PR:-}" =~ ^[0-9]+$ ]] || refuse "no pull request number"
+  [[ -n "${DEFAULT_BRANCH:-}" ]] || refuse "no default branch"
+  PR="$(jq -r --arg b "$DEFAULT_BRANCH" '[.[]? | select(.base.ref == $b)] | if length == 1 then .[0].number else empty end' \
+    <<<"${PRS:-[]}" 2>/dev/null)" || PR=""
+  [[ "$PR" =~ ^[0-9]+$ ]] || refuse "not exactly one pull request against $DEFAULT_BRANCH"
   git fetch --no-tags --quiet --depth=2 origin "+refs/pull/${PR}/merge:refs/remotes/pr/merge" 2>/dev/null \
     || refuse "fetching refs/pull/${PR}/merge failed"
   merge="$(git rev-parse --verify --quiet 'refs/remotes/pr/merge^{commit}')" || refuse "no merge commit"

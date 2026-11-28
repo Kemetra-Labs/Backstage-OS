@@ -43,21 +43,31 @@ check_depot_pr() {
   [[ -z "$bad" ]] || { say "$file: cache-mode other than none:"; echo "$bad" >&2; status=1; }
   bad="$(noncomment 'runs-on' "$file" | grep -vE '^[0-9]+:[[:space:]]*runs-on: (ubuntu-latest|depot-ubuntu-24\.04-4)[[:space:]]*$')"
   [[ -z "$bad" ]] || { say "$file: runs-on other than ubuntu-latest or depot-ubuntu-24.04-4:"; echo "$bad" >&2; status=1; }
-  bad="$(noncomment '(^|[^a-z-])cache:|actions/cache|secrets\.|pull_request_target' "$file")"
+  bad="$(noncomment '(^|[^a-z-])cache:|actions/cache|(^|[^A-Za-z_])secrets([^A-Za-z_]|$)|pull_request_target' "$file")"
   [[ -z "$bad" ]] || { say "$file: cache, secrets or pull_request_target:"; echo "$bad" >&2; status=1; }
+  # Event payload fields are attacker text: only run-name, the concurrency group and `NAME: ${{ ... }}` env lines may use them.
+  bad="$(noncomment 'github\.event' "$file" \
+    | grep -vE '^[0-9]+:(run-name: |  group: |[[:space:]]+[A-Z][A-Z0-9_]*: \$\{\{ [^}]*\}\}[[:space:]]*$|[[:space:]]+if: )')"
+  [[ -z "$bad" ]] || { say "$file: github.event outside run-name, concurrency group, env or if:"; echo "$bad" >&2; status=1; }
   bad="$(noncomment 'actions/setup-node@' "$file" | grep -vE 'actions/setup-node@v4[[:space:]]*$')"
   [[ -z "$bad" ]] || { say "$file: setup-node other than @v4:"; echo "$bad" >&2; status=1; }
   n_co="$(noncomment 'actions/checkout@' "$file" | wc -l)"
   n_pc="$(noncomment 'persist-credentials: false' "$file" | wc -l)"
   [[ "$n_co" -eq "$n_pc" ]] || { say "$file: $n_co checkouts but $n_pc persist-credentials: false"; status=1; }
-  # Per job (two-space keys under jobs:): a Depot runs-on needs the admit gate in the job's if:.
+  # Per job (two-space keys under jobs:): a Depot job needs the admit gate in an `if:` that cannot be widened (no always(),
+  # ||, ! or other status function) and job-level permissions of exactly `contents: read` (block form, one entry).
   bad="$(awk '
+    function done() { if (cur != "" && dep && !(adm && perm == 1 && pok)) print cur }
     /^jobs:/ { j = 1; next }
-    j && /^  [A-Za-z0-9_-]+:/ { if (cur != "" && dep && !adm) print cur; cur = $1; dep = 0; adm = 0; next }
+    j && /^  [A-Za-z0-9_-]+:/ { done(); cur = $1; dep = 0; adm = 0; perm = 0; pok = 0; inperm = 0; next }
+    j && /^    [a-z-]+:/ { inperm = 0 }
     j && /^    runs-on: depot-/ { dep = 1 }
-    j && /^    if: .*needs\.admit\.outputs\.admitted == '\''true'\''/ { adm = 1 }
-    END { if (cur != "" && dep && !adm) print cur }' "$file")"
-  [[ -z "$bad" ]] || { say "$file: Depot job without the admit gate: $bad"; status=1; }
+    j && /^    if: / { adm = ($0 ~ /needs\.admit\.outputs\.admitted == '\''true'\''/ && $0 !~ /\|\||!|always\(|failure\(|cancelled\(|success\(/) }
+    j && /^    permissions:[[:space:]]*$/ { inperm = 1; next }
+    j && /^    permissions:/ { perm = 99 }
+    j && inperm && /^      [a-z-]+:/ { perm++; pok = ($0 ~ /^      contents: read[[:space:]]*$/) }
+    END { done() }' "$file")"
+  [[ -z "$bad" ]] || { say "$file: Depot job without the admit gate or with permissions other than contents: read: $bad"; status=1; }
   return "$status"
 }
 
@@ -79,19 +89,28 @@ if check_depot "$TMP" 2>/dev/null; then say "self-test accepted a Depot label"; 
 printf 'jobs:\n  x:\n    # depot-ubuntu-24.04-4 and runs-on in a comment are fine\n    runs-on: ubuntu-latest\n' >"$TMP"
 { check_ci "$TMP" && check_depot "$TMP"; } || { say "self-test refused a plain ubuntu-latest job"; exit 1; }
 
-GOOD_PR='permissions: {}
+GOOD_PR='run-name: depot-pr ${{ github.event.workflow_run.id }}
+permissions: {}
 cache-mode: none
+concurrency:
+  group: depot-pr-${{ github.event.workflow_run.head_branch }}
 jobs:
   admit:
+    if: github.event.workflow_run.event == '"'pull_request'"'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - env:
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: bash x.sh
   t:
     needs: admit
     if: needs.admit.outputs.admitted == '"'true'"' && needs.admit.outputs.app_e2e == '"'true'"'
     runs-on: depot-ubuntu-24.04-4
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,7 +128,19 @@ for mutation in \
   's/          persist-credentials: false//' \
   's|      - uses: actions/setup-node@v4|      - uses: actions/setup-node@v4\n        with: { cache: npm }|' \
   's|      - uses: actions/setup-node@v4|      - uses: actions/cache@v4|' \
-  's|      - uses: actions/setup-node@v4|      - run: echo ${{ secrets.X }}|'; do
+  's|      - uses: actions/setup-node@v4|      - run: echo ${{ secrets.X }}|' \
+  's|      - uses: actions/setup-node@v4|      - run: echo ${{ toJSON(secrets) }}|' \
+  's|    needs: admit|    needs: admit\n    secrets: inherit|' \
+  's/    if: needs.admit.outputs.admitted .*/    if: always() || needs.admit.outputs.admitted == '"'true'"'/' \
+  's/    if: needs.admit.outputs.admitted .*/    if: !cancelled() \&\& needs.admit.outputs.admitted == '"'true'"'/' \
+  's/    if: needs.admit.outputs.admitted .*/    if: failure() \&\& needs.admit.outputs.admitted == '"'true'"'/' \
+  's/^    if: needs.admit.outputs.admitted .*//' \
+  's/^      contents: read$/      contents: write/' \
+  's/^      contents: read$/      contents: read\n      actions: write/' \
+  's/^    permissions:$/    permissions: write-all/' \
+  's/^    permissions:$//' \
+  's|      - uses: actions/setup-node@v4|      - run: echo "${{ github.event.workflow_run.head_branch }}"|' \
+  's|        run: bash x.sh|        run: bash x.sh ${{ github.event.workflow_run.display_title }}|'; do
   printf '%s\n' "$GOOD_PR" | sed "$mutation" >"$TMP"
   if check_depot_pr "$TMP" 2>/dev/null; then say "self-test accepted ci-depot-pr.yml mutation: $mutation"; exit 1; fi
 done
