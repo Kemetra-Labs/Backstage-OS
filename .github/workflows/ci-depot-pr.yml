@@ -59,10 +59,11 @@ jobs:
         run: bash .github/scripts/depot-trust.sh admit | tee -a "$GITHUB_OUTPUT"
 
   # Same matrix as ci.yml app-e2e. Job names carry the tested merge SHA; depot-result.sh matches them exactly.
+  # Forks never reach a Depot checkout: admit refuses them, and each Depot job repeats the same-repository check itself.
   app-e2e:
     name: Depot app e2e (${{ matrix.project }}) ${{ matrix.shard }}/${{ matrix.shards }} @ ${{ needs.admit.outputs.merge }}
     needs: admit
-    if: needs.admit.outputs.admitted == 'true' && needs.admit.outputs.app_e2e == 'true'
+    if: needs.admit.outputs.admitted == 'true' && needs.admit.outputs.app_e2e == 'true' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     permissions:
@@ -104,7 +105,7 @@ jobs:
   server:
     name: Depot server (Node 24) @ ${{ needs.admit.outputs.merge }}
     needs: admit
-    if: needs.admit.outputs.admitted == 'true' && needs.admit.outputs.server == 'true'
+    if: needs.admit.outputs.admitted == 'true' && needs.admit.outputs.server == 'true' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     permissions:
