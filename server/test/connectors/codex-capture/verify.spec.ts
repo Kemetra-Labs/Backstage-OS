@@ -2,7 +2,8 @@
 // repo generator. Uses only the synthetic P0 fixtures and throwaway temp repos; never runs codex or any model.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
+import { gitExecutable, resolveExecutable } from '../../../src/ops/capture-files';
 import { execFileSync } from 'node:child_process';
 import { claimedNames, untestedExports } from '../../../src/ops/capture-oracle';
 import { SYNTHETIC_TASK, defaultP1aRoot, findEnclosingGitRepo, generateSyntheticRepo } from '../../../src/ops/capture-synthetic-repo';
@@ -330,6 +331,44 @@ describe('verifier: verdicts', () => {
     );
     const text = JSON.stringify(manifest);
     for (const leak of ['parseRow', 'formatTotal', 'rg --files', 'Functions without tests']) expect(text).not.toContain(leak);
+  });
+});
+
+describe('git executable resolution (no PATH search at spawn time)', () => {
+  const exe = process.platform === 'win32' ? 'git.exe' : 'git';
+
+  it('resolves git to an absolute path', () => {
+    expect(isAbsolute(gitExecutable())).toBe(true);
+  });
+
+  it('ignores relative and empty PATH entries, even when they contain a git', () => {
+    const dir = temp();
+    writeFileSync(join(dir, exe), '');
+    const rel = relative(process.cwd(), dir);
+    expect(() => resolveExecutable('git', { PATH: ['', '.', rel].join(delimiter) })).toThrow('executable_not_found');
+  });
+
+  it('takes the first absolute PATH entry that holds the executable', () => {
+    const empty = temp();
+    const dir = temp();
+    writeFileSync(join(dir, exe), '');
+    expect(resolveExecutable('git', { PATH: [empty, dir].join(delimiter) })).toBe(join(dir, exe));
+  });
+});
+
+describe('before: include detection variants', () => {
+  it.each(['[include]', '  [ include ]', '[includeIf "gitdir:/x/"]', '[INCLUDE]'])('refuses %s', (section) => {
+    const repo = join(temp(), 'repo');
+    const { head } = generateSyntheticRepo(repo);
+    writeFileSync(join(repo, '.git', 'config'), `${readFileSync(join(repo, '.git', 'config'), 'utf8')}${section}\n\tpath = x\n`);
+    expect(recordBefore({ repo, expectHead: head, cliVersion: 'codex-cli 0.170.0', now: new Date() })).toEqual({ ok: false, refused: 'git_config_include' });
+  });
+
+  it('does not mistake a key or comment for an include section', () => {
+    const repo = join(temp(), 'repo');
+    const { head } = generateSyntheticRepo(repo);
+    writeFileSync(join(repo, '.git', 'config'), `${readFileSync(join(repo, '.git', 'config'), 'utf8')}# [include] in a comment\n[core]\n\tincluded = false\n`);
+    expect(recordBefore({ repo, expectHead: head, cliVersion: 'codex-cli 0.170.0', now: new Date() }).ok).toBe(true);
   });
 });
 

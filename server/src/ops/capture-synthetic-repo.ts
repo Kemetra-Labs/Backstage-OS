@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { CaptureToolError, findEnclosingGitRepo } from './capture-files';
+import { CaptureToolError, findEnclosingGitRepo, gitExecutable } from './capture-files';
 
 export { findEnclosingGitRepo } from './capture-files';
 
@@ -90,7 +90,7 @@ function buildRepo(dir: string): { readonly head: string } {
     '-c', 'init.defaultBranch=main',
     '-c', 'init.templateDir=', // no user template (hooks, config) is copied in: deterministic and inert
   ];
-  const git = (...args: string[]) => execFileSync('git', [...config, '-C', dir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+  const git = (...args: string[]) => execFileSync(gitExecutable(), [...config, '-C', dir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '--no-verify', '-m', 'synthetic fixture for BACK-167 P1a');

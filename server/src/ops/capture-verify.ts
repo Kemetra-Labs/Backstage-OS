@@ -12,7 +12,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { CLI_VERSION_PIN, checkManifest, deriveCapture, type Derivation, type RunState, type SummaryState, type UsageState } from '../connectors/codex-capture/derive';
 import { LIMITS, scanCapture } from '../connectors/codex-capture/scan';
-import { CaptureToolError, readGuardedFile, writeNewFile } from './capture-files';
+import { CaptureToolError, gitExecutable, readGuardedFile, writeNewFile } from './capture-files';
 import { claimedNames, exportedFunctionNames, sameNames, untestedExports } from './capture-oracle';
 import { SYNTHETIC_TASK, defaultP1aRoot, generateSyntheticRepo } from './capture-synthetic-repo';
 
@@ -134,7 +134,7 @@ function git(repo: string, ...args: string[]): string {
   // fingerprinted and checked before git runs again (see verifyAfter); `include` directives are refused at `before`.
   const hardening = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${join(repo, '.git', 'kawalys-no-hooks')}`, '-c', 'core.attributesFile='];
   try {
-    return execFileSync('git', [...hardening, '-C', repo, ...args], {
+    return execFileSync(gitExecutable(), [...hardening, '-C', repo, ...args], {
       env: gitEnv(),
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: GIT_TIMEOUT_MS,
@@ -172,11 +172,17 @@ export type BeforeResult =
 
 /** An `include` / `includeIf` section would pull config from a file outside the fingerprint. */
 function configHasInclude(repo: string): boolean {
+  let text: string;
   try {
-    return /^\s*\[\s*include(?:if)?\b/im.test(readFileSync(join(repo, '.git', 'config'), 'utf8'));
+    text = readFileSync(join(repo, '.git', 'config'), 'utf8');
   } catch {
     return true;
   }
+  // Line by line, no backtracking regex: a section header whose name starts with "include" (include, includeIf).
+  return text.split('\n').some((line) => {
+    const t = line.trim();
+    return t.startsWith('[') && t.slice(1).trimStart().toLowerCase().startsWith('include');
+  });
 }
 
 export function recordBefore(input: { readonly repo: string; readonly expectHead: string; readonly cliVersion: string; readonly now: Date }): BeforeResult {

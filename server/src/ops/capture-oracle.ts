@@ -4,6 +4,9 @@
 // no answer text is printed or stored.
 import ts from 'typescript';
 
+/** One fixed, locale-independent order for identifier lists (truth and claim are compared element by element). */
+const byName = (a: string, b: string): number => a.localeCompare(b, 'en');
+
 const parseTs = (name: string, text: string) => ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const isExported = (node: ts.Node): boolean =>
   ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
@@ -33,7 +36,7 @@ export function exportedFunctionNames(source: string): string[] {
       for (const el of stmt.exportClause.elements) if (local.has((el.propertyName ?? el.name).text)) exported.add(el.name.text);
     }
   }
-  return [...exported].sort();
+  return [...exported].sort(byName);
 }
 
 /** Every identifier the test file uses as code (imports included); comments and string contents are not identifiers. */
@@ -57,7 +60,7 @@ export function claimedNames(answer: string, candidates: readonly string[]): str
   return candidates
     .filter((c) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(c))
     .filter((c) => new RegExp(`(?<![A-Za-z0-9_$])${c.replaceAll('$', '\\$')}(?![A-Za-z0-9_$])`).test(answer))
-    .sort();
+    .sort(byName);
 }
 
 export function sameNames(a: readonly string[], b: readonly string[]): boolean {

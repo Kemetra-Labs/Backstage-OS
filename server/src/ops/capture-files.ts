@@ -3,8 +3,8 @@
 // non-regular files, files inside a git working tree, unreadable files and files over the cap. A file is opened once,
 // fstat-ed on the descriptor, compared to the path's identity (bigint ids: NTFS ids exceed 2^53), and read with a
 // bound, so the bytes that are hashed and parsed are the bytes that were checked. Never returns a path or content.
-import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, writeFileSync } from 'node:fs';
-import { dirname, join, parse, resolve } from 'node:path';
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 
 /** A refusal with a fixed code as its message (safe to print). */
 export class CaptureToolError extends Error {
@@ -84,6 +84,30 @@ export function readGuardedFile(path: string, maxBytes: number): GuardedRead {
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * Resolves an executable to an absolute path from the absolute PATH entries only (relative, empty and "." entries are
+ * skipped), so nothing is looked up through a relative or current-directory PATH entry at spawn time. On Windows only
+ * `<name>.exe` is accepted: `.cmd` and `.bat` would need a shell.
+ */
+export function resolveExecutable(name: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const file = process.platform === 'win32' ? `${name}.exe` : name;
+  for (const dir of (env.PATH ?? env.Path ?? '').split(delimiter)) {
+    if (dir === '' || !isAbsolute(dir)) continue;
+    const candidate = join(dir, file);
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // not in this directory
+    }
+  }
+  throw new CaptureToolError('executable_not_found');
+}
+
+/** The one program the verifier and the generator may run. */
+export function gitExecutable(): string {
+  return resolveExecutable('git');
 }
 
 /** Writes a new file only: refuses to overwrite anything, including a planted symlink (O_EXCL). */

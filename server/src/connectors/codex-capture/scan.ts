@@ -71,7 +71,7 @@ export function parseJsonLine(text: string, maxDepth: number = LIMITS.maxDepth):
       if (esc === 'u') {
         const hex = text.slice(i + 2, i + 6);
         if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail('malformed');
-        out += String.fromCharCode(parseInt(hex, 16));
+        out += String.fromCharCode(Number.parseInt(hex, 16));
         i += 6;
       } else if (esc !== undefined && esc in ESCAPES) {
         out += ESCAPES[esc];
