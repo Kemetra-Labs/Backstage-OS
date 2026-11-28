@@ -72,6 +72,15 @@ describe('sectionOf', () => {
   });
 });
 
+describe('access route (BACK-183)', () => {
+  it('parses, links and highlights its own nav entry; anything deeper is notFound', () => {
+    expect(parseHash('#/access')).toEqual({ name: 'access' });
+    expect(hrefFor({ name: 'access' })).toBe('#/access');
+    expect(sectionOf({ name: 'access' })).toBe('access');
+    expect(parseHash('#/access/x').name).toBe('notFound');
+  });
+});
+
 describe('shadow route (COG-07)', () => {
   it('links to itself, has no sidebar section, and takes no sub-path', () => {
     expect(hrefFor({ name: 'shadow' })).toBe('#/shadow');

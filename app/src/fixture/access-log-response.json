@@ -1,0 +1,32 @@
+{
+  "entries": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "evidenceId": "00000000-0000-4000-8000-000000000002",
+      "evidenceType": "HumanDecision",
+      "sourceRef": "kawalys:decision",
+      "projectId": "00000000-0000-4000-8000-000000000003",
+      "sourceId": null,
+      "via": "decisions",
+      "byYou": true,
+      "actorUserId": "00000000-0000-4000-8000-000000000004",
+      "requestId": "parity-request-0001",
+      "occurredAt": "2026-11-25T12:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "evidenceId": "00000000-0000-4000-8000-000000000006",
+      "evidenceType": "Observation",
+      "sourceRef": "github:example-org/demo-storefront#actions/runs/1002",
+      "projectId": "00000000-0000-4000-8000-000000000003",
+      "sourceId": "00000000-0000-4000-8000-000000000007",
+      "via": "get",
+      "byYou": true,
+      "actorUserId": "00000000-0000-4000-8000-000000000004",
+      "requestId": "parity-request-0001",
+      "occurredAt": "2026-11-25T12:00:00.000Z"
+    }
+  ],
+  "limit": 100,
+  "capped": false
+}

@@ -1,6 +1,6 @@
 // BACK-51 P1: the live-mode switch and the two live reads. The fetcher is injected: nothing here touches the network.
 import { describe, expect, it, vi } from 'vitest';
-import { CITED_RESOLVE_MAX, citationsToResolve, investigationIdFrom, LIVE, liveMode, liveStateKind, projectIdFrom, readCognitionSearches, readInvestigation, readPortfolio, searchQueriesFrom } from './reads';
+import { CITED_RESOLVE_MAX, citationsToResolve, investigationIdFrom, LIVE, liveMode, liveStateKind, projectIdFrom, readAccess, readCognitionSearches, readInvestigation, readPortfolio, searchQueriesFrom } from './reads';
 
 const ID = '00000000-0000-4000-8000-000000000004';
 
@@ -245,3 +245,33 @@ describe('COG-07 live shadow search', () => {
   });
 });
 
+
+describe('readAccess (BACK-183)', () => {
+  const SCOPE = '/api/governance/read-scope';
+  const LOG = '/api/governance/access-log';
+
+  it('reads both owner-only governance routes', async () => {
+    const f = routes({ [SCOPE]: [200, '{"capabilities":[],"sources":[],"capped":false}'], [LOG]: [200, '{"entries":[],"limit":100,"capped":false}'] });
+    expect(await readAccess(undefined, f)).toEqual({
+      status: 'ok',
+      body: { scope: { capabilities: [], sources: [], capped: false }, log: { entries: [], limit: 100, capped: false } },
+    });
+    expect(f.mock.calls.map((c) => c[0]).sort()).toEqual([LOG, SCOPE]);
+  });
+
+  it('a failed log read is null (said as not read), never an empty log', async () => {
+    const f = routes({ [SCOPE]: [200, '{"capabilities":[],"sources":[],"capped":false}'], [LOG]: [503, ''] });
+    expect(await readAccess(undefined, f)).toEqual({ status: 'ok', body: { scope: { capabilities: [], sources: [], capped: false }, log: null } });
+  });
+
+  it('a failed scope read fails the page with its kind', async () => {
+    expect(await readAccess(undefined, routes({ [SCOPE]: [404, ''], [LOG]: [200, '{}'] }))).toEqual({ status: 'failed', failure: 'not_found' });
+  });
+
+  it('an abort returns null', async () => {
+    const f = vi.fn(async () => {
+      throw new DOMException('aborted', 'AbortError');
+    });
+    expect(await readAccess(new AbortController().signal, f)).toBeNull();
+  });
+});

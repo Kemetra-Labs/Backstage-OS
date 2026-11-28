@@ -1,0 +1,59 @@
+{
+  "capabilities": [
+    "evidence.read",
+    "decision.create",
+    "note.create",
+    "source.connect",
+    "source.disconnect",
+    "audit.read",
+    "investigation.create"
+  ],
+  "sources": [
+    {
+      "projectId": "00000000-0000-4000-8000-000000000003",
+      "projectKey": "demo-storefront",
+      "projectName": "Demo Storefront (synthetic)",
+      "sourceId": "00000000-0000-4000-8000-000000000008",
+      "provider": "github",
+      "externalRef": "example-org/demo-legacy",
+      "classification": "internal",
+      "grant": "revoked",
+      "grantedAt": "2026-11-25T12:00:00.000Z",
+      "revokedAt": "2026-11-25T12:00:00.000Z",
+      "approved": false,
+      "lastReadAt": null,
+      "state": null
+    },
+    {
+      "projectId": "00000000-0000-4000-8000-000000000003",
+      "projectKey": "demo-storefront",
+      "projectName": "Demo Storefront (synthetic)",
+      "sourceId": "00000000-0000-4000-8000-000000000007",
+      "provider": "github",
+      "externalRef": "example-org/demo-storefront",
+      "classification": "internal",
+      "grant": "active",
+      "grantedAt": "2026-11-25T12:00:00.000Z",
+      "revokedAt": null,
+      "approved": true,
+      "lastReadAt": "2026-11-25T12:00:00.000Z",
+      "state": "error"
+    },
+    {
+      "projectId": "00000000-0000-4000-8000-000000000003",
+      "projectKey": "demo-storefront",
+      "projectName": "Demo Storefront (synthetic)",
+      "sourceId": "00000000-0000-4000-8000-000000000009",
+      "provider": "jira",
+      "externalRef": "demo",
+      "classification": "internal",
+      "grant": "active",
+      "grantedAt": "2026-11-25T12:00:00.000Z",
+      "revokedAt": null,
+      "approved": false,
+      "lastReadAt": null,
+      "state": "unknown"
+    }
+  ],
+  "capped": false
+}

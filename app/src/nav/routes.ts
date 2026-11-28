@@ -13,6 +13,7 @@ export type Route =
   | { readonly name: 'agents'; readonly view?: 'deck'; readonly msn?: string }
   | { readonly name: 'sources'; readonly view?: 'observatory'; readonly src?: Provider }
   | { readonly name: 'shadow' }
+  | { readonly name: 'access' }
   | { readonly name: 'notFound'; readonly path: string };
 
 export type RouteName = Route['name'];
@@ -92,6 +93,9 @@ export function parseHash(hash: string): Route {
     case 'shadow':
       // COG-07: the read-only shadow view of the cognitive core (committed fixture, no request).
       return n === 1 ? { name: 'shadow' } : notFound;
+    case 'access':
+      // BACK-183: what Kawalys can read, and the evidence access log (owner only).
+      return n === 1 ? { name: 'access' } : notFound;
     default:
       return notFound;
   }
@@ -113,14 +117,15 @@ export function hrefFor(r: Route): string {
     case 'agents': return r.view ? (r.msn ? `#/agents/deck/${enc(r.msn)}` : '#/agents/deck') : '#/agents';
     case 'sources': return r.view ? (r.src ? `#/sources/observatory/${enc(r.src)}` : '#/sources/observatory') : '#/sources';
     case 'shadow': return '#/shadow';
+    case 'access': return '#/access';
     case 'notFound': return '#/';
   }
 }
 
 /** Which sidebar entry a route belongs to. */
-export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | null {
+export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access' | null {
   switch (r.name) {
-    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'agents': case 'sources': return r.name;
+    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'agents': case 'sources': case 'access': return r.name;
     case 'evidence': return 'investigation';
     case 'decisions': case 'decision': return 'decisions';
     case 'shadow': case 'notFound': return null;

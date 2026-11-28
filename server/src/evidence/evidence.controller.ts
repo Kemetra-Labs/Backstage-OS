@@ -17,6 +17,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import type { WorkspacePrincipal } from '../auth/workspace-resolver';
 import { IdempotencyConflictException } from '../errors/idempotency-conflict';
@@ -85,14 +86,15 @@ export class EvidenceController {
     // A repeated or non-string filter is treated like an unknown id: nothing matches.
     if (Object.values(filter).some((v) => v === null)) return { items: [] };
     const principal = workspaceOf(req);
-    return { items: await this.repo.list(principal.workspaceId, principal.userId, filter as Record<string, string | undefined>) };
+    const log = readLog(req.requestId, 'list');
+    return { items: await this.repo.list(principal.workspaceId, principal.userId, filter as Record<string, string | undefined>, log) };
   }
 
   @Get('evidence/:id')
   @RequireCapability('evidence.read')
   async get(@Req() req: Req, @Param('id') id: string) {
     const principal = workspaceOf(req);
-    const record = await this.repo.get(principal.workspaceId, principal.userId, id);
+    const record = await this.repo.get(principal.workspaceId, principal.userId, id, readLog(req.requestId, 'get'));
     if (!record) throw new NotFoundException();
     return record;
   }
@@ -117,7 +119,7 @@ export class EvidenceController {
     }
     const principal = workspaceOf(req);
     try {
-      return await this.repo.recentDecisions(principal.workspaceId, principal.userId, { investigationId, limit, cursor });
+      return await this.repo.recentDecisions(principal.workspaceId, principal.userId, { investigationId, limit, cursor }, readLog(req.requestId, 'decisions'));
     } catch (err) {
       if (err instanceof RefusedError) throw new BadRequestException();
       throw err;

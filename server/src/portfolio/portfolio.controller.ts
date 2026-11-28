@@ -2,6 +2,7 @@
 // live session; WorkspaceGuard requires `evidence.read` (no new capability). A project that does
 // not exist and one the caller may not see look the same: 404. The persona header is never read.
 import { Controller, Get, Inject, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
+import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import { PortfolioRepository, PROJECT_LIMIT } from './portfolio.repository';
 
@@ -32,7 +33,7 @@ export class PortfolioController {
   @RequireCapability('evidence.read')
   async get(@Req() req: WorkspaceRequest, @Param('projectId') projectId: string) {
     const p = principalOf(req);
-    const [project] = await this.repo.list(p.workspaceId, p.userId, { projectId, withItems: true });
+    const [project] = await this.repo.list(p.workspaceId, p.userId, { projectId, withItems: true }, readLog(req.requestId, 'portfolio'));
     if (!project) throw new NotFoundException();
     return project;
   }

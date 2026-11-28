@@ -13,6 +13,7 @@ const MAIN: ReadonlyArray<{ key: NavKey; route: Route }> = [
 const DEMO: ReadonlyArray<{ key: NavKey; route: Route }> = [
   { key: 'agents', route: { name: 'agents' } },
   { key: 'sources', route: { name: 'sources' } },
+  { key: 'access', route: { name: 'access' } },
 ];
 
 /** Main navigation. On wide screens a fixed column; on narrow screens a panel opened from the top bar's menu. */

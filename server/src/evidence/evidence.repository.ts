@@ -4,6 +4,7 @@
 // a decision commit together with their audit row. Kawalys-owned BUILD (no donor code fits).
 import type pg from 'pg';
 import { insertAuditRowInTransaction, type TransactionalAuditRow } from '../audit/audit-row.writer';
+import { insertEvidenceReads, type ReadLog, type ReadLogWriter } from '../audit/evidence-read-log';
 import { runWithWorkspaceContext } from '../db/workspace-context';
 import { IDEMPOTENCY_WINDOW_SECONDS, type IdempotencyClaim, type IdempotentAction } from './idempotency';
 import {
@@ -66,8 +67,9 @@ const GRANTED = (alias: string) =>
  * both its project to be visible (PROJECT_VISIBLE, the same rule as its investigation, so a decision
  * that cites nothing never reveals a hidden project) and EVERY row it cites to be visible, so a
  * decision never reveals restricted evidence. A decision's project_id is its investigation's.
+ * Exported for the access log (BACK-183), which shows an entry only when its evidence row `e` passes this rule.
  */
-const VISIBLE = `(CASE WHEN e.type = 'HumanDecision'
+export const VISIBLE = `(CASE WHEN e.type = 'HumanDecision'
     THEN ${PROJECT_VISIBLE('e.project_id')}
      AND NOT EXISTS (SELECT 1 FROM evidence_citations c JOIN evidence ce ON ce.id = c.evidence_id
                       WHERE c.decision_id = e.id AND NOT ${GRANTED('ce')})
@@ -219,7 +221,17 @@ export class EvidenceRepository {
     private readonly audit: AuditWriter = insertAuditRowInTransaction,
     /** How long an Idempotency-Key is remembered; injectable so a test can use a short window (audit rows cannot be backdated). */
     private readonly idempotencyWindowSeconds: number = IDEMPOTENCY_WINDOW_SECONDS,
+    /** Writes the access log (BACK-183) in the read's own transaction; injectable so a test can make it fail. */
+    private readonly readLogWriter: ReadLogWriter = insertEvidenceReads,
   ) {}
+
+  /**
+   * BACK-183: records what a read returned, in the same transaction, when the route passed a ReadLog. A failed write
+   * throws, so the read rolls back and is refused (fail closed). Without a ReadLog (server-internal use) nothing is written.
+   */
+  private async logReads(c: pg.PoolClient, workspaceId: string, user: string, ids: readonly string[], log: ReadLog | undefined): Promise<void> {
+    if (log) await this.readLogWriter(c, workspaceId, user, ids, log);
+  }
 
   private inWorkspace<T>(workspaceId: string, work: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     return runWithWorkspaceContext(this.pool, workspaceId, work);
@@ -428,7 +440,7 @@ export class EvidenceRepository {
    * and all, with the stored type (one of EVIDENCE_TYPES), so an unknown, misspelt or empty value matches nothing, like a malformed
    * id; it narrows the same VISIBLE rows and the same cap, so newer notes and decisions no longer crowd observations out.
    */
-  async list(workspaceId: string, user: string, filter: EvidenceFilter & { readonly type?: string }): Promise<EvidenceRecord[]> {
+  async list(workspaceId: string, user: string, filter: EvidenceFilter & { readonly type?: string }, log?: ReadLog): Promise<EvidenceRecord[]> {
     const ids = [filter.sourceId, filter.investigationId, filter.projectId];
     if (ids.some((v) => v !== undefined && !UUID.test(v))) return [];
     return this.inWorkspace(workspaceId, async (c) => {
@@ -443,14 +455,16 @@ export class EvidenceRepository {
           LIMIT ${LIST_LIMIT}`,
         [user, filter.sourceId ?? null, filter.investigationId ?? null, filter.projectId ?? null, filter.type ?? null],
       );
+      await this.logReads(c, workspaceId, user, rows.map((r) => r.id), log);
       return rows.map(toRecord);
     });
   }
 
-  async get(workspaceId: string, user: string, id: string): Promise<EvidenceRecord | null> {
+  async get(workspaceId: string, user: string, id: string, log?: ReadLog): Promise<EvidenceRecord | null> {
     if (!UUID.test(id)) return null;
     return this.inWorkspace(workspaceId, async (c) => {
       const { rows } = await c.query<Row>(`SELECT ${COLUMNS} FROM evidence e WHERE ${VISIBLE} AND e.id = $2`, [user, id]);
+      await this.logReads(c, workspaceId, user, rows.map((r) => r.id), log);
       return rows[0] ? toRecord(rows[0]) : null;
     });
   }
@@ -471,6 +485,7 @@ export class EvidenceRepository {
     workspaceId: string,
     user: string,
     filter: { investigationId?: string; limit: number; cursor?: string },
+    log?: ReadLog,
   ): Promise<DecisionPage> {
     if (!Number.isInteger(filter.limit) || filter.limit < 1 || filter.limit > DECISION_LIMIT_MAX) throw new RangeError('invalid decision limit');
     const scope: DecisionCursorScope = { workspaceId, userId: user, investigationId: filter.investigationId };
@@ -494,6 +509,8 @@ export class EvidenceRepository {
         [user, filter.investigationId ?? null, filter.limit + 1, after?.at ?? null, after?.id ?? null],
       );
       const page = rows.slice(0, filter.limit);
+      // Only the page returned is logged; the look-ahead row is not shown to the reader.
+      await this.logReads(c, workspaceId, user, page.map((r) => r.id), log);
       const last = page.at(-1);
       return {
         items: page.map((r) => ({
