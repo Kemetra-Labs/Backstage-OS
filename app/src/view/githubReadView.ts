@@ -3,9 +3,12 @@
 // server/test/portfolio/portfolio-parity.spec.ts keeps equal to what the server's read model produces. In live mode
 // (BACK-51 P1, VITE_KAWALYS_LIVE=1) the caller passes the body live/reads.ts fetched, with origin 'live' and the real
 // clock. This file makes no request (src/live/live.guard.test.ts). Pure: the clock is passed in, never read here.
-import { parsePortfolio, toPortfolio, GITHUB_TTL_SECONDS } from '../api/portfolio';
-import { countDisplay, freshnessOf, type CountView } from '../contract/rules';
+import { parsePortfolio, toPortfolio, GITHUB_TTL_SECONDS, type ApiSource } from '../api/portfolio';
+import { countDisplay, freshnessOf, isInertLink, resolveLabel, type CountView } from '../contract/rules';
+import type { DisplayLabel } from '../contract/types';
 import RESPONSE from '../fixture/portfolio-response.json';
+import PROJECT from '../fixture/portfolio-project-response.json';
+import { triadOf, type Triad } from './world';
 
 /** The fixture's "now": its reads are 5 minutes to 4 hours before this. */
 export const FIXTURE_NOW = new Date('2026-11-25T12:00:00.000Z');
@@ -61,33 +64,32 @@ export interface GitHubReadView {
 const failureOf = (code: string | null): FailureReason =>
   (FAILURE_REASONS as readonly string[]).includes(code ?? '') ? (code as FailureReason) : 'other';
 
+/** One source's read state, as both the Portfolio panel and the Code Review Room show it. */
+function sourceRow(s: ApiSource): GitHubSourceRow {
+  const a = s.authority;
+  const freshness = freshnessOf(a);
+  const status: ReadStatus =
+    a.connectivity === 'unavailable'
+      ? 'unavailable'
+      : freshness === 'unknown'
+        ? s.failure === 'never_read' ? 'notReadYet' : 'unknown'
+        : freshness;
+  return {
+    id: s.id,
+    externalRef: s.externalRef,
+    status,
+    failure: status === 'unavailable' ? failureOf(s.failure) : null,
+    ageMinutes: a.ageMinutes,
+    pullRequests: countDisplay(s.pullRequests),
+    issues: countDisplay(s.issues),
+  };
+}
+
 export function githubReadView(body: unknown = RESPONSE, now: Date = FIXTURE_NOW, origin: ReadOrigin = 'fixture'): GitHubReadView {
   const synthetic = origin === 'fixture';
   const parse = parsePortfolio(body);
   const api = toPortfolio(parse, { now, ttlSeconds: GITHUB_TTL_SECONDS, synthetic });
-  const projects = api.projects.map((p) => ({
-    id: p.id,
-    name: p.name,
-    sources: p.sources.map((s): GitHubSourceRow => {
-      const a = s.authority;
-      const freshness = freshnessOf(a);
-      const status: ReadStatus =
-        a.connectivity === 'unavailable'
-          ? 'unavailable'
-          : freshness === 'unknown'
-            ? s.failure === 'never_read' ? 'notReadYet' : 'unknown'
-            : freshness;
-      return {
-        id: s.id,
-        externalRef: s.externalRef,
-        status,
-        failure: status === 'unavailable' ? failureOf(s.failure) : null,
-        ageMinutes: a.ageMinutes,
-        pullRequests: countDisplay(s.pullRequests),
-        issues: countDisplay(s.issues),
-      };
-    }),
-  }));
+  const projects = api.projects.map((p) => ({ id: p.id, name: p.name, sources: p.sources.map(sourceRow) }));
   const incomplete = api.malformed || api.dropped > 0;
   return {
     projects,
@@ -106,32 +108,47 @@ export function githubReadView(body: unknown = RESPONSE, now: Date = FIXTURE_NOW
 // from the synthetic fixture in memory; nothing is requested.
 
 export const FORCED_FORMS = ['error', 'denied', 'timeout', 'malformed', 'empty'] as const;
-export type ForcedForm = (typeof FORCED_FORMS)[number];
+/**
+ * BACK-121: the seed also takes `stale`, the one form that is not a failure: every read is kept, three hours older, so it reads
+ * stale (TTL 30 min). It is kept out of FORCED_FORMS, which are failures only.
+ */
+export const SEED_FORMS = [...FORCED_FORMS, 'stale'] as const;
+export type ForcedForm = (typeof SEED_FORMS)[number];
 
-type Body = { projects: { sources: { state: string; reason: string | null }[] }[] };
+type Source = { state: string; reason: string | null; lastReadAt: string | null; items?: { updatedAt: string }[] };
+type Body = { projects: { sources: Source[] }[] };
 
-/** Every source of the fixture forced into one server state, lists left as they were (a failed read must hide them). */
-function everySource(state: string, reason: string): unknown {
-  const body = structuredClone(RESPONSE) as Body;
-  for (const p of body.projects) for (const s of p.sources) Object.assign(s, { state, reason });
+const STALE_SHIFT_MS = 3 * 60 * 60_000;
+const earlier = (iso: string): string => new Date(Date.parse(iso) - STALE_SHIFT_MS).toISOString();
+
+/** Every source of a deep copy of `base`, changed in place (lists left as they were: a failed read must hide them). */
+function everySource(base: unknown, change: (s: Source) => void): unknown {
+  const body = structuredClone(base) as Body;
+  for (const p of body.projects) for (const s of p.sources) change(s);
   return body;
 }
 
-/** The synthetic `GET /portfolio` body for one failure form. */
-export function forcedBody(form: ForcedForm): unknown {
+/** The synthetic body (by default `GET /portfolio`) for one forced form. */
+export function forcedBody(form: ForcedForm, base: unknown = RESPONSE): unknown {
+  const failed = (state: string, reason: string) => everySource(base, (s) => Object.assign(s, { state, reason }));
   switch (form) {
-    case 'error': return everySource('error', 'network');
-    case 'denied': return everySource('denied', 'denied');
-    case 'timeout': return everySource('unknown', 'timeout');
+    case 'error': return failed('error', 'network');
+    case 'denied': return failed('denied', 'denied');
+    case 'timeout': return failed('unknown', 'timeout');
     case 'malformed': return { projects: 'not a list' };
     case 'empty': return { projects: [] };
+    case 'stale':
+      return everySource(base, (s) => {
+        if (s.lastReadAt) s.lastReadAt = earlier(s.lastReadAt);
+        for (const i of s.items ?? []) i.updatedAt = earlier(i.updatedAt);
+      });
   }
 }
 
 /** The forced form named by a URL search string, or null. Pure: callers pass `window.location.search`. */
 export function forcedFormFrom(search: string): ForcedForm | null {
   const v = new URLSearchParams(search).get('github');
-  return (FORCED_FORMS as readonly string[]).includes(v ?? '') ? (v as ForcedForm) : null;
+  return (SEED_FORMS as readonly string[]).includes(v ?? '') ? (v as ForcedForm) : null;
 }
 
 /**
@@ -142,4 +159,101 @@ export function githubReadViewFor(search: string, now: Date = FIXTURE_NOW, origi
   if (origin === 'live') return githubReadView(body, now, 'live');
   const form = forcedFormFrom(search);
   return githubReadView(form ? forcedBody(form) : body, now);
+}
+
+// ---- Code Review Room (BACK-121, VIE-03) ------------------------------------------------------------
+// Fixture-only first slice (owner decision 2026-11-28, BACK-119 comment 19266): the read-only room over one `GET /portfolio/:projectId`
+// body, wrapped as `{ projects: [project] }`. By default that body is the committed synthetic project fixture the server parity spec
+// pins. Live mode has no read for it yet (BACK-120 owns real evidence), so the screen shows nothing live. It answers the BACK-119
+// preflight §5 question: which pull requests are open, which are drafts, how long each has gone without an update, and whether the
+// list is complete as of the read. Review, checks, diff, commits and author are not in the payload: the screen says "not read".
+
+/** The fixture project as the detail route sends it, wrapped the way parsePortfolio reads it. */
+const PROJECT_BODY = { projects: [PROJECT] };
+
+export type DraftState = 'draft' | 'ready' | 'unknown';
+
+export interface ReviewPr {
+  readonly id: string;
+  readonly sourceId: string;
+  readonly number: number;
+  readonly title: string;
+  readonly draft: DraftState;
+  /** True open, false closed, null when the read gave a state we do not know. */
+  readonly open: boolean | null;
+  /** Minutes from the last update to the read. null when either time is missing or the update is after the read. */
+  readonly idleMinutes: number | null;
+  /** The pull request record's own truth label (observed for a usable read). */
+  readonly record: DisplayLabel;
+  /** BACK-181 evidence for the review verdict. No review or check was read, so the verdict is unknown by construction. */
+  readonly triad: Triad;
+  /** A followable GitHub link, only for a live (non-synthetic) read; null otherwise. */
+  readonly link: string | null;
+}
+
+export interface ReviewSource {
+  readonly row: GitHubSourceRow;
+  readonly prs: readonly ReviewPr[];
+}
+
+export interface ReviewRoomView {
+  readonly state: GitHubPanelState;
+  readonly demo: boolean;
+  readonly incomplete: boolean;
+  readonly project: { readonly id: string; readonly name: string } | null;
+  readonly sources: readonly ReviewSource[];
+}
+
+const draftOf = (d: boolean | null): DraftState => (d === null ? 'unknown' : d ? 'draft' : 'ready');
+
+function idle(updatedAt: string | null, readAt: string | null): number | null {
+  if (!updatedAt || !readAt) return null;
+  const ms = Date.parse(readAt) - Date.parse(updatedAt);
+  return ms >= 0 ? Math.floor(ms / 60_000) : null;
+}
+
+export function reviewRoomView(body: unknown = PROJECT_BODY, now: Date = FIXTURE_NOW, origin: ReadOrigin = 'fixture'): ReviewRoomView {
+  const synthetic = origin === 'fixture';
+  const parse = parsePortfolio(body);
+  const api = toPortfolio(parse, { now, ttlSeconds: GITHUB_TTL_SECONDS, synthetic });
+  const incomplete = parse.malformed || parse.dropped > 0;
+  const p = api.projects[0];
+  const parsed = parse.projects[0];
+  if (!p || !parsed) return { state: incomplete ? 'unreadable' : 'empty', demo: synthetic, incomplete, project: null, sources: [] };
+  // toPortfolio turns only the items of a usable read into evidence; a pull request it did not keep is not shown.
+  const refs = new Map(p.items.map((r) => [r.id, r]));
+  const sources = p.sources.map((s, i): ReviewSource => {
+    const ps = parsed.sources[i]!;
+    const prs = ps.items.flatMap((item): ReviewPr[] => {
+      const ref = refs.get(item.evidenceId);
+      if (item.kind !== 'pull_request' || !ref) return [];
+      const url = ref.observation?.sourceUrl;
+      return [{
+        id: item.evidenceId,
+        sourceId: s.id,
+        number: item.number,
+        title: item.title,
+        draft: draftOf(item.draft),
+        open: item.state === null ? null : item.state === 'open',
+        idleMinutes: idle(item.updatedAt, ps.lastReadAt),
+        record: resolveLabel(ref),
+        // Health is claimed unknown: no review, check or diff was read, so there is nothing a verdict could rest on.
+        triad: triadOf({ connectivity: s.authority.connectivity, freshness: ref.freshness, health: 'unknown', basis: [ref] }),
+        link: url && !isInertLink(url, synthetic) ? url : null,
+      }];
+    });
+    return { row: sourceRow(s), prs };
+  });
+  return { state: 'ok', demo: synthetic, incomplete, project: { id: p.id, name: p.name }, sources };
+}
+
+/** One pull request of the room by repository and number; undefined when the latest read does not hold it. */
+export const findPr = (v: ReviewRoomView, sourceId: string, number: number): ReviewPr | undefined =>
+  v.sources.find((s) => s.row.id === sourceId)?.prs.find((p) => p.number === number);
+
+/** The room's view for a URL. As githubReadViewFor: the review seed applies to the fixture only and is ignored in live mode. */
+export function reviewRoomViewFor(search: string, now: Date = FIXTURE_NOW, origin: ReadOrigin = 'fixture', body: unknown = PROJECT_BODY): ReviewRoomView {
+  if (origin === 'live') return reviewRoomView(body, now, 'live');
+  const form = forcedFormFrom(search);
+  return reviewRoomView(form ? forcedBody(form, body) : body, now);
 }

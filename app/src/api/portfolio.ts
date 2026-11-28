@@ -36,6 +36,12 @@ export interface ParsedItem {
   readonly number: number;
   readonly title: string;
   readonly url: string | null;
+  /** BACK-121: the item's own state as the read gave it; null when it is not one we know (unknown, never guessed). */
+  readonly state: 'open' | 'closed' | null;
+  /** BACK-121: pull requests only. null for an issue, or when the read did not give a boolean (unknown, never `false`). */
+  readonly draft: boolean | null;
+  /** BACK-121: the item's last update, ISO 8601; null when missing or not a time. */
+  readonly updatedAt: string | null;
 }
 
 export interface ParsedSource {
@@ -90,7 +96,12 @@ function parseItem(v: unknown): ParsedItem | null {
   const title = v['title'];
   if (!evidenceId || (kind !== 'pull_request' && kind !== 'issue')) return null;
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || typeof title !== 'string') return null;
-  return { evidenceId, kind, number, title: Array.from(title.replace(BIDI_CONTROLS, '')).slice(0, TITLE_MAX).join(''), url: githubUrl(v['url']) };
+  const state = v['state'] === 'open' || v['state'] === 'closed' ? v['state'] : null;
+  const draft = kind === 'pull_request' && typeof v['draft'] === 'boolean' ? v['draft'] : null;
+  return {
+    evidenceId, kind, number, title: Array.from(title.replace(BIDI_CONTROLS, '')).slice(0, TITLE_MAX).join(''), url: githubUrl(v['url']),
+    state, draft, updatedAt: validTime(v['updatedAt']),
+  };
 }
 
 /** A source we can name but not trust is kept as malformed (unavailable). One we cannot name is dropped and counted. */
