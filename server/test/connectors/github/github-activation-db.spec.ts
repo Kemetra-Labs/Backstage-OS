@@ -7,11 +7,16 @@ import { DatabaseOwnerDirectory } from '../../../src/auth/identity/database-owne
 import { ConfigError } from '../../../src/config/database-config';
 import { type GithubRefreshScheduler } from '../../../src/connectors/github/github.scheduler';
 import { createApp } from '../../../src/create-app';
+import { runWithWorkspaceContext } from '../../../src/db/workspace-context';
 import type { FetchFn } from '../../../src/connectors/github/github.fetch-transport';
 import { EvidenceRepository } from '../../../src/evidence/evidence.repository';
 import { approvedSourceEntries, configuredApprovalPolicy } from '../../../src/evidence/source-approval';
 import { ConnectRefusedError, connectApprovedGithubSources, githubEntriesToConnect } from '../../../src/ops/source-connect';
-import { ownerRefreshActor } from '../../../src/connectors/github/github.wiring';
+import { DisconnectRefusedError, disconnectOwnedSource, sourceIdArgument } from '../../../src/ops/source-disconnect';
+import { RefreshRefusedError, formatRefreshLine, githubAppForRefresh, refreshGithubSourcesOnce } from '../../../src/ops/source-refresh';
+import { refreshSource } from '../../../src/connectors/github/github.runner';
+import { githubTransportFactory, ownerRefreshActor } from '../../../src/connectors/github/github.wiring';
+import { issuesBody, pullsBody, repoBody } from './github.fixture';
 import { OWNER } from '../../auth/_helpers';
 import { startKawalysDb, stopKawalysDb, type KawalysDb } from '../../db/kawalys-db';
 import { approveAll } from '../../evidence/approve-all-policy';
@@ -123,6 +128,15 @@ describe('the scheduler inside createApp', () => {
     expect(f.calls).toHaveLength(0);
   });
 
+  it('all five settings EMPTY, exactly what the pilot compose passes when the host sets none: starts, no scheduler, no line, no call', async () => {
+    setEnv(Object.fromEntries(GITHUB_ENV.map((k) => [k, ''])));
+    const f = fakeGithub();
+    await boot(f.fetch);
+    expect(created).toBeUndefined();
+    expect(errors).toEqual([]);
+    expect(f.calls).toHaveLength(0);
+  });
+
   it('is not created without an interval (App configured, no KAWALYS_GITHUB_REFRESH_MINUTES) and says nothing', async () => {
     setEnv(githubEnv({ KAWALYS_GITHUB_REFRESH_MINUTES: '' }));
     await boot(fakeGithub().fetch);
@@ -223,5 +237,154 @@ describe('source:connect', () => {
 
   it('finds the bound owner and their workspace, the same way the scheduler does', async () => {
     expect(await ownerRefreshActor(authPool, workspaces)).toEqual(target);
+  });
+});
+
+/** Connects a fresh approved source (own project key and repository, so no test shares state) and returns its pieces. */
+async function freshSource(key: string, ownerRepo: string, id: number) {
+  const env = { KAWALYS_APPROVED_SOURCES: `${key}=github:${ownerRepo}#${id}` };
+  const policy = configuredApprovalPolicy(env);
+  const repo = new EvidenceRepository(appPool, policy);
+  const [sourceId] = await connectApprovedGithubSources({ repo, entries: approvedSourceEntries(env), target });
+  return { env, policy, repo, sourceId: sourceId! };
+}
+
+/** A fake GitHub for one repository: the mint (with a recognisable token) and its three read endpoints. */
+function fakeGithubFor(ownerRepo: string, id: number) {
+  return fakeFetch((c) => {
+    if (c.url.includes('/access_tokens')) return json(201, { token: 'ghs_TESTTOKEN123', expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+    const path = new URL(c.url).pathname;
+    if (path === `/repos/${ownerRepo}`) return json(200, { ...repoBody, id, full_name: ownerRepo });
+    if (path === `/repos/${ownerRepo}/pulls`) return json(200, pullsBody);
+    if (path === `/repos/${ownerRepo}/issues`) return json(200, issuesBody);
+    return json(404, { message: 'Not Found' });
+  });
+}
+
+const APP = () => ({ appId: 123, installationId: 456, privateKeyPem: pem });
+const UNKNOWN_ID = '0b5d8f2e-4c1a-4f7e-9a3b-2d6c8e1f0a9b';
+
+/** Captures console.log and console.error while `run` executes. */
+async function captureConsole(run: () => Promise<unknown>): Promise<string[]> {
+  const lines: string[] = [];
+  const saved = { log: console.log, error: console.error };
+  console.log = (...a: unknown[]) => void lines.push(a.map(String).join(' '));
+  console.error = (...a: unknown[]) => void lines.push(a.map(String).join(' '));
+  try {
+    await run();
+  } finally {
+    Object.assign(console, saved);
+  }
+  return lines;
+}
+
+describe('source:disconnect (operator revoke, checklist G0.4 / A3 b)', () => {
+  it('takes exactly one source id argument; anything else is refused with a fixed message that echoes nothing', () => {
+    expect(sourceIdArgument([UNKNOWN_ID])).toBe(UNKNOWN_ID);
+    expect(sourceIdArgument([UNKNOWN_ID.toUpperCase()])).toBe(UNKNOWN_ID);
+    for (const argv of [[], [UNKNOWN_ID, UNKNOWN_ID], ['not-a-uuid'], ['ghs_SECRET']]) {
+      let err: unknown;
+      try {
+        sourceIdArgument(argv);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(DisconnectRefusedError);
+      expect((err as Error).message).not.toMatch(/ghs_SECRET|not-a-uuid/);
+    }
+  });
+
+  it('revokes the owner grant through disconnectSource (audited); the runner then refuses and makes ZERO GitHub calls', async () => {
+    const { policy, repo, sourceId } = await freshSource('revoke-proof', 'acme/revoke-proof', 9001);
+    await disconnectOwnedSource({ repo, target, sourceId });
+    expect(await repo.hasActiveGrant(target.workspaceId, target.actor, sourceId)).toBe(false);
+    const audit = await runWithWorkspaceContext(appPool, target.workspaceId, async (c) =>
+      (await c.query(`SELECT actor_user_id FROM audit_events WHERE action = 'source.disconnected' AND target_id = $1`, [sourceId])).rows,
+    );
+    expect(audit).toEqual([{ actor_user_id: target.actor }]);
+    const f = fakeGithubFor('acme/revoke-proof', 9001);
+    const result = await refreshSource({
+      repo,
+      policy,
+      workspaceId: target.workspaceId,
+      actor: target.actor,
+      sourceId,
+      makeTransport: githubTransportFactory(APP(), f.fetch),
+      now: () => new Date(),
+    });
+    expect(result).toEqual({ status: 'refused' });
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('a second revoke, or an unknown source, is refused with a fixed message (no write)', async () => {
+    const { repo, sourceId } = await freshSource('revoke-twice', 'acme/revoke-twice', 9002);
+    await disconnectOwnedSource({ repo, target, sourceId });
+    await expect(disconnectOwnedSource({ repo, target, sourceId })).rejects.toBeInstanceOf(DisconnectRefusedError);
+    await expect(disconnectOwnedSource({ repo, target, sourceId: UNKNOWN_ID })).rejects.toBeInstanceOf(DisconnectRefusedError);
+  });
+
+  it('after an operator revoke, source:connect cannot restore the grant (a reconnect needs a fresh sign-in, BACK-131)', async () => {
+    const { env, repo, sourceId } = await freshSource('revoke-final', 'acme/revoke-final', 9003);
+    await disconnectOwnedSource({ repo, target, sourceId });
+    // A fixed, operator-readable refusal (not the generic `failed`) that names the one-way revoke.
+    await expect(connectApprovedGithubSources({ repo, entries: approvedSourceEntries(env), target })).rejects.toThrow(
+      new ConnectRefusedError('the approved source cannot be connected: not approved for its project, bound elsewhere, or revoked (a reconnect needs a fresh owner sign-in)'),
+    );
+    expect(await repo.hasActiveGrant(target.workspaceId, target.actor, sourceId)).toBe(false);
+  });
+});
+
+describe('source:refresh (manual one-shot refresh, checklist step 4.3)', () => {
+  it('refuses with a fixed message when the GitHub App configuration is absent, and needs no refresh interval', () => {
+    expect(() => githubAppForRefresh({})).toThrow(RefreshRefusedError);
+    expect(() => githubAppForRefresh({ KAWALYS_GITHUB_APP_ID: '', KAWALYS_GITHUB_INSTALLATION_ID: '', KAWALYS_GITHUB_APP_PRIVATE_KEY: '' })).toThrow(RefreshRefusedError);
+    expect(githubAppForRefresh({ KAWALYS_GITHUB_APP_ID: '123', KAWALYS_GITHUB_INSTALLATION_ID: '456', KAWALYS_GITHUB_APP_PRIVATE_KEY: pem })).toMatchObject({ appId: 123, installationId: 456 });
+    // A partial set stays a ConfigError (the same rule that stops startup).
+    expect(() => githubAppForRefresh({ KAWALYS_GITHUB_APP_ID: '123' })).toThrow(ConfigError);
+  });
+
+  it('runs ONE pass through the guarded runner: the approved source is ingested (1 mint, 3 GETs), a revoked one is refused with zero calls, no token in output', async () => {
+    const live = await freshSource('refresh-live', 'acme/refresh-live', 9101);
+    const gone = await freshSource('refresh-gone', 'acme/refresh-gone', 9102);
+    await disconnectOwnedSource({ repo: gone.repo, target, sourceId: gone.sourceId });
+    const env = { KAWALYS_APPROVED_SOURCES: `${live.env.KAWALYS_APPROVED_SOURCES},${gone.env.KAWALYS_APPROVED_SOURCES}` };
+    const policy = configuredApprovalPolicy(env);
+    const repo = new EvidenceRepository(appPool, policy);
+    const liveFetch = fakeGithubFor('acme/refresh-live', 9101);
+    let lines: Awaited<ReturnType<typeof refreshGithubSourcesOnce>> = [];
+    const out = await captureConsole(async () => {
+      lines = await refreshGithubSourcesOnce({ repo, policy, target, makeTransport: githubTransportFactory(APP(), liveFetch.fetch), now: () => new Date() });
+      for (const l of lines) console.log(formatRefreshLine(l));
+    });
+    const byId = new Map(lines.map((l) => [l.sourceId, l.outcome]));
+    expect(byId.get(live.sourceId)).toMatchObject({ status: 'ingested' });
+    expect(byId.get(gone.sourceId)).toEqual({ status: 'refused' });
+    expect(liveFetch.calls.filter((c) => c.init.method === 'POST')).toHaveLength(1);
+    expect(liveFetch.calls.filter((c) => c.init.method === 'GET').map((c) => new URL(c.url).pathname)).toEqual([
+      '/repos/acme/refresh-live',
+      '/repos/acme/refresh-live/pulls',
+      '/repos/acme/refresh-live/issues',
+    ]);
+    expect(out).toContain(`${gone.sourceId} refused`);
+    expect(out.some((l) => new RegExp(`^${live.sourceId} ingested \\d+$`).test(l))).toBe(true);
+    expect(out.join('\n')).not.toMatch(/ghs_|BEGIN|Authorization/);
+  });
+
+  it('a source whose run throws becomes one fixed line with the error class name only: no message, no token', async () => {
+    const { sourceId } = await freshSource('refresh-fail', 'acme/refresh-fail', 9201);
+    const policy = configuredApprovalPolicy({ KAWALYS_APPROVED_SOURCES: 'refresh-fail=github:acme/refresh-fail#9201' });
+    const repo = new EvidenceRepository(appPool, policy);
+    const throwing = () => {
+      throw new TypeError('boom with ghs_TESTTOKEN123 inside');
+    };
+    let lines: Awaited<ReturnType<typeof refreshGithubSourcesOnce>> = [];
+    const out = await captureConsole(async () => {
+      lines = await refreshGithubSourcesOnce({ repo, policy, target, makeTransport: throwing, now: () => new Date() });
+      for (const l of lines) console.log(formatRefreshLine(l));
+    });
+    expect(lines.find((l) => l.sourceId === sourceId)?.outcome).toEqual({ status: 'failed', error: 'TypeError' });
+    expect(out).toContain(`${sourceId} failed (TypeError)`);
+    expect(out.join('\n')).not.toMatch(/ghs_|BEGIN|boom/);
+    for (const l of out) expect(l).toMatch(/^[0-9a-f-]{36} (ingested \d+|refused|revoked_mid_run|failed \(\w{1,64}\))$/);
   });
 });

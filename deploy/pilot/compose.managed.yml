@@ -39,6 +39,15 @@ services:
       KAWALYS_SESSION_ABSOLUTE_TTL_SECONDS: ${KAWALYS_SESSION_ABSOLUTE_TTL_SECONDS:-}
       KAWALYS_SESSION_IDLE_TTL_SECONDS: ${KAWALYS_SESSION_IDLE_TTL_SECONDS:-}
       KAWALYS_AUTH_SIGN_IN_LIMIT_PER_MINUTE: ${KAWALYS_AUTH_SIGN_IN_LIMIT_PER_MINUTE:-}
+      # GitHub activation (BACK-52, checklist G0.2). All empty by default: no approved source and no GitHub App means the
+      # transport is off and nothing reaches GitHub. KAWALYS_APPROVED_SOURCES is <project-key>=github:<owner>/<repo>#<id>.
+      # The private key is a secret (BACK-128 custody); the BFF never logs it. The scheduler runs only when the App settings,
+      # the database AND KAWALYS_GITHUB_REFRESH_MINUTES (15 or more) are all set (decision S).
+      KAWALYS_APPROVED_SOURCES: ${KAWALYS_APPROVED_SOURCES:-}
+      KAWALYS_GITHUB_APP_ID: ${KAWALYS_GITHUB_APP_ID:-}
+      KAWALYS_GITHUB_INSTALLATION_ID: ${KAWALYS_GITHUB_INSTALLATION_ID:-}
+      KAWALYS_GITHUB_APP_PRIVATE_KEY: ${KAWALYS_GITHUB_APP_PRIVATE_KEY:-}
+      KAWALYS_GITHUB_REFRESH_MINUTES: ${KAWALYS_GITHUB_REFRESH_MINUTES:-}
     healthcheck:
       # Liveness only, so a background check never queries the database and Neon can suspend (BACK-115).
       # Readiness is /health, checked at deploy.
