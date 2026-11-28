@@ -9,7 +9,7 @@ export interface AccessCopy {
   readonly lede: string;
   readonly marker: string;
   readonly live: { readonly lede: string };
-  readonly restricted: { readonly title: string; readonly body: string };
+  readonly ownerOnly: { readonly title: string; readonly body: string };
   readonly invalid: { readonly title: string; readonly body: string };
   readonly permissions: {
     readonly title: string;
@@ -73,7 +73,7 @@ const PAIRS: Pairs<AccessCopy> = {
       'مقروء من خادم {Kawalys} لجلستك: أذوناتك ودورك وقراءات الأدلة التي يمكنك رؤيتها الآن.',
     ],
   },
-  restricted: {
+  ownerOnly: {
     title: ['Owner only', 'للمالك فقط'],
     body: [
       'Only the workspace owner sees what {Kawalys} can read and the evidence access log.',

@@ -136,7 +136,7 @@ function Log({ c, log }: { readonly c: AccessCopy; readonly log: AccessLogView |
 
 function Body({ c, view }: { readonly c: AccessCopy; readonly view: AccessView }) {
   if (view.kind === 'restricted') {
-    return <div data-testid="access-restricted"><StateBlock kind="restricted" title={c.restricted.title} body={c.restricted.body} /></div>;
+    return <div data-testid="access-restricted"><StateBlock kind="restricted" title={c.ownerOnly.title} body={c.ownerOnly.body} /></div>;
   }
   if (view.scope.kind === 'invalid') return <StateBlock kind="unknown" title={c.invalid.title} body={c.invalid.body} />;
   return (
