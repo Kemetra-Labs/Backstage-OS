@@ -11,6 +11,8 @@ export const REASONING_POLICY_VERSION = 'reasoning-v3';
 export const MAX_TASKS = 50;
 export const MAX_REQUIREMENTS = 20;
 export const MAX_ID = 100;
+/** Longest sourceId, sourceRef or kind in an item identity (unchanged since reasoning-v1; named for BACK-155 tests). */
+export const MAX_IDENTITY_FIELD = 500;
 export const APPROVAL_DETAIL = 'approval-evidence-not-wired';
 
 /**
@@ -42,7 +44,7 @@ const CHECK_VALUES: Readonly<Record<string, readonly FactValue[]>> = { pull_requ
 const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isIdentity = (v: unknown): v is ItemIdentity =>
-  isObject(v) && [v['sourceId'], v['sourceRef'], v['kind']].every((s) => typeof s === 'string' && s.length > 0 && s.length <= 500);
+  isObject(v) && [v['sourceId'], v['sourceRef'], v['kind']].every((s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_IDENTITY_FIELD);
 
 function validRequirement(r: unknown): r is RequirementSpec {
   if (!isObject(r) || !isId(r['id'])) return false;
