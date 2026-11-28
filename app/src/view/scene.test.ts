@@ -1,6 +1,6 @@
 // BACK-122 (VIE-04): the pure authorized scene model over the Code Review Room view. Scoping first, unknown/stale/down handling,
 // stable ids and selection, revocation, determinism, non-disclosure (labels, counts, geometry) and purity.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Persona } from '../contract/types';
@@ -86,7 +86,10 @@ describe('unknown, stale and down: never healthy', () => {
       ...v,
       sources: v.sources.map((s) => ({ ...s, prs: s.prs.map((p) => ({ ...p, triad: { ...p.triad, health: 'healthy' as const } })) })),
     };
-    expect(prs(reviewScene(claimed, 'owner')).every((p) => p.health === 'unknown')).toBe(true);
+    const out = prs(reviewScene(claimed, 'owner'));
+    expect(out.length).toBeGreaterThan(0);
+    // The entity and the triad a renderer draws (the inspector's HealthTriad) both say unknown.
+    expect(out.every((p) => p.health === 'unknown' && p.triad.health === 'unknown' && p.triad.basis === 'unknown')).toBe(true);
   });
 
   it('no entity is healthy in any seed form, for any persona', () => {
@@ -130,6 +133,9 @@ describe('authorization: scoped before anything is mapped (regression)', () => {
   it('a lower-bound list stays a lower bound, reduced by what was withheld, never above what may be seen', () => {
     const capped = restrict(reviewRoomView(body([src([pr(1), pr(2), pr(3)], 3, false)])), [2]);
     expect(sourcesOf(reviewScene(capped, 'owner'))[0]!.pullRequests).toMatchObject({ kind: 'atLeast', value: 2 });
+    // A server lower bound below what is listed never reads below the visible rows once one is withheld.
+    const low = restrict(reviewRoomView(body([src([pr(1), pr(2), pr(3)], 1, false)])), [2]);
+    expect(sourcesOf(reviewScene(low, 'owner'))[0]!.pullRequests).toMatchObject({ kind: 'atLeast', value: 2 });
   });
 
   it('selecting a withheld pull request answers exactly as selecting one that does not exist', () => {
@@ -151,7 +157,19 @@ describe('revocation and persona switch', () => {
     const v = restrict(reviewRoomView(), [14]);
     expect(prById(reviewScene(v, 'technical'), prEntityId(SRC_A, 14))).toBeDefined();
     expect(prById(reviewScene(v, 'owner'), prEntityId(SRC_A, 14))).toBeUndefined();
-    expect(prById(reviewScene(v, 'technical'), prEntityId(SRC_A, 14))).toBeDefined();
+    expect(prById(reviewScene(v, 'nontechnical'), prEntityId(SRC_A, 14))).toBeUndefined();
+  });
+});
+
+describe('unique ids', () => {
+  it('a repeated pull request or source keeps its first entry once, and the scene says it is incomplete', () => {
+    const scene = reviewScene(reviewRoomView(body([src([pr(1), pr(1, { evidenceId: 'e-dup', title: 'Again' }), pr(2)]), src([pr(7)])])), 'owner');
+    const ids = scene.entities.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(prsOf(scene, sourceEntityId('s1')).map((p) => [p.number, p.title])).toEqual([[1, 'Change 1'], [2, 'Change 2'], [7, 'Change 7']]);
+    expect(new Set(scene.relations.map((r) => r.to)).size).toBe(scene.relations.length);
+    expect(scene.incomplete).toBe(true);
+    expect(reviewScene(reviewRoomView(), 'owner').incomplete).toBe(false);
   });
 });
 
@@ -170,6 +188,15 @@ describe('determinism', () => {
 describe('purity guard', () => {
   const imports = (file: string) =>
     [...readFileSync(join(__dirname, file), 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '');
+
+  it('no module but scene.ts casts to Scene, so the brand is not forged', () => {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) ? [p] : [];
+    });
+    const forged = walk(join(__dirname, '..')).filter((p) => !p.endsWith(join('view', 'scene.ts')) && /\bas\s+Scene\b/.test(readFileSync(p, 'utf8')));
+    expect(forged).toEqual([]);
+  });
 
   it('scene.ts and scenePort.ts import no React, DOM, renderer, lens or map module', () => {
     const allowed = ['../contract/rules', '../contract/types', './authorize', './githubReadView', './world', './scene'];

@@ -4,8 +4,9 @@
 // WebGL or layout here; geometry belongs to a renderer (BACK-123, gated on owner review).
 //
 // Authorization happens first and only here: reviewScene() scopes the view to the persona (authorize.ts `isWithheld`, the one rule)
-// before anything is mapped, and it is the only way to obtain a `Scene` (a branded type). A renderer receives a Scene through the
-// port (scenePort.ts), so it cannot be handed unscoped evidence. Persona is a display switch over synthetic data, not access control.
+// before anything is mapped. `Scene` is a branded type and the port (scenePort.ts) takes only a Scene, so a renderer is not handed a
+// raw view by accident. The brand is a convention the type checker helps keep, not a guarantee: scene.test.ts fails if any other
+// module casts to Scene. Persona is a display switch over synthetic data, not access control.
 //
 // Non-disclosure (labels, counts, geometry): the scene of a view holding a withheld pull request equals the scene of the same view
 // where that pull request never existed. It is removed, not blanked (the replay precedent in authorize.ts); its list count is
@@ -125,6 +126,8 @@ function mapSource({ row, prs }: ReviewSource): { entities: SceneEntity[]; relat
   };
   const children = prs.map((p): PrEntity => {
     const state = prState(p.triad);
+    // Only a current read can carry a verdict; anything else is unknown, whatever the input says, in the triad a renderer draws too.
+    const triad: Triad = state === 'current' ? p.triad : { ...p.triad, health: 'unknown', basis: 'unknown' };
     return {
       kind: 'pr',
       id: prEntityId(p.sourceId, p.number),
@@ -135,11 +138,10 @@ function mapSource({ row, prs }: ReviewSource): { entities: SceneEntity[]; relat
       open: p.open,
       idleMinutes: p.idleMinutes,
       record: p.record,
-      triad: p.triad,
+      triad,
       link: p.link,
       state,
-      // Only a current read can carry a verdict; anything else is unknown, whatever the input says.
-      health: state === 'current' ? p.triad.health : 'unknown',
+      health: triad.health,
     };
   });
   return {
@@ -155,14 +157,20 @@ function mapSource({ row, prs }: ReviewSource): { entities: SceneEntity[]; relat
 export function reviewScene(view: ReviewRoomView | null, persona: Persona): Scene {
   if (!view) return EMPTY as Scene;
   const mapped = view.sources.map((s) => mapSource(scopeSource(s, persona)));
+  // Ids are unique: a repeated source or pull request (the parser does not dedupe) keeps its first entry, and the scene says it is
+  // incomplete rather than dropping it silently.
+  const seen = new Set<string>();
+  const entities = mapped.flatMap((m) => m.entities).filter((e) => !seen.has(e.id) && seen.add(e.id));
+  const related = new Set<string>();
+  const relations = mapped.flatMap((m) => m.relations).filter((r) => !related.has(r.to) && related.add(r.to));
   const data: SceneData = {
     availability: 'available',
     panel: view.state,
     demo: view.demo,
-    incomplete: view.incomplete,
+    incomplete: view.incomplete || entities.length < mapped.reduce((n, m) => n + m.entities.length, 0),
     project: view.project,
-    entities: mapped.flatMap((m) => m.entities),
-    relations: mapped.flatMap((m) => m.relations),
+    entities,
+    relations,
   };
   return data as Scene;
 }
