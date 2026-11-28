@@ -169,7 +169,7 @@ describe('determinism', () => {
 
 describe('purity guard', () => {
   const imports = (file: string) =>
-    [...readFileSync(join(__dirname, file), 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    [...readFileSync(join(__dirname, file), 'utf8').matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '');
 
   it('scene.ts and scenePort.ts import no React, DOM, renderer, lens or map module', () => {
     const allowed = ['../contract/rules', '../contract/types', './authorize', './githubReadView', './world', './scene'];

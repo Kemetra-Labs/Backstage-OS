@@ -14,6 +14,7 @@ import type { CountView } from '../contract/rules';
 import type { DisplayLabel, Health, Persona } from '../contract/types';
 import type { DraftState, FailureReason, GitHubPanelState, ReadStatus, ReviewRoomView, ReviewSource } from './githubReadView';
 import type { Triad } from './world';
+import { isWithheld } from './authorize';
 
 declare const AUTHORIZED: unique symbol;
 
@@ -95,9 +96,18 @@ const EMPTY: SceneData = {
   availability: 'unavailable', panel: 'empty', demo: false, incomplete: false, project: null, entities: [], relations: [],
 };
 
-/** One source as this persona may see it. */
-function scopeSource(s: ReviewSource, _persona: Persona): ReviewSource {
-  return s;
+/**
+ * One source as this persona may see it. A withheld pull request is removed, and the list count drops by the number removed,
+ * keeping its kind: a whole list stays whole for what may be seen, a lower bound stays a lower bound. Both equal what a read
+ * without that pull request would have said.
+ */
+function scopeSource(s: ReviewSource, persona: Persona): ReviewSource {
+  const prs = s.prs.filter((p) => !isWithheld(p, persona));
+  const withheld = s.prs.length - prs.length;
+  if (withheld === 0) return s;
+  const c = s.row.pullRequests;
+  const pullRequests: CountView = c.kind === 'notRead' ? c : { ...c, value: Math.max(prs.length, c.value - withheld) };
+  return { row: { ...s.row, pullRequests }, prs };
 }
 
 function mapSource({ row, prs }: ReviewSource): { entities: SceneEntity[]; relations: SceneRelation[] } {
