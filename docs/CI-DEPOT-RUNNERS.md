@@ -91,7 +91,9 @@ Every claim about GitHub or Depot behaviour is marked **VERIFIED** (with the sou
 
 ### Decision in one paragraph
 
-Add one new workflow, `.github/workflows/ci-depot-pr.yml`, which GitHub always runs from `main`. When the normal `CI` run of a same-repository pull request starts, this workflow runs `app-e2e` and `server` against the PR head commit on Depot. It posts the result as an advisory commit status, `Depot heavy suite (advisory)`. The PR's own `CI` run is unchanged: its heavy jobs stay on GitHub-hosted runners and `gate` stays the only required check. A Depot outage or a Depot failure therefore never blocks merging. The PR author gets the heavy-suite verdict about 4 minutes sooner (12 instead of 16 minutes). Merge time does not change. Cost: about $0.39 per heavy PR run, roughly $70 to $110 a month at the current PR rate. **Target end state (owner request, 2026-11-28): the reverse of today.** Heavy PR jobs run on Depot through this workflow, and pushes and manual runs on `main` go back to GitHub-hosted runners (see "Target end state" below). With `main` off Depot, `ci.yml` keeps its npm cache and the runner group keeps exactly one pinned entry. Net Depot spend: about +$31 a month on the Developer plan, or $0 extra on Startup (it stays inside the included minutes). What gets slower: the push run on `main`, and with it the `gate` on the merged commit, goes from 11.3 min back to about 16 to 18 min.
+Add one new workflow, `.github/workflows/ci-depot-pr.yml`, which GitHub always runs from `main`. When the normal `CI` run of a same-repository pull request starts, this workflow runs `app-e2e` and `server` against the PR head commit on Depot. It posts the result as an advisory commit status, `Depot heavy suite (advisory)`. The PR's own `CI` run is unchanged: its heavy jobs stay on GitHub-hosted runners and `gate` stays the only required check. A Depot outage or a Depot failure therefore never blocks merging. The PR author gets the heavy-suite verdict about 4 minutes sooner (12 instead of 16 minutes). Merge time does not change. Cost: about $0.39 per heavy PR run, about $110 a month gross at the current PR rate (before any included Depot minutes).
+
+**Target end state (owner request, 2026-11-28): the reverse of today.** Heavy PR jobs run on Depot through this workflow, and pushes and manual runs on `main` go back to GitHub-hosted runners (see "Target end state" below). With `main` off Depot, `ci.yml` keeps its npm cache and the runner group keeps exactly one pinned entry. Net Depot spend: about +$31 a month on the Developer plan, or $0 extra on Startup (it stays inside the included minutes). What gets slower: the push run on `main`, and with it the `gate` on the merged commit, goes from 11.3 min back to about 16 to 18 min.
 
 **Recommendation.** Do it in two small PRs. PR-1 moves `main` back to GitHub-hosted runners: it reverts the routing, is safe on its own and costs nothing. PR-2 adds the advisory Depot workflow and is switched on only after the pin has been moved (owner checklist below). Weigh one cheaper option first: re-sharding the heavy jobs on GitHub-hosted runners is free and probably faster (see "Why the alternatives lose", F).
 
@@ -118,8 +120,8 @@ A variant that leaves the pin text unchanged was considered: put the Depot jobs 
 **Cache gets simpler.** Once `main` is off Depot, no `main` job reads Depot Cache, so a PR job on Depot cannot poison anything `main` restores. `main`'s GitHub cache is protected by GitHub's read-only rule for `workflow_run` and by `cache-mode: none` (see "Cache poisoning"). So `ci.yml` keeps `cache: npm`. This holds only if PR-1 is live **before** `DEPOT_PR_RUNNERS=on`. Treat Depot Cache as tainted for good once any PR job has run on Depot, because entries written then stay after PR jobs stop. A `main` job routed to Depot later (for example, the rollback below) must therefore run without `cache: npm`. The exception is when the repository's Depot Cache has first been purged and checked to be empty. Whether Depot offers a per-repository purge for the Actions cache is **UNVERIFIED**: `depot cache reset` is documented for container-build projects and may not cover it.
 
 **What moving `main` off Depot costs:**
-- **The `main` push run gets slower**, from 11.3 min (mean of 9 measured Depot runs, 669 to 692 s) back to about 16 to 18 min. Basis: PR runs average 963 s on GitHub-hosted runners, and the last GitHub-hosted `main` run, 45858400387 on 2026-11-26, took 1061 s. That is about 5 to 6 min more.
-- **The `gate` on the merged commit comes 5 to 6 min later.** Post-merge confirmation waits longer, and so does anything that needs a green `main`, such as the next deploy or a stacked merge. Merging PRs is not affected: `strict: false`, and PR merges never waited for `main`'s run.
+- **The `main` push run gets slower**, from 11.3 min (mean of 9 measured Depot runs, 669 to 692 s) back to about 16 to 18 min. Basis: PR runs average 963 s on GitHub-hosted runners, and the last GitHub-hosted `main` run, 45858400387 on 2026-11-26, took 1061 s. That is about 5 to 7 min more.
+- **The `gate` on the merged commit comes 5 to 7 min later.** Post-merge confirmation waits longer, and so does anything that needs a green `main`, such as the next deploy or a stacked merge. Merging PRs is not affected: `strict: false`, and PR merges never waited for `main`'s run.
 - **Concurrency.** All heavy `main` jobs return to the GitHub-hosted pool that PR runs also use. GitHub's concurrent-job limit for this org's plan is **UNVERIFIED** (20 on Free, from memory). The peak today is 2 runs × 10 jobs, so bursts of merges could queue. Watch for queued jobs.
 - **Depot no longer runs on `main`.** The Docker and Testcontainers check on the Depot image moves to the PR workflow's `server` job, and the per-job Depot comparison on `main` stops.
 
@@ -153,7 +155,7 @@ Rate over 2026-11-16 to 2026-11-28 (12 days): 266 completed PR `CI` runs. 113 of
    - `vars.DEPOT_PR_RUNNERS == 'on'`. This is a new kill switch, off by default, separate from `DEPOT_RUNNERS`.
    - Neither the run's `actor` nor its `triggering_actor` is a bot login ending in `[bot]`. This keeps Dependabot or other app-authored same-repo PRs, which can bring new third-party package code, off Depot. Human sessions, including agent sessions that push as a human account, are in scope and accepted under the write-access trust model.
    - The PR head SHA matches `^[0-9a-f]{40}$`.
-   - Measured with git only: `git diff --name-only $(git merge-base origin/main HEAD_SHA) HEAD_SHA -- .github/` is empty, meaning the PR changes **no path under `.github/`**. Every error in this step (fetch, merge-base, diff, classifier) fails the job, which means no Depot job runs: the guard fails closed. This is the literal rule "a PR that edits `ci.yml` (or any workflow or CI script) never gets a Depot runner". Such PRs keep only the GitHub-hosted heavy jobs.
+   - Measured with git only: `git diff --name-only $(git merge-base origin/main HEAD_SHA) HEAD_SHA -- .github/` is empty, meaning the PR changes **no path under `.github/`**. An error in the fetch, the merge-base or the `.github/` diff fails the job, so no Depot job runs: the guard fails closed. The classifier is different. It fails safe by design: on an unusable base or an empty diff it prints `mode=full`, which selects both suites. A classifier error therefore costs Depot minutes but opens nothing. The `.github/` guard has already run by then. This is the literal rule "a PR that edits `ci.yml` (or any workflow or CI script) never gets a Depot runner". Such PRs keep only the GitHub-hosted heavy jobs.
 
    It then runs **`main`'s** `classify-changes.sh pull_request <merge-base> <head-sha>` and passes on only `app_e2e` and `server`. A docs-only or root-only PR therefore costs nothing on Depot.
 4. Jobs `app-e2e` (the same 4-job matrix as `ci.yml`) and `server` run on `depot-ubuntu-24.04-4`, only for the suites `admit` selected. Each one:
@@ -171,7 +173,7 @@ Rate over 2026-11-16 to 2026-11-28 (12 days): 266 completed PR `CI` runs. 113 of
    - The status shows in the PR's checks list next to `gate`.
    - It is not a required check, so it cannot block a merge. **VERIFIED** from branch protection, which requires only `Playwright (chromium + webkit)`; see "Open verification".
    - Anyone with write access can post the same status context, including a same-repo PR whose edited `ci.yml` asks for `statuses: write`. That is acceptable for an advisory signal. **Never make it a required check.** A required version would need a check run bound to a GitHub App instead.
-6. Concurrency group `depot-pr-<head repository>-<head branch>` with `cancel-in-progress: true`: a newer push cancels the older Depot run, as `CI` already does for itself. The key includes the head repository, so a fork branch with the same name (`main`, `patch-1`) cannot cancel a same-repo run. Concurrency is evaluated before `admit`'s `if:`. The branch name is used only as a group name and is never interpolated into a shell line.
+6. Concurrency group `depot-pr-<triggering event>-<head repository>-<head branch>` with `cancel-in-progress: true`: a newer push cancels the older Depot run, as `CI` already does for itself. The key includes the head repository, so a fork branch with the same name (`main`, `patch-1`) cannot cancel a same-repo run. It also includes the event, so a manual `CI` run on the PR's branch cannot cancel the PR's Depot run. Concurrency is evaluated before `admit`'s `if:`. The branch name is used only as a group name and is never interpolated into a shell line.
 
 Behaviour to know:
 - **Re-runs.** A re-run of the PR's `CI` does not trigger Depot. **VERIFIED**: same page, "The `requested` activity type does not occur when a workflow is re-run". To repeat the Depot run, re-run the `ci-depot-pr.yml` run itself.
@@ -197,7 +199,11 @@ Behaviour to know:
   - If a `main` job runs on Depot while PR Depot is on, **or at any time after a PR job has ever run on Depot**, first remove `cache: npm` and `cache-dependency-path` from that job. Restoring them later requires a verified purge of the repository's Depot Cache (see "Target end state"). With a warm cache, `npm ci` takes 1 to 4 s today. Without one, the extra time is **UNVERIFIED**, estimated at 10 to 30 s per job.
   - `npm ci` also checks every tarball against the lockfile's integrity hash.
 - **GitHub-hosted jobs on `main`.** `root`, `app-check` and `live-e2e` keep their GitHub cache. The read-only rule above protects them.
-- **Guard against regression.** The implementation PR adds a few lines to the existing CI script tests. They fail if `ci-depot-pr.yml` contains `cache:` (other than `cache-mode: none`), `actions/cache` or a `setup-node` above `@v4` without `package-manager-cache: false`. (Newer `setup-node` majors can turn caching on by themselves when a `packageManager` field exists; none does today.) They also fail if any job in `ci.yml` names a `depot-` label, or if `ci-depot-pr.yml` references `secrets.`.
+- **Guard against regression.** The implementation PR adds a few lines to the existing CI script tests. They fail if `ci-depot-pr.yml` contains `cache:` (other than `cache-mode: none`), `actions/cache` or a `setup-node` above `@v4` without `package-manager-cache: false`. (Newer `setup-node` majors can turn caching on by themselves when a `packageManager` field exists; none does today.) They also fail in these cases:
+  - any `cache-mode:` in `ci-depot-pr.yml` (workflow or job level) is not `none`, because GitHub lets a write-capable `cache-mode` override the read-only default for `workflow_run`;
+  - `ci.yml` declares a write-capable `cache-mode`;
+  - any job in `ci.yml` names a `depot-` label;
+  - `ci-depot-pr.yml` references `secrets.`. `announce` and `report` therefore take `GH_TOKEN: ${{ github.token }}`, and pass the SHA and the state through `env:`.
 - **Optional extra.** Turning off Depot's org setting "Allow Actions jobs to automatically connect to Depot Cache" (**UNVERIFIED**: named in Depot's own agent skill for runners, not found on the [Depot Cache overview](https://depot.dev/docs/cache/overview) page; what the cache action does on a Depot runner afterwards is also unverified) removes the shared store altogether. It is not required for the design.
 
 ### Workflow changes (prose and pseudo-YAML; `ci.yml` not edited here)
@@ -213,7 +219,7 @@ on:
 permissions: {}                 # every job opts in to the least it needs
 cache-mode: none                # GitHub cache; Depot Cache is handled by "no cache steps" + ci.yml change
 concurrency:
-  group: depot-pr-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  group: depot-pr-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
@@ -253,7 +259,7 @@ jobs:
     steps: [ gh api POST repos/{repo}/statuses/{sha}  state=pending  context="Depot heavy suite (advisory)" ]
 
   app-e2e:                      # same matrix as ci.yml: chromium 1/1, webkit 1/3..3/3
-    needs: admit
+    needs: [admit, announce]      # no spend without a visible status
     if: needs.admit.outputs.app_e2e == 'true'
     runs-on: depot-ubuntu-24.04-4   # unconditional: this file only ever runs from main
     timeout-minutes: 30
@@ -263,7 +269,7 @@ jobs:
            upload app/test-results on failure as depot-pr-app-e2e-<project>-<shard>
 
   server:                       # Node 24, Testcontainers Postgres; same rules, setup-node WITHOUT cache
-    needs: admit
+    needs: [admit, announce]
     if: needs.admit.outputs.server == 'true'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
@@ -288,7 +294,7 @@ The classifier needs no change: the new file lives under `.github/`, which alrea
 
 ### Owner settings (numbered checklist, in this order, once PR-1 and PR-2 are approved)
 
-1. **Prerequisite, still open:** confirm the items in "Open verification" above. That means a dedicated Depot runner group (not Default), `restricted_to_workflows: true`, and no other group serving Depot labels to public repositories. This design relies on the same pin.
+1. **Prerequisite, still open:** confirm the items in "Open verification" above. That means a dedicated Depot runner group (not Default), `restricted_to_workflows: true`, and no other group serving Depot labels to public repositories. This design relies on the same pin. If `restricted_to_workflows` cannot be set on this organisation's GitHub plan (the quoted docs are the Enterprise Cloud pages; **UNVERIFIED** for Free or Team), stop: then neither today's routing nor this design is safe.
 2. Merge **PR-1** (`main` back to `ubuntu-latest`). On the next push run on `main`, the `app-e2e` and `server` jobs must show `ubuntu-latest`.
 3. Merge **PR-2** (`ci-depot-pr.yml`) with `DEPOT_PR_RUNNERS` unset. `admit` then skips, no Depot job runs, and nothing is spent.
 4. In GitHub org settings → Actions → Runner groups → the Depot group → Selected workflows, do this in two saves, so the list never drops to zero entries:
@@ -317,7 +323,7 @@ Not changed: branch protection, the required check, workflow permissions default
 
 | | Elapsed min | Billed min | $ |
 |---|---|---|---|
-| One heavy PR run (chromium 658 s + WebKit 1248 s + server 58 s, Depot means) | 32.7 | 65.5 | **$0.39** |
+| One heavy PR run (chromium 658 s + WebKit 1248 s + server 58 s, Depot means; a cache-less `npm ci` may add about 5%) | 32.7 | 65.5 | **$0.39** |
 | Server-only PR (58 s measured + about 0.2 min estimated for a cache-less `npm ci`) | about 1.2 | about 2.4 | about $0.01 |
 | A month at today's rate (282 heavy PR runs; cancelled runs add some partial minutes) | about 9,200 | about 18,500 | see below |
 
@@ -336,7 +342,7 @@ GitHub-hosted minutes stay free because the repository is public. The PR's `CI` 
 
 - **Time to the heavy-suite verdict.** Today the verdict comes with `gate`: mean 16.0 min (853 to 1036 s) after the push. On Depot it is about `admit` (about 0.5 min, an estimate: full-history checkout plus the classifier) + 11.3 min (measured `main` Depot runs) + the cache-less `npm ci` (UNVERIFIED, under 0.5 min). That makes **about 12 min, roughly 4 min sooner** (range about 2 to 5 min, from the GitHub-hosted spread of 14.2 to 17.3 min).
 - **Time to mergeable:** unchanged. `gate` still waits for the GitHub-hosted heavy jobs.
-- **`main` side (target state):** the push run on `main` and its `gate` take about 5 to 6 min longer, going from 11.3 min to about 16 to 18 min. See "What moving `main` off Depot costs" above.
+- **`main` side (target state):** the push run on `main` and its `gate` take about 5 to 7 min longer, going from 11.3 min to about 16 to 18 min. See "What moving `main` off Depot costs" above.
 - **Ceiling.** The single chromium job (658 s on Depot) is the floor. More Depot speed needs chromium shards (see F below).
 
 ### Why the alternatives lose
@@ -352,12 +358,12 @@ GitHub-hosted minutes stay free because the repository is public. The PR's `CI` 
 
 Fastest first. None of these touch the required check, which never depended on the new workflow.
 
-1. **Stop new runs immediately:** `gh workflow disable ci-depot-pr.yml --repo Kemetra-Labs/Backstage-OS`. Cancel any in-flight run: `gh run cancel <id>`, or `POST /repos/Kemetra-Labs/Backstage-OS/actions/runs/<id>/force-cancel` if it is stuck in the queue. A stale `pending` advisory status left on a commit is harmless, because it is not required. Whether `report` (`if: always()`) still runs after a cancel is **UNVERIFIED**.
+1. **Stop new runs immediately:** `gh workflow disable ci-depot-pr.yml --repo Kemetra-Labs/Backstage-OS`. Cancel any in-flight run: `gh run cancel <id>`, or `POST /repos/Kemetra-Labs/Backstage-OS/actions/runs/<id>/force-cancel` if it is stuck in the queue. A stale `pending` advisory status left on a commit is harmless, because it is not required. Whether `report` (`if: always()`) still runs after a cancel is **UNVERIFIED** here. If it does, a cancelled run posts `error` on its own SHA.
 2. **Kill switch:** `gh variable set DEPOT_PR_RUNNERS --body off --repo Kemetra-Labs/Backstage-OS`. From the next PR push on, `admit` skips.
 3. **Cut Depot access at the group with a lever that fails closed**, after step 1 (otherwise new Depot jobs wait unassigned, because `timeout-minutes` only starts once a runner picks a job up). Use one of these:
-   - remove `Backstage-OS` from the group's repository access
-   - set the group's `allows_public_repositories` to false
+   - set the group's `allows_public_repositories` to false (preferred)
    - uninstall the Depot GitHub App
+   - remove `Backstage-OS` from the group's repository access, but only if that does not leave an empty selected-repositories list, which is the same unknown as an empty workflow list
 
    Do **not** delete the last `selected_workflows` entry: the behaviour of an empty list is **UNVERIFIED** (see owner checklist step 4).
 4. **Revert PR-2** to remove the workflow entirely.
@@ -371,7 +377,7 @@ Fastest first. None of these touch the required check, which never depended on t
 
 0. **`main` back on GitHub-hosted runners (after PR-1).** On the next push run on `main`, `gh api repos/Kemetra-Labs/Backstage-OS/actions/runs/<run-id>/jobs --jq '.jobs[] | [.name, .labels[0]] | @tsv'` shows `ubuntu-latest` for every job, and the run takes about 16 to 18 min.
 1. **Pin still holds for PR code.** Re-run the group query from "Open verification" and check that `selected_workflows` lists exactly one entry, `…/ci-depot-pr.yml@refs/heads/main`.
-   - Optional and stronger (it pushes a branch, so it needs the owner's go): a throwaway same-repo PR whose `ci.yml` asks for `depot-ubuntu-24.04-4` unconditionally. Its `CI` job must stay queued, and `admit` must refuse it because the PR touches `.github/`. Close the PR afterwards.
+   - Optional and stronger (it pushes a branch, so it needs the owner's go): a throwaway same-repo PR whose `ci.yml` asks for `depot-ubuntu-24.04-4` unconditionally. Its `CI` job must stay queued, and `admit` must refuse it because the PR touches `.github/`. Then cancel its queued `CI` run with `gh run cancel <id>`; closing the PR does not cancel it. Close the PR afterwards.
 2. **Positive path.** Push a small same-repo PR that changes only `app/`.
    ```powershell
    gh run list --workflow ci-depot-pr.yml --repo Kemetra-Labs/Backstage-OS --limit 3
