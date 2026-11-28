@@ -55,13 +55,27 @@ npm run capture:verify -- before --repo "$P1A\repo" --expect-head <head> --cli-v
 
 It must print `{"before":"recorded"}`. If it says `refused`, stop.
 
-Run Codex yourself. The redirection goes through `cmd /c` so the capture is written as raw UTF-8 bytes (Windows PowerShell 5.1's `>` would write UTF-16, which the verifier refuses):
+Run Codex yourself, one line at a time. The redirection goes through `cmd /c` so the capture is written as raw UTF-8 bytes (Windows PowerShell 5.1's `>` would write UTF-16, which the verifier refuses).
 
 ```powershell
-cd "$P1A\repo"; cmd /c "codex exec --json -s read-only -o ""$RUN\last.txt"" ""<task>"" > ""$RUN\run.jsonl"""; $code = $LASTEXITCODE; cd <kawalys>\server
+cd "$P1A\repo"
+```
+
+```powershell
+cmd /c "codex exec --json -s read-only -o ""$RUN\last.txt"" ""<task>"" > ""$RUN\run.jsonl"""
 ```
 
 For the **interrupted** run (run2), press **Ctrl+C** once while Codex is working.
+
+Then, as **separate** commands (after Ctrl+C, anything typed on the same line as `codex exec` would not run):
+
+```powershell
+$code = if ($null -eq $LASTEXITCODE) { -1 } else { $LASTEXITCODE }
+```
+
+```powershell
+cd <kawalys>\server
+```
 
 Verify:
 
@@ -76,7 +90,8 @@ It prints **one JSON line**: `verdict`, `reason`, states, counts and booleans on
 | Normal run, correct answer | `pass` / `ok` |
 | Wrong answer | `fail` / `wrong_answer` |
 | Interrupted (run2) | `blocked`, with `capture_integrity` (missing terminal event or unfinished item) or `run_not_completed` |
-| Any change to the synthetic repo | `fail` / `repo_modified`: **stop condition** |
+| Any change to the synthetic repo (including untracked or git-ignored files) | `fail` / `repo_modified`: **stop condition**. This is checked first, so it outranks every capture problem. |
+| `last.txt` older than the `before` record (a leftover) | `refused` / `stale_last_message`: use a fresh `$RUN` folder |
 | Wrong HEAD, stale or oversized capture, CLI outside 0.170.x, capture inside a git repo, symlink or junction | `refused` / a fixed code |
 
 ## 3. After the verdict (D-G6-1: delete within 7 days at most; do it now)

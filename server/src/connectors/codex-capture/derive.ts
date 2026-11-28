@@ -61,7 +61,7 @@ export function deriveCapture(scanned: readonly ScannedLine[]): Derivation {
   const lines: Record<string, LineState> = {};
   const anomalies: Anomaly[] = [];
   const flags: Flag[] = [];
-  const rows: RedactedRow[] = [];
+  const parsedByLine = new Map<number, JsonValue>();
   const started = new Map<string, number>();
   const completed = new Map<string, { line: number; raw: string }>();
   const reconciled: Array<{ itemId: string; line: number }> = [];
@@ -83,6 +83,7 @@ export function deriveCapture(scanned: readonly ScannedLine[]): Derivation {
       }
       continue;
     }
+    parsedByLine.set(n, s.value);
     const unknown = (anomaly: Anomaly): void => {
       lines[key] = 'unknown';
       anomalies.push(anomaly);
@@ -156,8 +157,13 @@ export function deriveCapture(scanned: readonly ScannedLine[]): Derivation {
       terminal = n;
       runState = 'failed';
     }
-    rows.push(redactEvent(s.value, n));
   }
+
+  // Rules 4-6: unknown lines are preserved as minimal rows (never dropped, never given a known shape). Built after the
+  // loop because a later reorder can turn an earlier completed line unknown. Duplicates and error lines get no row.
+  const rows: RedactedRow[] = [...parsedByLine]
+    .filter(([n]) => lines[String(n)] === 'ok' || lines[String(n)] === 'unknown')
+    .map(([n, value]) => (lines[String(n)] === 'unknown' ? { line: n, eventType: 'unknown', textLengths: {} } : redactEvent(value, n)));
 
   if (terminal === null) anomalies.push({ kind: 'missing_terminal_event' });
   const open = [...started].filter(([id]) => !completed.has(id)).map(([itemId, line]) => ({ itemId, line }));

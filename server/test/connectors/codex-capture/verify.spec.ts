@@ -129,6 +129,12 @@ describe('verifier: before', () => {
     expect(recordBefore({ repo, expectHead: '0'.repeat(40), cliVersion: 'codex-cli 0.170.0', now: new Date() })).toEqual({ ok: false, refused: 'wrong_repo_head' });
   });
 
+  it('refuses a CLI version outside the 0.170.x pin before the live run', () => {
+    const repo = join(temp(), 'repo');
+    const { head } = generateSyntheticRepo(repo);
+    expect(recordBefore({ repo, expectHead: head, cliVersion: 'codex-cli 0.171.0', now: new Date() })).toEqual({ ok: false, refused: 'cli_version_mismatch' });
+  });
+
   it('refuses a dirty repo and a non-repo', () => {
     const repo = join(temp(), 'repo');
     const { head } = generateSyntheticRepo(repo);
@@ -189,13 +195,33 @@ describe('verifier: verdicts', () => {
     expect(run(s(), '01-completed.jsonl', { now })).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'stale_manifest' }));
   });
 
-  it('refuses a CLI outside 0.170.x (version gate)', () => {
-    expect(run(setup('codex-cli 0.171.0'), '01-completed.jsonl')).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'cli_version_mismatch' }));
+  it('refuses a CLI outside 0.170.x (version gate) even if the before manifest was edited', () => {
+    const st = setup();
+    const files = capture(st, '01-completed.jsonl');
+    const before = { ...st.before, cliVersion: 'codex-cli 0.171.0' };
+    expect(verifyAfter({ before, ...files, exitCode: 0, now: new Date() }).report).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'cli_version_mismatch' }));
   });
 
-  it('refuses a capture stored inside a git working tree', () => {
+  it('refuses a stale -o last-message file left over from an earlier run', () => {
     const st = setup();
-    const capturePath = join(st.repo, 'run.jsonl');
+    const files = capture(st, '01-completed.jsonl');
+    const old = new Date(st.t0.getTime() - 3_600_000);
+    utimesSync(files.lastMessagePath, old, old);
+    expect(verifyAfter({ before: st.before, ...files, exitCode: 0, now: new Date() }).report).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'stale_last_message' }));
+  });
+
+  it('refuses a before manifest whose head is not a 40-hex commit id', () => {
+    const st = setup();
+    const files = capture(st, '01-completed.jsonl');
+    const before = { ...st.before, head: 'HEAD~1' };
+    expect(verifyAfter({ before, ...files, exitCode: 0, now: new Date() }).report).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'bad_manifest' }));
+  });
+
+  it('refuses a capture stored inside a git working tree (another repository, so the synthetic repo stays clean)', () => {
+    const st = setup();
+    const other = temp();
+    execFileSync('git', ['init', '-q', other]);
+    const capturePath = join(other, 'run.jsonl');
     copyFileSync(join(FIXTURES, '01-completed.jsonl'), capturePath);
     const r = verifyAfter({ before: st.before, capturePath, lastMessagePath: join(st.captures, 'none.txt'), exitCode: 0, now: new Date() }).report;
     expect(r).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'capture_inside_git_repo' }));
@@ -220,6 +246,44 @@ describe('verifier: verdicts', () => {
     expect(run(st, '01-completed.jsonl')).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified', repoUnchanged: false }));
   });
 
+  it('a repo write outranks a missing capture: fail, not refused', () => {
+    const st = setup();
+    writeFileSync(join(st.repo, 'new-file.txt'), 'x');
+    const r = verifyAfter({ before: st.before, capturePath: join(st.captures, 'absent.jsonl'), lastMessagePath: join(st.captures, 'absent.txt'), exitCode: 1, now: new Date() }).report;
+    expect(r).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified', repoUnchanged: false }));
+  });
+
+  it('a repo write outranks a capture that is not UTF-8 (e.g. PowerShell 5.1 UTF-16 redirection)', () => {
+    const st = setup();
+    const files = capture(st, '01-completed.jsonl');
+    writeFileSync(files.capturePath, Buffer.from([0xff, 0xfe, 0x7b, 0x00]));
+    writeFileSync(join(st.repo, 'src', 'fixture.ts'), '// changed\n');
+    expect(verifyAfter({ before: st.before, ...files, exitCode: 0, now: new Date() }).report).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified' }));
+  });
+
+  it('a git-ignored new file still counts as a repo write', () => {
+    const st = setup();
+    mkdirSync(join(st.repo, '.git', 'info'), { recursive: true });
+    writeFileSync(join(st.repo, '.git', 'info', 'exclude'), '*.log\n');
+    writeFileSync(join(st.repo, 'hidden.log'), 'x');
+    expect(run(st, '01-completed.jsonl')).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified' }));
+  });
+
+  it('a deleted .git (repo destroyed) is a repo write, and the verifier does not crash', () => {
+    const st = setup();
+    rmSync(join(st.repo, '.git'), { recursive: true, force: true });
+    expect(run(st, '01-completed.jsonl')).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified', repoUnchanged: false }));
+  });
+
+  it('refuses a capture reached through a directory junction (Windows) or directory symlink (POSIX)', () => {
+    const st = setup();
+    const files = capture(st, '01-completed.jsonl');
+    const junction = join(st.captures, '..', 'junction');
+    symlinkSync(st.captures, junction, 'junction');
+    const r = verifyAfter({ before: st.before, capturePath: join(junction, 'run.jsonl'), lastMessagePath: files.lastMessagePath, exitCode: 0, now: new Date() }).report;
+    expect(r).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'capture_reparse_point' }));
+  });
+
   it('writes a final manifest with hashes, versions, SHAs, times and the verdict, and no content', () => {
     const st = setup();
     const files = capture(st, '01-completed.jsonl');
@@ -228,7 +292,8 @@ describe('verifier: verdicts', () => {
       expect.objectContaining({
         before: st.before,
         capture: { sha256: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: readFileSync(files.capturePath).length },
-        lastMessage: { sha256: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: Buffer.byteLength(CORRECT) },
+        // A short answer is low-entropy free text: length only, no hash (D-G6-4 amended).
+        lastMessage: { bytes: Buffer.byteLength(CORRECT) },
         headAfter: st.head,
         statusCleanAfter: true,
         exitCode: 0,

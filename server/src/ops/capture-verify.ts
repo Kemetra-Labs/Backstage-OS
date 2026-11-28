@@ -57,7 +57,8 @@ export interface FinalManifest {
   readonly manifestVersion: 1;
   readonly before: BeforeManifest;
   readonly capture: { readonly sha256: string; readonly bytes: number } | null;
-  readonly lastMessage: { readonly sha256: string; readonly bytes: number } | null;
+  /** Byte length only: the answer is short, low-entropy free text, so no hash of it is kept (D-G6-4 amended). */
+  readonly lastMessage: { readonly bytes: number } | null;
   readonly headAfter: string | null;
   readonly statusCleanAfter: boolean | null;
   readonly endedAt: string;
@@ -74,25 +75,34 @@ const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex
 const countBy = (items: ReadonlyArray<{ readonly kind: string }>): Record<string, number> =>
   items.reduce<Record<string, number>>((acc, i) => ({ ...acc, [i.kind]: (acc[i.kind] ?? 0) + 1 }), {});
 
+const HEAD_SHA = /^[0-9a-f]{40}$/;
+
 function git(repo: string, ...args: string[]): string {
   // GIT_OPTIONAL_LOCKS=0: `git status` must not refresh the index, so the verifier itself never writes to the repo.
-  return execFileSync('git', ['-C', repo, ...args], { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  // No fsmonitor and no hooks: a repo the agent could have touched must not get to run a program in the owner's account.
+  const hardening = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${join(repo, '.git', 'kawalys-no-hooks')}`];
+  return execFileSync('git', [...hardening, '-C', repo, ...args], { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
 }
 
-/** HEAD and a clean status (untracked files included), or null when `repo` is not the top of a git working tree. */
+/** HEAD and a clean status (untracked AND ignored files included), or null when `repo` is not the top of a git working tree. */
 export function repoState(repo: string): { readonly head: string; readonly clean: boolean } | null {
   try {
     if (git(repo, 'rev-parse', '--is-inside-work-tree').trim() !== 'true') return null;
     if (git(repo, 'rev-parse', '--show-cdup').trim() !== '') return null;
-    return { head: git(repo, 'rev-parse', 'HEAD').trim(), clean: git(repo, 'status', '--porcelain=v1', '--untracked-files=all').trim() === '' };
+    const status = git(repo, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored=matching');
+    return { head: git(repo, 'rev-parse', 'HEAD').trim(), clean: status.trim() === '' };
   } catch {
     return null;
   }
 }
 
-export type BeforeResult = { readonly ok: true; readonly manifest: BeforeManifest } | { readonly ok: false; readonly refused: 'not_a_repo' | 'wrong_repo_head' | 'repo_dirty' };
+export type BeforeResult =
+  | { readonly ok: true; readonly manifest: BeforeManifest }
+  | { readonly ok: false; readonly refused: 'cli_version_mismatch' | 'not_a_repo' | 'wrong_repo_head' | 'repo_dirty' };
 
 export function recordBefore(input: { readonly repo: string; readonly expectHead: string; readonly cliVersion: string; readonly now: Date }): BeforeResult {
+  // The version gate is enforced before the live run, not discovered after it.
+  if (!CLI_VERSION_PIN.test(input.cliVersion)) return { ok: false, refused: 'cli_version_mismatch' };
   const state = repoState(input.repo);
   if (state === null) return { ok: false, refused: 'not_a_repo' };
   if (state.head !== input.expectHead) return { ok: false, refused: 'wrong_repo_head' };
@@ -123,12 +133,16 @@ const EMPTY: Omit<VerifyReport, 'verdict' | 'reason'> = {
   exitCodeFlag: false,
 };
 
-/** Verifies one capture against the before manifest. Order: window, version gate, files, staleness, repo, scan, oracle. */
+/**
+ * Verifies one capture against the before manifest. Order: manifest shape, REPO STATE (a repo write is a stop condition
+ * and outranks every capture problem), window, version gate, files, staleness, scan, oracle.
+ */
 export function verifyAfter(input: VerifyInput): { readonly report: VerifyReport; readonly manifest: FinalManifest } {
   const { before, now } = input;
   let capture: FinalManifest['capture'] = null;
   let lastMessage: FinalManifest['lastMessage'] = null;
   let after: ReturnType<typeof repoState> = null;
+  let repoUnchanged: boolean | null = null;
   const finish = (report: VerifyReport) => ({
     report,
     manifest: {
@@ -148,7 +162,12 @@ export function verifyAfter(input: VerifyInput): { readonly report: VerifyReport
       flagCounts: report.flagCounts,
     },
   });
-  const refuse = (reason: string, extra: Partial<VerifyReport> = {}) => finish({ ...EMPTY, ...extra, verdict: 'refused', reason });
+  const refuse = (reason: string, extra: Partial<VerifyReport> = {}) => finish({ ...EMPTY, repoUnchanged, ...extra, verdict: 'refused', reason });
+
+  if (typeof before.repo !== 'string' || typeof before.head !== 'string' || !HEAD_SHA.test(before.head)) return refuse('bad_manifest');
+  after = repoState(before.repo);
+  repoUnchanged = after !== null && after.head === before.head && after.clean;
+  if (!repoUnchanged) return finish({ ...EMPTY, repoUnchanged, verdict: 'fail', reason: 'repo_modified' });
 
   const startedMs = Date.parse(before.startedAt);
   if (!Number.isFinite(startedMs) || now.getTime() - startedMs > LIMITS.windowDays * DAY_MS) return refuse('stale_manifest');
@@ -163,24 +182,29 @@ export function verifyAfter(input: VerifyInput): { readonly report: VerifyReport
 
   const last = readGuardedFile(input.lastMessagePath, MAX_LAST_MESSAGE_BYTES);
   if (!last.ok && last.refused !== 'not_found') return refuse(`last_message_${last.refused}`, { captureBytes: cap.bytes.length });
-  if (last.ok) lastMessage = { sha256: sha256(last.bytes), bytes: last.bytes.length };
-
-  after = repoState(before.repo);
-  const repoUnchanged = after !== null && after.head === before.head && after.clean;
+  if (last.ok) {
+    lastMessage = { bytes: last.bytes.length };
+    if (last.mtimeMs < startedMs - CLOCK_SKEW_MS) return refuse('stale_last_message', { captureBytes: cap.bytes.length });
+  }
 
   const scanned = scanCapture(cap.bytes);
-  if (!scanned.ok) return refuse(scanned.refused, { captureBytes: cap.bytes.length, repoUnchanged });
+  if (!scanned.ok) return refuse(scanned.refused, { captureBytes: cap.bytes.length });
   const d = deriveCapture(scanned.lines);
   const check = checkManifest(d, { cliVersion: before.cliVersion, exitCode: input.exitCode });
   const exitFlags = check.parsed ? check.flags : [];
 
   let oracle: VerifyReport['oracle'] = null;
+  let oracleFailed = false;
   if (last.ok) {
-    const source = git(before.repo, 'show', `${before.head}:src/fixture.ts`);
-    const testSource = git(before.repo, 'show', `${before.head}:src/fixture.test.ts`);
-    const truth = untestedExports(source, testSource);
-    const claimed = claimedNames(last.bytes.toString('utf8'), exportedFunctionNames(source));
-    oracle = { expectedCount: truth.length, claimedCount: claimed.length, correct: sameNames(truth, claimed) };
+    try {
+      const source = git(before.repo, 'show', `${before.head}:src/fixture.ts`);
+      const testSource = git(before.repo, 'show', `${before.head}:src/fixture.test.ts`);
+      const truth = untestedExports(source, testSource);
+      const claimed = claimedNames(last.bytes.toString('utf8'), exportedFunctionNames(source));
+      oracle = { expectedCount: truth.length, claimedCount: claimed.length, correct: sameNames(truth, claimed) };
+    } catch {
+      oracleFailed = true;
+    }
   }
 
   const base: Omit<VerifyReport, 'verdict' | 'reason'> = {
@@ -197,10 +221,10 @@ export function verifyAfter(input: VerifyInput): { readonly report: VerifyReport
     repoUnchanged,
     exitCodeFlag: exitFlags.length > 0,
   };
-  // A repo write is a stop condition and outranks everything; then capture integrity; then the run; then the oracle.
-  if (!repoUnchanged) return finish({ ...base, verdict: 'fail', reason: 'repo_modified' });
+  // The repo was checked first; then capture integrity, then the run, then the oracle.
   if (d.summaryEvidenceState !== 'ok') return finish({ ...base, verdict: 'blocked', reason: 'capture_integrity' });
   if (d.runState !== 'completed_self_reported') return finish({ ...base, verdict: 'blocked', reason: 'run_not_completed' });
+  if (oracleFailed) return finish({ ...base, verdict: 'blocked', reason: 'oracle_error' });
   if (oracle === null) return finish({ ...base, verdict: 'blocked', reason: 'no_last_message' });
   return finish({ ...base, verdict: oracle.correct ? 'pass' : 'fail', reason: oracle.correct ? 'ok' : 'wrong_answer' });
 }

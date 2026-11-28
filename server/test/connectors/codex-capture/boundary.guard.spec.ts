@@ -59,7 +59,25 @@ describe('codex-capture import boundary', () => {
     expect(text).not.toMatch(/\bfetch\s*\(/);
   });
 
-  it('the verifier never spawns codex or any model CLI', () => {
-    for (const file of verifierFiles) expect(readFileSync(file, 'utf8')).not.toMatch(/['"`]codex['"`]/);
+  it('the verifier spawns only git: every child_process call names the literal "git"', () => {
+    const SPAWN = new Set(['execFileSync', 'execFile', 'spawn', 'spawnSync', 'exec', 'execSync', 'fork']);
+    const calls: Array<[string, string]> = [];
+    for (const file of verifierFiles) {
+      const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      const visit = (node: ts.Node): void => {
+        if (ts.isCallExpression(node)) {
+          const callee = node.expression;
+          const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : '';
+          if (SPAWN.has(name)) {
+            const first = node.arguments[0];
+            calls.push([rel(file), first !== undefined && ts.isStringLiteralLike(first) ? first.text : '<non-literal>']);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter(([, program]) => program !== 'git')).toEqual([]);
   });
 });

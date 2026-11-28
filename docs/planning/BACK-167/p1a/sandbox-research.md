@@ -9,7 +9,7 @@ Labels:
 - **INFERENCE**: reasoning from it.
 - The tag's `docs/sandbox.md` only links to the vendor site, so there are no in-repo docs claims.
 
-The source research was done by a Sonnet subagent. I re-read the two decisive points myself: the default backend selection and `get_platform_sandbox`.
+The source research was done by a Sonnet subagent. I re-read the two decisive points myself: the default backend selection and `get_platform_sandbox`. **Every other permalink below is as reported by that subagent and was not independently re-read.** Treat those as REPORTED until checked.
 
 ## Verdict, stated plainly
 
@@ -56,7 +56,7 @@ The P1a task is narrow and read-only: list untested exports in a 2-file syntheti
 
 | Option | What it is | Residual risk | Cost |
 |---|---|---|---|
-| **A. Detection-only with a narrow task, plus a local command audit** | Keep the owner's account. Run the narrow synthetic task. Afterwards the verifier audits the capture locally. Today it counts `command_execution` items and flags declined or failed commands. A small follow-up could flag any command whose text references a path outside the synthetic repo. That flag would be a count only; the command text is never printed (D-G6-2). | A read outside the repo **can happen**, and its content can reach OpenAI before it is detected. Detection is after the fact. | Low. The outside-path audit is a small code change in a separate PR if A is chosen. |
+| **A. Detection-only with a narrow task, plus a local command audit** | Keep the owner's account. Run the narrow synthetic task. Today the verifier reports only declined and failed command flag counts; it does **not** yet audit what commands touched. The command audit is future work: a small follow-up that flags, as a count only, any command whose text references a path outside the synthetic repo. The command text would never be printed (D-G6-2). | A read outside the repo **can happen**, and its content can reach OpenAI before it is detected. Detection is after the fact. | Low. The outside-path audit is a small code change in a separate PR if A is chosen. |
 | **B. Separate low-privilege local account** | Create a standard (non-admin) Windows user that holds only the synthetic repo and its own Codex login. Run gate (b) from that account. | Reads are limited to what that account can read (OS-enforced by NTFS permissions). | Owner-only actions: create the account, and sign in to Codex there (a credential action under the delegation rules). |
 | Add-on to A or B: `[windows] sandbox = "elevated"` | Blocks writes and network for commands the agent runs | Does **not** limit reads | Owner-only: admin setup on the machine |
 
