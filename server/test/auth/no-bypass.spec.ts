@@ -23,7 +23,7 @@ describe('no production auth bypass', () => {
   ];
 
   it.each(overrides)('buildAuth refuses the %s override in production', (_name, o) => {
-    expect(() => buildAuth(PRODUCTION, o)).toThrow(AuthConfigError);
+    expect(() => buildAuth(PRODUCTION, o)).toThrow(/overrides are not allowed in production/);
   });
 
   it('buildAuth accepts the same overrides outside production (the test harness path)', () => {
@@ -48,7 +48,11 @@ describe('no production auth bypass', () => {
 
   it('the pilot image copies no test code and runs as production', () => {
     const dockerfile = readFileSync(resolve(SERVER, '..', 'deploy/pilot/server.Dockerfile'), 'utf8');
-    expect(dockerfile).not.toMatch(/\btest\b|dist-e2e|serve-e2e/);
+    const sources = [...dockerfile.matchAll(/^COPY (?:--from=\S+ )?(\S+) /gm)].map((m) => m[1] ?? '');
+    const allowed = ['server/package.json', 'server/tsconfig.json', 'server/src', '/build/dist', 'server/migrations'];
+    expect(sources.filter((x) => !allowed.includes(x))).toEqual([]);
+    expect(sources.length).toBeGreaterThan(0);
+    expect(dockerfile).not.toMatch(/dist-e2e|serve-e2e/);
     expect(dockerfile).toMatch(/ENV NODE_ENV=production/);
     expect(dockerfile).toMatch(/CMD \["node", "dist\/main\.js"\]/);
   });

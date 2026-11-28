@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { apiGet, openLive, readSeed, signIn } from './helpers';
 
 const HOOK = 'http://127.0.0.1:8788'; // test-only, loopback, started by serve-e2e.ts
-const DECISION = 'Roll back checkout-e2e until the failing run is explained (BACK-61 walk)';
+const DECISION = `Roll back checkout-e2e until the failing run is explained (BACK-61 walk ${Date.now()})`;
 
 interface Decision { id: string; investigationId: string; decision: string; rationale: string; citations: string[]; createdBy: string | null; createdAt: string }
 
