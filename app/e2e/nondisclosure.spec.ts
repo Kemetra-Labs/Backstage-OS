@@ -10,6 +10,8 @@ const ROUTES = [
   '/', '/portfolio', '/project/RT', '/project/RT/inventory', '/project/RT/payments',
   '/investigation/INV-DEMO-7', '/investigation/INV-DEMO-9', '/decisions', '/evidence/E-1',
   '/decisions/DEC-DEMO-5', '/project/KH', '/project/KH/khepri-api', '/sources', '/agents',
+  // BACK-121: the Code Review Room, empty and with a pull request selected.
+  '/review', '/review/00000000-0000-4000-8000-0000000000b1/12',
 ] as const;
 /** Technical positive controls: where a withheld id is shown to Technical, so the lay-persona absence checks are not vacuous. */
 const TECH_SEES: ReadonlyArray<readonly [string, string]> = [

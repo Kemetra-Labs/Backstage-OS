@@ -15,6 +15,8 @@ const SCREENS: readonly Screen[] = [
   { name: 'project (table, narrow)', route: '/project/RT', q: { width: 375 } },
   { name: 'project component', route: '/project/RT/stock-sync' },
   { name: 'investigation', route: '/investigation/INV-DEMO-7' },
+  // BACK-121: the Code Review Room's review verdict (unknown: no review or check was read) sits in the same evidence block.
+  { name: 'review room', route: '/review/00000000-0000-4000-8000-0000000000b1/12' },
 ];
 
 /** Every [data-health] in main, with what its enclosing [data-verdict] says for each evidence dimension. */

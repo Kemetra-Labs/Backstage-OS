@@ -11,7 +11,7 @@ export const BANNED = ['integration-tests', '#DEMO-4471', 'PR #DEMO-88', 'Assert
 
 export interface LoadQuery {
   lang?: string; persona?: string; width?: number; /** BACK-82: ?renderer=flow opts into the React Flow map. */ renderer?: string;
-  /** BACK-62: ?github=<form> forces a connector failure form on the Portfolio GitHub reads panel. */ github?: string;
+  /** BACK-62: ?github=<form> forces a connector failure form on the Portfolio GitHub reads panel (BACK-121: and `stale`, on the Code Review Room too). */ github?: string;
 }
 
 /**
