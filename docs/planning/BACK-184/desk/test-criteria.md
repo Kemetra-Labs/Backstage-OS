@@ -25,7 +25,7 @@ Brief pass line: **at least 25% lower median time-to-correct-answer, no accuracy
 | Participants | Owner decision. Proposed here: at least 5 participants, including at least 1 Arabic/RTL user and 1 nontechnical user, plus the owner logged separately (the owner is not independent) |
 | Device and workload | Owner ratifies (brief item 6): proposed here: one desktop and one mobile viewport; one fixed dataset size |
 | Primary metric | Median time to a **correct** answer per question, per side; incorrect answers are excluded from time and counted in accuracy |
-| **Pass (proposed)** | All of: (1) median time-to-correct-answer on the prototype is at least 25% below the baseline (brief); (2) accuracy not lower than baseline by more than 0 questions on average (no regression); (3) no new keyboard, screen-reader, contrast, reduced-motion or RTL failure that the baseline does not have (the existing Playwright suites and an a11y checklist are the oracle; manual AT results recorded as NOT RUN if not done); (4) result holds in at least the majority of participants, not only the owner |
+| **Pass (proposed)** | All of: (1) median time-to-correct-answer on the prototype is at least 25% below the baseline (brief); (2) accuracy not lower than baseline on average (no regression); (3) no new keyboard, screen-reader, contrast, reduced-motion or RTL failure that the baseline does not have (the existing Playwright suites and an a11y checklist are the oracle; manual AT results recorded as NOT RUN if not done); (4) result holds in at least the majority of participants, not only the owner |
 | **Fail** | Any of (1) to (3) not met. Outcome: keep list-first, defer the visual branch |
 | **Inconclusive** | Fewer than the proposed participants complete, or data hash mismatch. Record as NOT RUN, not as pass or fail |
 | Out of scope | Full 3D, GPU infrastructure, asset purchases, a second app (brief section 6) |
@@ -77,7 +77,7 @@ X1 runs only if the owner selects a workflow, and only after M1 or another deman
 | Item | Proposal |
 |---|---|
 | X1a: correlation | Pre-label a fixed set of deploy to error to ticket links on a synthetic fixture (hash recorded), with known true links, known decoys (a deploy near an unrelated error) and known gaps (no link exists). Baselines: native Sentry suspect commits and Datadog deployment tracking **to the extent they can be run on the fixture without new accounts or spend** (competitor-terms-matrix rows 11 and 12; otherwise NOT RUN), and the same-fixture rule from BACK-182 |
-| Metrics (X1a) | Precision and recall against the labels; number of unsupported causal claims (must be 0); false links labelled "Healthy" or "linked" when the evidence is stale or missing (must be 0) |
+| Metrics (X1a) | Precision and recall against the labels; number of unsupported causal claims (must be 0); false links labelled "Healthy" or stated as a confirmed link when the evidence is stale or missing (must be 0) |
 | **Pass (proposed), X1a** | (1) Kawalys precision higher than the best baseline that ran, with recall not lower by more than 10 percentage points (proposal), and no decoy stated as a true or causal link or as Healthy (a decoy merely listed as a low-confidence candidate does not fail); (2) zero causal claims without cited evidence; (3) stale or missing evidence always shown as such (Unknown never Healthy); (4) the labelled set has at least 20 links including at least 5 decoys and 5 gaps (proposal) so precision is meaningful |
 | X1b: team governance | Only if the team segment shows demand (interview segment C). A second-principal scenario list: member cannot see a hidden project (hidden equals not found), member cannot approve what only the owner may, every grant change audited, revocation takes effect on the next request. Oracle: scripted server tests and a short manual checklist |
 | **Pass (proposed), X1b** | All scenarios pass; none of them is satisfied only by the UI hiding data; no duplicate RLS or permissions model is introduced (brief section 6) |
@@ -85,10 +85,10 @@ X1 runs only if the owner selects a workflow, and only after M1 or another deman
 | **NOT RUN** | No selected workflow, no second principal exists, or baselines unavailable without spend |
 
 ## 5. Mapping to the checkpoint (brief section 8, stage 3)
-The proposed 2027-01-15 checkpoint (not ratified) judges market evidence (M1, interview-guide) **and** at least one repeatable workflow advantage (V1, F1 or X1) **and** compliant economics and safety (E1). If only C1 passes: narrow to evidence/MCP (option C). If M1 and E1 both fail: option D. A pass on any of these tests never authorises implementation, spend or contact by itself.
+The proposed 2027-01-15 checkpoint (not ratified) judges market evidence (M1, interview-guide) **and** at least one repeatable workflow advantage (V1, F1 or X1) **and** compliant economics and safety (E1). If only evidence/MCP value is supported, narrow to option C; if evidence is insufficient, defer the failed branch and revisit, or pause commercial expansion (option D) (brief section 8, stage 3, quoted in substance). The brief judges market evidence, a workflow advantage and economics together, so a single passing test is never enough on its own. A pass on any of these tests never authorises implementation, spend or contact by itself.
 
 ## 6. Owner decisions needed
-1. Ratify or change each proposed number: V1 (25%, 5 participants, 8 questions), C1 (8 of 10, 30%, aggregate rule), F1 (25%, 3 runs per arm), X1 (20 labelled links, 10 pp recall allowance).
+1. Ratify or change each proposed number: V1 (25%, 5 participants, 8 questions), C1 (8 of 10, 30%, aggregate rule), F1 (25%, 3 runs per arm), X1 (20 labelled links, 10 pp recall allowance; the brief lists V1, C1 and F1 in section 10 item 6, so X1 ratification is an addition proposed here).
 2. Name who runs and who grades each test; the grader must not be the builder.
 3. Name the C1 owner and date (Stage A asks for this before the checkpoint).
 4. Choose which F1 arms are in scope and the one runtime and auth (E1).
