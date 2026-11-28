@@ -1,6 +1,6 @@
-# CI on Depot runners (current state: trusted main only)
+# CI on Depot runners (current state: none; `main` back on GitHub-hosted)
 
-Status: live on `main` since PR #121 (merged 2026-11-26); every push run since then put `app-e2e` and `server` on `depot-ubuntu-24.04-4` (measured below). The runner-group pin in "Open verification" is still not confirmed from a Claude session (org admin scope missing). Tracker: BACK-112. A rollout proposal for the real heavy suites of trusted PRs on Depot, feeding the required gate, with `main` back on GitHub-hosted runners, is in "Heavy CI on Depot for trusted PRs" (not implemented). This page documents the `runs-on` routing in `.github/workflows/ci.yml` for the jobs `app-e2e` and `server`.
+Status: since PR-A (rollout step 2 below), no `ci.yml` job runs on Depot; `check-workflow-runners.sh` enforces it. The routing this page describes was live on `main` from PR #121 (merged 2026-11-26) until then, and is kept as history; every push run in that period put `app-e2e` and `server` on `depot-ubuntu-24.04-4` (measured below). The runner-group pin in "Open verification" is still not confirmed from a Claude session (org admin scope missing). Tracker: BACK-112. A rollout proposal for the real heavy suites of trusted PRs on Depot, feeding the required gate, with `main` back on GitHub-hosted runners, is in "Heavy CI on Depot for trusted PRs" (not implemented). This page documents the `runs-on` routing in `.github/workflows/ci.yml` for the jobs `app-e2e` and `server`.
 Scope of the current routing (PR #121): infrastructure only. No test, shard, classifier, gate or job-name change. The repository stays public. Depot CI (`.depot/workflows`) is not used.
 
 ## What changed
@@ -85,7 +85,7 @@ Merge protection for pull requests is unaffected by a Depot outage: PR runs neve
 
 ## Heavy CI on Depot for trusted PRs, `main` on GitHub-hosted only: rollout proposal (not implemented)
 
-Status: proposal, 2026-11-28, for owner approval. No workflow, setting, variable or spend changes until separately approved. It replaces the advisory-duplicate design merged in PR #203.
+Status: proposal, 2026-11-28, for owner approval. No workflow, setting, variable or spend changes until separately approved. Rollout step 2 (PR-A: `main` back to GitHub-hosted, chromium in 2 shards, static check) is implemented; steps 3 to 6 are not. It replaces the advisory-duplicate design merged in PR #203.
 
 Goal (owner, 2026-11-28): get the most practical value out of the Depot allocation.
 - Depot runs the real heavy suites for trusted PRs. `main` runs on GitHub-hosted runners only (owner decision, 2026-11-28).

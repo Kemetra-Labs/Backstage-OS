@@ -43,11 +43,12 @@ jobs:
         with:
           fetch-depth: 0 # needed to diff against the base commit
 
-      # The classifier and the gate are tested on every run: a few seconds of bash, git and jq.
+      # The classifier and the gate are tested, and the runner labels checked, on every run: a few seconds of bash, git and jq.
       - name: Test classifier and gate
         run: |
           bash .github/scripts/test-classify-changes.sh
           bash .github/scripts/test-ci-gate.sh
+          bash .github/scripts/check-workflow-runners.sh
 
       - name: Classify changed paths
         id: classify
@@ -130,24 +131,24 @@ jobs:
   # Builds the app, then runs app/e2e against `vite preview`. As one step on chromium + webkit this took about 27 minutes,
   # so it runs on parallel runners (BACK-93), split by browser project and then by Playwright shard. Playwright shards by
   # test count, and a WebKit test takes about 3x as long as a Chromium one in CI (run 45418356590: chromium 461 s for
-  # 987 tests, webkit 1410 s for 978), so mixed shards came out at 5, 11 and 15 minutes of tests. Chromium runs in one job
-  # and WebKit in three, each about 8 minutes of tests. Each project's shards cover all its tests, so the union is the
-  # whole suite. The gate sees one result for the matrix: success only if every job in it succeeded.
+  # 987 tests, webkit 1410 s for 978), so mixed shards came out at 5, 11 and 15 minutes of tests. Chromium runs in two jobs
+  # and WebKit in three, so no shard is far above the others (chromium in one job had become the slowest, about 15 min on
+  # GitHub-hosted). Each project's shards cover all its tests, so the union is the whole suite. The gate sees one result for the matrix: success only if every job in it succeeded.
   # This is the app's only browser suite (job id and name shortened in BACK-102): the standalone lens suite (app/e2e-v2, job
   # app-e2e-v2) retired with its entry in BACK-92 R4, and its checks were moved into app/e2e first.
   app-e2e:
     name: App e2e (${{ matrix.project }}) ${{ matrix.shard }}/${{ matrix.shards }}
     needs: classify
     if: needs.classify.outputs.app_e2e == 'true'
-    # Depot runners only for trusted runs on main (push or manual run on main), see docs/CI-DEPOT-RUNNERS.md. Pull requests,
-    # forks and any other ref stay on GitHub-hosted runners. Rollback without a PR: set repository variable DEPOT_RUNNERS=off.
-    runs-on: ${{ github.repository == 'Kemetra-Labs/Backstage-OS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPOT_RUNNERS != 'off' && 'depot-ubuntu-24.04-4' || 'ubuntu-latest' }}
+    # GitHub-hosted on every event, main included (owner decision 2026-11-28, docs/CI-DEPOT-RUNNERS.md).
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { project: chromium, shard: 1, shards: 1 }
+          - { project: chromium, shard: 1, shards: 2 }
+          - { project: chromium, shard: 2, shards: 2 }
           - { project: webkit, shard: 1, shards: 3 }
           - { project: webkit, shard: 2, shards: 3 }
           - { project: webkit, shard: 3, shards: 3 }
@@ -182,14 +183,12 @@ jobs:
           retention-days: 7
 
   # The Kawalys BFF in server/ needs Node 24. Its DB tests start a disposable PostgreSQL through Testcontainers,
-  # using the Docker engine on the runner (GitHub-hosted, or Depot on main). No browsers, no secrets.
+  # using the Docker engine on the GitHub-hosted runner. No browsers, no secrets.
   server:
     name: Server typecheck and tests (Node 24)
     needs: classify
     if: needs.classify.outputs.server == 'true'
-    # Same trusted-main routing as app-e2e (docs/CI-DEPOT-RUNNERS.md). Docker 28 was preinstalled on the Depot image in the
-    # Depot CI pilot; the Depot runner image is not the same product, so the first run on main confirms it.
-    runs-on: ${{ github.repository == 'Kemetra-Labs/Backstage-OS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPOT_RUNNERS != 'off' && 'depot-ubuntu-24.04-4' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       ran: ${{ steps.done.outputs.ran }}
