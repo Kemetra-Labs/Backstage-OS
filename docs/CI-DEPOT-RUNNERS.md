@@ -43,7 +43,7 @@ gh api orgs/Kemetra-Labs/actions/runner-groups --jq '.runner_groups[] | {name, v
 gh api orgs/Kemetra-Labs/actions/runners --jq '.runners[] | {name, labels: [.labels[].name]}'
 ```
 
-Expected: exactly one group serves the label `depot-ubuntu-24.04-4`; it has `restricted_to_workflows: true` with `selected_workflows` equal to the single `ci.yml@refs/heads/main` entry; every other group either contains no Depot runners or has `allows_public_repositories: false`.
+Expected: exactly one group serves the label `depot-ubuntu-24.04-4`; it has `restricted_to_workflows: true` with `selected_workflows` equal to the single `ci.yml@refs/heads/main` entry (after the PR-on-Depot target state: the single `ci-depot-pr.yml@refs/heads/main` entry instead, see owner checklist below); every other group either contains no Depot runners or has `allows_public_repositories: false`.
 
 **The Default-group question (blocks merge).** Depot's documentation says its runners register in the organization's **default** runner group, and its setup guide asks you to enable "Allow public repositories" on Default. If the Depot runners live in Default, pinning Default to one workflow affects the whole organization, and leaving Default unpinned means a Backstage-OS pull request that edits `runs-on` could run on Depot, which is exactly the bypass this design must prevent. Confirm that the Depot runners are in a **dedicated** group (not Default) and that Default either has no Depot runners or does not allow public repositories. Also confirm that no other repository needs the label: a search of the default-branch workflow files of all 8 Kemetra-Labs repositories for `depot-ubuntu` found 0 hits on 2026-11-26 (GitHub code search can lag), and `depot jobs` could not list actual usage because it needs a Depot organization token, which this session does not have. Retail-Tower-Erp's earlier Depot runs were Depot CI runs, not runner jobs.
 
@@ -286,12 +286,16 @@ Changes to `ci.yml` (PR-1, merged before PR-2 is switched on):
 
 The classifier needs no change: the new file lives under `.github/`, which already selects every suite.
 
-### Owner settings (numbered checklist, in this order, after the implementation PR is approved)
+### Owner settings (numbered checklist, in this order, once PR-1 and PR-2 are approved)
 
 1. **Prerequisite, still open:** confirm the items in "Open verification" above. That means a dedicated Depot runner group (not Default), `restricted_to_workflows: true`, and no other group serving Depot labels to public repositories. This design relies on the same pin.
 2. Merge **PR-1** (`main` back to `ubuntu-latest`). On the next push run on `main`, the `app-e2e` and `server` jobs must show `ubuntu-latest`.
 3. Merge **PR-2** (`ci-depot-pr.yml`) with `DEPOT_PR_RUNNERS` unset. `admit` then skips, no Depot job runs, and nothing is spent.
-4. In GitHub org settings → Actions → Runner groups → the Depot group → Selected workflows, **replace** `Kemetra-Labs/Backstage-OS/.github/workflows/ci.yml@refs/heads/main` with `Kemetra-Labs/Backstage-OS/.github/workflows/ci-depot-pr.yml@refs/heads/main`. That leaves one entry: no wildcard, no PR ref.
+4. In GitHub org settings → Actions → Runner groups → the Depot group → Selected workflows, do this in two saves, so the list never drops to zero entries:
+   - **First, add** `Kemetra-Labs/Backstage-OS/.github/workflows/ci-depot-pr.yml@refs/heads/main` and save.
+   - **Then remove** `Kemetra-Labs/Backstage-OS/.github/workflows/ci.yml@refs/heads/main` and save.
+
+   That leaves one entry: no wildcard, no PR ref. How GitHub treats a workflow-restricted group with an **empty** list is **UNVERIFIED**: it might deny everything, or fall back to all workflows, which would be the forbidden bypass. Never save an empty list.
 5. Optional: delete the retired variable with `gh variable delete DEPOT_RUNNERS --repo Kemetra-Labs/Backstage-OS`. Nothing reads it after PR-1.
 6. In Depot org settings, set a monthly **usage cap** before enabling. Usage caps exist on every plan (**VERIFIED**, [Depot pricing](https://depot.dev/pricing), "Usage caps: Included"). Suggested: the current monthly spend + $150.
 7. Create the repository variable: `gh variable set DEPOT_PR_RUNNERS --body on --repo Kemetra-Labs/Backstage-OS`.
@@ -350,7 +354,12 @@ Fastest first. None of these touch the required check, which never depended on t
 
 1. **Stop new runs immediately:** `gh workflow disable ci-depot-pr.yml --repo Kemetra-Labs/Backstage-OS`. Cancel any in-flight run: `gh run cancel <id>`, or `POST /repos/Kemetra-Labs/Backstage-OS/actions/runs/<id>/force-cancel` if it is stuck in the queue. A stale `pending` advisory status left on a commit is harmless, because it is not required. Whether `report` (`if: always()`) still runs after a cancel is **UNVERIFIED**.
 2. **Kill switch:** `gh variable set DEPOT_PR_RUNNERS --body off --repo Kemetra-Labs/Backstage-OS`. From the next PR push on, `admit` skips.
-3. **Remove the allowlist entry** `ci-depot-pr.yml@refs/heads/main` from the runner group, after step 1. Otherwise new Depot jobs would wait unassigned, since `timeout-minutes` only starts once a runner picks a job up.
+3. **Cut Depot access at the group with a lever that fails closed**, after step 1 (otherwise new Depot jobs wait unassigned, because `timeout-minutes` only starts once a runner picks a job up). Use one of these:
+   - remove `Backstage-OS` from the group's repository access
+   - set the group's `allows_public_repositories` to false
+   - uninstall the Depot GitHub App
+
+   Do **not** delete the last `selected_workflows` entry: the behaviour of an empty list is **UNVERIFIED** (see owner checklist step 4).
 4. **Revert PR-2** to remove the workflow entirely.
 5. **Move `main` back to Depot** if the slower `main` run hurts. A plain revert of PR-1 is **not** safe: it brings back `cache: npm` on Depot-routed jobs, and Depot Cache may hold entries written by PR jobs. Instead:
    - Make a small PR that restores the routing expression **without** `cache: npm` and `cache-dependency-path` in `app-e2e` and `server`.
