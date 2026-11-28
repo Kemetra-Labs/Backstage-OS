@@ -139,7 +139,7 @@ The owner-approved baseline is **PostgreSQL 18.7** (decision 2026-11-27; no Post
 - **Rollback**: the old volume was never touched. First bring the 18.7 stack down without `-v`, using the same project name or override it was started with. Otherwise it keeps ports 80 and 443 and the network subnet, and the old stack cannot start. Remove the override or project name, go back to the previous commit (17.12 and the old mount path) and start it on the old volume. Writes made on 18.7 after the cut-over are lost unless they are dumped and restored back, and a dump from 18 is not guaranteed to restore on 17.
 - **Local development stack** (`server/docker-compose.local.yml`): the data is disposable. Run `npm run local:down` (it deletes the volume), then `npm run local:up`.
 
-## 8. Operator: backup and restore (not tested, not even locally)
+## 8. Operator: backup and restore `[procedure verified locally on synthetic data (BACK-174); NOT RUN on a host]`
 
 Backup, as the admin role:
 
@@ -158,6 +158,20 @@ dc up -d bff web
 ```
 
 After the restore, `migrate --apply` is safe (it applies only what the dump lacks). Try a restore on a scratch host first, before relying on it.
+
+**Do not run `dc up -d bff web` yet.** A backup taken before a revocation brings that access back: the rehearsal proved it (below). Start the services only after the admission step.
+
+### 8a. Restore admission (BACK-174): before traffic resumes
+
+1. **Export the revocation ledger from the surviving side** before you restore: the old primary if it still answers, or a later point-in-time copy (Neon restore history, BACK-114). As the admin role: `SELECT workspace_id, source_id, user_id FROM kawalys.source_grants GROUP BY 1, 2, 3 HAVING bool_and(revoked_at IS NOT NULL);`. If nothing survives, no ledger exists: stop and ask the owner (open item below).
+2. **Restore** as above (provision, `pg_restore --clean --if-exists`, then `migrate --apply`, which must apply nothing).
+3. **Reconcile**: revoke again every ledger grant that is active in the restored database, through `EvidenceRepository.disconnectSource` (writes a fresh `source.disconnected` audit row), and revoke every session (`PostgresSessionStore.revokeAllForUser`), so everyone signs in again. Today this is the tested function `admit()` in `server/test/ops/restore-rehearsal.ts`; there is no operator command for it yet (open item).
+4. **Gate**: both must return no rows / zero before `dc up -d bff web`: the ledger rows whose `(source_id, user_id)` has a grant with `revoked_at IS NULL` in the restored database, and `SELECT count(*) FROM kawalys.sessions WHERE revoked_at IS NULL;`.
+5. Writes made after the backup are lost (decisions, notes, ingests and their audit rows, always together). Record the recovery point and the lost window in the ticket.
+
+**Local rehearsal** `[local, verified]`: `cd server && npm run rehearse:restore` (needs Docker; also runs in CI with the server suite). On PostgreSQL 18.7 with synthetic data it takes a dump, revokes a source grant, records a decision and signs a session out after it, restores into a freshly provisioned database with exactly the commands above, and checks: migrate is a no-op; migrations 0001 to 0006 (learning tables included), forced RLS, policies, `ENABLE ALWAYS` triggers and every table and column privilege are identical; every decision has its audit row and every citation resolves; the revoked grant and the signed-out session **are active again** (detected); after reconciliation the gate passes, the revoked source, its evidence and the decision citing it are hidden, a stranger and another workspace see nothing, and the session no longer authenticates. Its report prints LOCAL timings only (about 1.7 s end to end for a 98 KB dump); they are not a production recovery time.
+
+Not covered here: erasure (evidence is append-only and has no erase path yet, BACK-141), membership revocation (memberships have no revocation column), recovery from a committed but backward-incompatible migration (a failed migration rolls back completely, `server/test/db/migrate.spec.ts`; otherwise restore the pre-upgrade dump, section 9). The rehearsal dumps as the superuser. Every table forces RLS, which applies to the table owner too, so a real dump role needs superuser or `BYPASSRLS` (expected to refuse the migrator role; not tested, and not tested with Neon's owner role).
 
 **Warning: `dc down -v` deletes the volumes `pg-data` and `pg-tls` (all database data and the Postgres certificate), and also `pki-ca` and the Caddy volumes. Never use `-v` on a stack whose data you need. `dc down` without `-v` is safe.**
 
@@ -279,6 +293,28 @@ Put the certificate's expiry date (the `enddate` printed above) in a calendar re
 4. Per service, the lowest allowed release: **bff** release 1 (`…@sha256:2aa5d074…`), **web** release 2 (`…@sha256:8e131351…`, see above). The migrations are forward only; rolling code back does not undo them.
 
 **Rotation (never overwrite the live pair):** create a new directory (for example `/opt/kawalys/tls-2`) and generate the new key and CSR there (steps 2 to 4 with that path). Check that the certificate and key match and the certificate is valid for `<site>` (`openssl x509 -noout -pubkey -in origin.pem | sha256sum` equals `openssl pkey -pubout -in origin.key | sha256sum`). Then change `KAWALYS_ORIGIN_CERT_DIR` in `.env.pilot` to the new directory, run step 6, and run the readiness gate. Keep the old directory until the new pair has served traffic; to roll back, point the variable at the old directory and run step 6 again.
+
+#### Release manifest (BACK-174) `[template; NOT RUN]`
+
+Fill one per release, before `up -d`, and paste it into the release's Jira ticket. Every line is checked, not copied: a value you did not read yourself is `NOT CHECKED`, never assumed.
+
+```text
+Release:        <n>  (previous: <n-1>, its digests are the rollback target)
+Commit:         <full 40-char SHA on main>   CI gate at this SHA: <run URL> PASS
+Images run:     <Images workflow run URL>, dispatched on main at the commit above
+  bff:          ghcr.io/kemetra-labs/kawalys-bff@sha256:<digest>
+  web:          ghcr.io/kemetra-labs/kawalys-web@sha256:<digest>   (not below the web floor: release 2)
+SBOM/provenance: attached to both images (images.yml: sbom true, provenance mode=max)  checked: <yes/NOT CHECKED>
+Migrations:     <highest file in server/migrations at the commit>; pending on the target: <list or none>
+                backup taken before migrate: <dump name or Neon restore point>   (sections 7, 8)
+Environment:    <host / profile: bundled or managed (Neon)>; compose files: all three -f files
+                (managed: compose.managed.yml + compose.deploy.yml + compose.origin-cert.yml; dropping one reverts TLS)
+Gates checked:  preflight-deploy.sh PASS | /api/health ready:true | TLS issuer Cloudflare Origin CA | Gate B items run: <list>
+Credentials:    none in the image, the repository, this manifest or any log; .env.pilot stays on the host (mode 600)
+Operator / time (UTC): <who> / <when>
+```
+
+Rules: images are referenced by digest only (never a tag); the commit, the Images run and both digests must belong together (the Images run summary lists the digests for its commit); a release that adds a migration needs a backup first and keeps the previous digests as its rollback (section 9: code rolls back, migrations do not).
 
 ### Gate B checklist (BACK-172, run at the next deploy, with the owner's deploy approval) `[NOT RUN]`
 
