@@ -103,6 +103,7 @@ beforeAll(async () => {
     jiraIssue('BACK-9', { updatedAt: at('11:00'), statusCategory: 'done' }, o('b2')),
   ]);
   await ingest(ghB, [pr(1, { title: 'Rollout for BACK-1', state: 'open', draft: false, updatedAt: at('11:00') }, o('b3'))], inRepoB);
+  baseline = (await viewOfA()).text; // here, so any phase can also run alone (-t)
 }, 240_000);
 
 afterAll(async () => {
@@ -112,7 +113,7 @@ afterAll(async () => {
 describe('a second project the reader also holds grants in (BACK-155 AC1)', () => {
   it('baseline: A sees only its own items, and B, read by the same reader, holds the leak-sensitive data', async () => {
     const { text, projection } = await viewOfA();
-    baseline = text;
+    expect(text).toBe(baseline);
     expect(projection.items.map((i) => i.sourceId).every((s) => s === h.sourceId || s === jiraA)).toBe(true);
     expect(search(projection, 'rollout')).toMatchObject({ outcome: 'match', totalMatches: 1 });
     expect(relationships(projection).unresolved.map((u) => u.text)).toContain('BACK-9');

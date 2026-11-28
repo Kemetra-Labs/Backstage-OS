@@ -77,11 +77,21 @@ describe('the serialized candidate boundary (BACK-155 Q2)', () => {
 
 // BACK-155 (COG-10) AC3: every input limit and the candidate cap, at, just over and far over. "Far over" is a
 // dense array of a million entries or a megabyte-long string: refusing it must cost a length check, not a
-// walk over what it holds (a sparse array would be refused at its first hole either way). An exceeded input
+// walk over what it holds. The far-over arrays are Proxies that count every read of an entry (including
+// `Object.hasOwn`), so a check that enumerates before checking the length goes red however fast it is. An exceeded input
 // limit is the clear refusal `invalid-input` / `invalid-spec`, and the validator agrees with it; a candidate
 // that breaks a limit is `false` (the agreed boolean contract, unchanged).
 const FAR = 1_000_000;
-const FAST_MS = 1_000; // generous for CI; a hang takes far longer
+const FAST_MS = 1_000; // a backstop only; the entry counter is the real check
+let entryReads = 0;
+const isIndex = (k: string | symbol): boolean => typeof k === 'string' && /^\d+$/.test(k);
+/** A dense array of `n` copies of `entry` that counts every read of one of its entries. */
+const counted = <T>(n: number, entry: T): T[] =>
+  new Proxy(new Array<T>(n).fill(entry), {
+    get: (t, k, r) => (isIndex(k) && entryReads++, Reflect.get(t, k, r)),
+    has: (t, k) => (isIndex(k) && entryReads++, Reflect.has(t, k)),
+    getOwnPropertyDescriptor: (t, k) => (isIndex(k) && entryReads++, Reflect.getOwnPropertyDescriptor(t, k)),
+  });
 
 describe('input limits, at, just over and far over (BACK-155 AC3)', () => {
   const small = project([jiraIssue('BACK-1', { updatedAt: at('11:00'), statusCategory: 'indeterminate' }, { id: uuid(3, 1), observedAt: at('11:55') })], request({ sources: sources() }));
@@ -90,12 +100,18 @@ describe('input limits, at, just over and far over (BACK-155 AC3)', () => {
   const deps = (n: number): RequirementSpec[] => Array.from({ length: n }, (_, r) => ({ id: `r${r}`, kind: 'dependency', target: JI(`DEP-${r + 1}`), expected: 'complete' }));
   const withId = (length: number) => spec([{ ...taskN(0), id: 'x'.repeat(length) }]);
   const withRef = (length: number) => spec([{ ...taskN(0), task: { ...JI('BACK-1'), sourceRef: 'jira:BACK#issue/BACK-1'.padEnd(length, 'x') } }]);
+  const withSourceId = (length: number) => spec([{ ...taskN(0), task: { ...JI('BACK-1'), sourceId: JIRA.padEnd(length, 'x') } }]);
+  const withTargetRef = (length: number) =>
+    spec([taskN(0, [{ ...deps(1)[0]!, target: { ...JI('DEP-1'), sourceRef: 'jira:DEP#issue/DEP-1'.padEnd(length, 'x') } }])]);
+  // An identity's `kind` must be one exact known value, so its length limit is never the deciding check.
 
   const limits: [string, ReasoningInput, ReasoningInput, ReasoningInput][] = [
-    [`tasks (${MAX_TASKS})`, spec(Array.from({ length: MAX_TASKS }, (_, t) => taskN(t))), spec(Array.from({ length: MAX_TASKS + 1 }, (_, t) => taskN(t))), spec(new Array(FAR).fill(taskN(0)))],
-    [`requirements (${MAX_REQUIREMENTS})`, spec([taskN(0, deps(MAX_REQUIREMENTS))]), spec([taskN(0, deps(MAX_REQUIREMENTS + 1))]), spec([taskN(0, new Array(FAR).fill(deps(1)[0]))])],
+    [`tasks (${MAX_TASKS})`, spec(Array.from({ length: MAX_TASKS }, (_, t) => taskN(t))), spec(Array.from({ length: MAX_TASKS + 1 }, (_, t) => taskN(t))), spec(counted(FAR, taskN(0)))],
+    [`requirements (${MAX_REQUIREMENTS})`, spec([taskN(0, deps(MAX_REQUIREMENTS))]), spec([taskN(0, deps(MAX_REQUIREMENTS + 1))]), spec([taskN(0, counted(FAR, deps(1)[0]))])],
     [`id length (${MAX_ID})`, withId(MAX_ID), withId(MAX_ID + 1), withId(1 << 20)],
-    [`identity field length (${MAX_IDENTITY_FIELD})`, withRef(MAX_IDENTITY_FIELD), withRef(MAX_IDENTITY_FIELD + 1), withRef(1 << 20)],
+    [`task sourceRef length (${MAX_IDENTITY_FIELD})`, withRef(MAX_IDENTITY_FIELD), withRef(MAX_IDENTITY_FIELD + 1), withRef(1 << 20)],
+    [`task sourceId length (${MAX_IDENTITY_FIELD})`, withSourceId(MAX_IDENTITY_FIELD), withSourceId(MAX_IDENTITY_FIELD + 1), withSourceId(1 << 20)],
+    [`requirement target sourceRef length (${MAX_IDENTITY_FIELD})`, withTargetRef(MAX_IDENTITY_FIELD), withTargetRef(MAX_IDENTITY_FIELD + 1), withTargetRef(1 << 20)],
   ];
 
   describe.each(limits)('%s', (_name, atLimit, justOver, farOver) => {
@@ -110,7 +126,8 @@ describe('input limits, at, just over and far over (BACK-155 AC3)', () => {
     it.each([
       ['just over', justOver],
       ['far over', farOver],
-    ])('%s: refused as invalid-spec quickly, the validator agrees and refuses a forged answer', (_n, over) => {
+    ])('%s: refused as invalid-spec without reading entries, the validator agrees and refuses a forged answer', (_n, over) => {
+      entryReads = 0;
       const start = performance.now();
       expect(isValidInput(over)).toBe(false);
       const r = evaluate(small, over);
@@ -119,6 +136,7 @@ describe('input limits, at, just over and far over (BACK-155 AC3)', () => {
       expect(validateResult(small, over, { ...r, kind: 'recommended', selected: 't0' })).toBe(false);
       expect(validateSerializedResult(small, over, JSON.stringify(r))).toBe(true);
       expect(performance.now() - start).toBeLessThan(FAST_MS);
+      expect(entryReads).toBe(0);
     });
   });
 });
@@ -173,11 +191,12 @@ describe('the candidate cap, far over and worst-case content at the cap (BACK-15
 
   it('the most keys that fit, inside a nested task object, refused quickly', () => {
     const t0 = JSON.stringify(result.tasks[0]);
-    const { text } = fillKeys(json.replace(t0, t0.slice(0, -1) + ',"__fill__":0}'));
+    const { text, keys } = fillKeys(json.replace(t0, t0.slice(0, -1) + ',"__fill__":0}'));
+    expect(keys).toBeGreaterThan(50_000);
     expect(timed(text)).toBe(false);
   });
 
-  it('the deepest nesting that fits within the cap, at the top and inside a reason, is refused without throwing', () => {
+  it('the deepest nesting that fits within the cap, at the top and inside a reason, is refused, bounded by the expected result', () => {
     expect(timed(fillDepth('"__deep__"'))).toBe(false);
     const deep = JSON.parse(json);
     deep.tasks[0].reasons[0].evidence = '__deep__';
