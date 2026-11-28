@@ -1,4 +1,4 @@
-# CI on Depot runners (trusted main only)
+# CI on Depot runners (current state: trusted main only)
 
 Status: live on `main` since PR #121 (merged 2026-11-26); every push run since then put `app-e2e` and `server` on `depot-ubuntu-24.04-4` (measured below). The runner-group pin in "Open verification" is still not confirmed from a Claude session (org admin scope missing). Tracker: BACK-112. A rollout proposal for the real heavy suites of trusted PRs and `main` on Depot, feeding the required gate, is in "Heavy CI on Depot for trusted PRs and `main`" (not implemented). This page documents the `runs-on` routing in `.github/workflows/ci.yml` for the jobs `app-e2e` and `server`.
 Scope: infrastructure only. No test, shard, classifier, gate or job-name change. The repository stays public. Depot CI (`.depot/workflows`) is not used.
@@ -25,7 +25,7 @@ Also changed in those two jobs: `actions/checkout` now has `persist-credentials:
 ## Security model
 
 1. **The routing expression is defence in depth, not the barrier.** Pull requests (same repo or fork) and `workflow_dispatch` from other branches resolve to `ubuntu-latest` through the ternary. But a pull request run reads `ci.yml` from its own merge ref, so a same-repo PR author, or a fork contributor after a maintainer's approval click, can write `runs-on: depot-ubuntu-24.04-4` unconditionally, and the ternary does nothing against that. **The only barrier for that case is item 2. It is an organization setting this session could not verify: do not merge until it is confirmed.**
-2. **Runner group allowlist (owner setting, NOT verified from this session).** The Depot runner group must restrict workflows to `Kemetra-Labs/Backstage-OS/.github/workflows/ci.yml@refs/heads/main`. With that pin, a run on `refs/pull/N/merge` or on a feature branch cannot use the group even if it asks for the label: the job waits unassigned and never runs. A stronger confirmation (needs a pushed branch, so it needs the owner's approval): open a throwaway same-repo PR whose workflow requests the Depot label unconditionally and check that its job stays queued, then close the PR.
+2. **Runner group allowlist (owner setting, NOT verified from this session).** The Depot runner group must restrict workflows to `Kemetra-Labs/Backstage-OS/.github/workflows/ci.yml@refs/heads/main`. With that pin, a run on `refs/pull/N/merge` or on a feature branch cannot use the group even if it asks for the label: the job waits unassigned and never runs (**UNVERIFIED** on this org; the proposal below relies on it only through the 10-minute `unavailable` rule, which then falls back). A stronger confirmation (needs a pushed branch, so it needs the owner's approval): open a throwaway same-repo PR whose workflow requests the Depot label unconditionally and check that its job stays queued, then close the PR.
    **Trust model:** "trusted main" means anyone with write access. Branch protection has no required reviews and does not enforce admins (checked), so a collaborator can merge their own PR and that code then runs on Depot. Acceptable for a one-person team; revisit when contributors are added.
 3. **No other group may serve Depot labels or accept public repositories without the pin.** Not verified from this session (see "Open verification").
 4. **Token and secrets.** Workflow-level `permissions: contents: read` is unchanged and repository default workflow permissions are `read` with `can_approve_pull_request_reviews: false` (checked). These jobs use no secrets. `pull_request_target` is not used anywhere and must not be added to this workflow.
@@ -136,42 +136,78 @@ One heavy run on Depot is 32.7 elapsed min = 65.5 billed min = **$0.39**. **VERI
 
 ### The proposal
 
-**Trust rule.** A run is *trusted* when all of these hold:
-- it is a push or manual run on `main`; or
-- it is a PR whose head repository is this repository, whose run actor and triggering actor are not bots (`[bot]`), and whose diff changes **nothing under `.github/`**.
+**Trust rule.**
+- `main`: push and manual runs on `main` are trusted. This rule governs only `ci.yml`'s routing (point 1). `ci-depot-pr.yml` never runs tests for `main`.
+- A PR is trusted for Depot when all of these hold:
+  - its head repository is this repository;
+  - its run actor and triggering actor are not bots (`[bot]`);
+  - its changes (merge ref against its first parent) touch **nothing under `.github/`**.
 
-Everything else, meaning forks, bots, CI-editing PRs and any check that fails, runs exactly as today on GitHub-hosted runners.
+Everything else runs exactly as today on GitHub-hosted runners: forks, bots, CI-editing PRs, and any run where a check fails.
+
+**Trust boundary, stated plainly.** `gate` runs `ci-gate.sh` from the PR's merge ref, and a PR run uses the PR's own `ci.yml`. So a PR that edits `.github/` can already make the required check pass without running any tests, today and after this change. That includes a fork, once a maintainer clicks approve. The real controls for that are maintainer review of `.github/` diffs and the fork-approval setting. What this design adds is protection against mistakes and races (stale runs, wrong commit, outages), and the guarantee that no PR code ever gets a Depot runner through its own workflow file.
 
 **1. `main`: unchanged routing, already live.** `ci.yml` keeps sending `app-e2e` and `server` to Depot on `refs/heads/main`. It stays pinned through `ci.yml@refs/heads/main`.
 
 **2. Trusted PRs: a pinned dispatcher.** A PR's own `CI` runs on `refs/pull/N/merge` and can never match a branch pin. **VERIFIED**: "Pin non-reusable workflows to a branch … Only jobs directly defined within the selected workflows will have access to the runner group" ([GitHub](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/manage-runners/larger-runners/control-access)). So the Depot jobs for PRs live in a new file, `ci-depot-pr.yml`. It is triggered by `workflow_run: { workflows: [CI], types: [requested] }`, and GitHub always reads and runs it from the default branch. **VERIFIED**: "GITHUB_REF: Default branch"; the workflow must exist on the default branch ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)).
-- `run-name: depot-pr ${{ github.event.workflow_run.head_sha }}`. This is set from `main`'s file, so a PR cannot forge it.
-- Job `admit` runs on a GitHub-hosted runner and executes no PR code.
-  - It applies the trust rule, using the event payload and git only. The `.github/` check is a `git diff --name-only BASE HEAD -- .github/` held in a variable under `shell: bash`, so it fails closed.
-  - It applies `vars.DEPOT_PR_RUNNERS == 'on'`.
-  - It runs `main`'s `classify-changes.sh` on the PR diff and selects `app_e2e` and `server` only.
-- Jobs `app-e2e` (matrix as in `ci.yml`) and `server` run on `depot-ubuntu-24.04-4` against the head SHA:
-  - `permissions: contents: read`, workflow-level `permissions: {}`;
+- `run-name: depot-pr ${{ github.event.workflow_run.id }} ${{ github.event.workflow_run.run_attempt }}`. This binds each Depot run to exactly one attempt of one `CI` run. Every `CI` run produces such a run of `main`'s file; only `admit` decides whether it runs any tests.
+- Job `admit` runs on a GitHub-hosted runner and executes no PR code. It uses the event payload and git only, under `shell: bash`, and every error fails closed (no Depot job). It requires all of these:
+  - `github.event.workflow_run.event == 'pull_request'`;
+  - `github.event.workflow_run.path == '.github/workflows/ci.yml'`. This rejects `main` pushes, so there is no duplicate `main` run, and it rejects any other workflow named `CI`, for example one added on a PR branch;
+  - `github.event.workflow_run.head_repository.full_name == github.repository`;
+  - `github.event.workflow_run.pull_requests[0].number` is present; if it is empty, reject;
+  - neither the actor nor the triggering actor is a bot;
+  - `vars.DEPOT_PR_RUNNERS == 'on'`.
+- Once those pass, `admit`:
+  - fetches `refs/pull/<n>/merge` and records its SHA as `MERGE`. This is the same commit the PR's `CI` tests as `github.sha`, unless `main` moved in between; that case is handled in point 3;
+  - computes `git diff --name-only "MERGE^1" "MERGE" -- .github/` into a variable, which is exactly the PR's own changes. If it is not empty, `admit` rejects;
+  - runs `main`'s `classify-changes.sh pull_request MERGE^1 MERGE` and keeps only `app_e2e` and `server`. By design the classifier fails safe to "all suites", which costs minutes but opens nothing.
+- Jobs `app-e2e` (matrix as in `ci.yml`) and `server` check out `MERGE` and run on `depot-ubuntu-24.04-4`. Each job's **name carries the tested SHA**, for example `app-e2e chromium 1/2 @ <MERGE>`. The name is set from `main`'s file and `admit`'s output, so PR code cannot change it. Each job has:
+  - `permissions: contents: read`, under workflow-level `permissions: {}`;
   - `persist-credentials: false`;
   - no `secrets.` reference;
-  - no cache: `cache-mode: none`, and no `cache:` or `actions/cache`.
-- Concurrency `depot-pr-<event>-<head repo>-<head branch>`, `cancel-in-progress: true`.
+  - no cache: `setup-node` without `cache:` (and `package-manager-cache: false` on setup-node v5 or later), no `actions/cache`, and workflow-level `cache-mode: none`.
+- Concurrency group `depot-pr-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}` with `cancel-in-progress: true`. It never uses `github.ref` or `github.head_ref`, which are `main` and empty in a `workflow_run` run.
 
 **3. The gate consumes the Depot result. No duplicate run.** In the PR's `CI` (`ci.yml`):
-- `classify` also outputs `delegate=true` when the same trust rule holds and `DEPOT_PR_RUNNERS == 'on'`. It runs in the PR run, but it computes the same thing as `admit`. Any mismatch fails safe (see the fallback below).
-- New GitHub-hosted job `depot-result` (`needs: classify`, only if `delegate`, `permissions: actions: read`). It waits for the run of `.github/workflows/ci-depot-pr.yml` that meets all of these:
+- `classify` also outputs `delegate=true` or `delegate=false`: true when it is a same-repo, non-bot PR run, its changes touch nothing under `.github/`, and `DEPOT_PR_RUNNERS == 'on'`. Any mismatch with `admit` fails safe:
+  - `classify` delegates but `admit` refuses: the result is `unavailable`, and the fallback runs;
+  - `classify` does not delegate but `admit` admits: a one-off extra Depot run, not a bypass.
+- New GitHub-hosted job `depot-result`: `needs: classify`, runs only if `delegate`, `permissions: actions: read`, `timeout-minutes: 50`. It looks for runs of `.github/workflows/ci-depot-pr.yml` with:
   - `event == workflow_run`;
   - `head_branch == main`;
-  - `display_title == "depot-pr <this head SHA>"`.
+  - `display_title == "depot-pr <github.run_id> <github.run_attempt>"`.
 
-  A PR cannot create such a run without merging to `main`. It reads that run's job conclusions and outputs, per suite, `success`, `failure` or `unavailable`.
-  - `unavailable` means one of: no matching run within 3 min, `admit` did not select the suite, or a Depot job still queued after 10 min (an outage, or the pin rejecting the job).
-  - It does **not** trust commit statuses, which anyone with write access can post.
-- `app-e2e` and `server` (GitHub-hosted, as today) get one more condition. They run when selected **and** (not `delegate` **or** `depot-result` reports that suite `unavailable`). So:
-  - On a trusted PR they skip, and Depot's result counts.
-  - On a Depot outage or mismatch they run automatically on GitHub-hosted runners. The merge is slower but never blocked.
-  - A real test **failure** on Depot does not fall back. It fails the gate, so a flaky or red Depot run cannot be retried away silently.
-- `ci-gate.sh`: for `app_e2e` and `server`, a selected suite passes if either the GitHub-hosted job succeeded with `ran=true`, or `delegate` is true, the job was skipped, and `depot-result` reports that suite `success`. Every other combination fails. `test-ci-gate.sh` gains these cases.
+  **Exactly one** run must match; zero or more than one means `unavailable`. It then checks that the run has the exact expected job set: 4 app-e2e jobs today (5 after PR-A's chromium split) plus `server`, for the suites selected. Every job name must carry this run's `github.sha`. Per suite, it outputs:
+  - `success`: every expected job concluded `success`;
+  - `failure`: any expected job concluded `failure`;
+  - `unavailable`: anything else, meaning any of:
+    - no matching run within 3 min;
+    - `admit` skipped or refused;
+    - a missing or extra job;
+    - a SHA mismatch (`main` moved);
+    - a job `cancelled`;
+    - a job still queued after 10 min (an outage, or the pin rejecting it);
+    - anything still running at an internal deadline of 45 min.
+
+  It never trusts commit statuses, which anyone with write access can post.
+- `app-e2e` and `server` (GitHub-hosted, as today) run when all of these hold:
+  - `!cancelled()`;
+  - the suite is selected;
+  - (`delegate` is false, **or** `depot-result` did not succeed, **or** `depot-result` reports the suite `unavailable`).
+
+  So:
+  - on a trusted PR they skip, and Depot's result counts;
+  - on an outage, a mismatch or a broken `depot-result` they run on GitHub-hosted runners: the merge is slower, never blocked;
+  - a real test **failure** on Depot does not fall back. It fails the gate.
+- **Retrying a flaky Depot failure:** re-run the PR's `CI` run (a new attempt). Whether a re-run fires `workflow_run` `requested` again is **UNVERIFIED**. GitHub's docs say `requested` does not occur on re-runs (**VERIFIED**, same events page). The new attempt then finds no matching run, reports `unavailable`, and runs the suites on GitHub-hosted runners. So a retry is always a real re-test, never a reuse of an old result.
+- `ci-gate.sh`, for `app_e2e` and `server`:
+  - `delegate` must be exactly `true` or `false`;
+  - if `delegate` is false, the rules are as today;
+  - if `delegate` is true, `depot-result` must have succeeded and must not report `failure` for a selected suite. The suite passes if `depot-result` reports `success` and the GitHub-hosted job was skipped, or if `depot-result` reports `unavailable` and the GitHub-hosted job succeeded with `ran=true`;
+  - every other combination fails.
+
+  `test-ci-gate.sh` gains these cases.
 - The gate job and its name `Playwright (chromium + webkit)` stay on `ubuntu-latest`. Branch protection is unchanged.
 
 **4. Runner size and shards.** Both Playwright configs pin `workers: 1`, so 8 or 16 vCPU would mostly sit idle.
@@ -181,8 +217,8 @@ Everything else, meaning forks, bots, CI-editing PRs and any check that fails, r
 **5. Cache.** Depot Cache is per repository with no branch isolation: "Cache isn't isolated by branch" (**VERIFIED**, [Depot overview](https://depot.dev/docs/github-actions/overview)). PR code on a Depot runner can reach the job's runtime token, and so the cache backend. That last point is public research, **UNVERIFIED** and not tested. Cache keys do not stop a writer who chooses its own key. So trust isolation cannot be enforced *inside* Depot Cache for one repository.
 - The proposal: **no Depot job restores or saves an Actions cache**, on `main` or on PRs. `main`'s Depot `app-e2e` and `server` drop `cache: npm`.
 - Measured value of the cache today: `npm ci` takes 1 s on Depot with the cache. Without it, the extra time is **UNVERIFIED**, estimated at 5 to 20 s per job, about 1 to 3% of a run.
-- GitHub-hosted jobs keep their GitHub cache. A `workflow_run` run gets read-only access to the default branch's cache scope, and `cache-mode: none` lowers it further. **VERIFIED**: [dependency caching, low-trust triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
-- A static check fails if any Depot-routed job, or `ci-depot-pr.yml`, contains `cache:` (other than `cache-mode: none`), `actions/cache`, a write-capable `cache-mode`, or `secrets.`.
+- GitHub-hosted jobs (`root`, `app-check`, `live-e2e`) keep their GitHub cache. That is safe only because a `workflow_run` run gets read-only access to the default branch's cache scope by default. **VERIFIED in the docs**: [dependency caching, low-trust triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers). The workflow-level key `cache-mode: none` (same page) goes further and removes read access as well. GitHub's enforcement of this is not tested here, so rollout step 6 checks it. Preconditions: PR-A (no Depot cache on `main`) lands before PR-B.
+- A static check fails if any Depot-routed job, or `ci-depot-pr.yml`, contains `cache:` (other than `cache-mode: none`), `actions/cache`, a write-capable `cache-mode`, a `setup-node` above v4 without `package-manager-cache: false`, or `secrets.`.
 
 **6. Docker build acceleration: not applicable.** `ci.yml` builds no images. `server` and `live-e2e` only pull the Postgres image for Testcontainers. Image builds exist only in `deploy/pilot/smoke.sh`, which runs locally. Revisit if a CI image build is added.
 
@@ -201,8 +237,9 @@ Everything else, meaning forks, bots, CI-editing PRs and any check that fails, r
 | GitHub-hosted heavy jobs per trusted PR | 5 | 0, plus `depot-result` waiting on a free runner | 0 |
 
 **Depot consumption** at today's rate:
-- Trusted PRs: about 18,500 billed min a month, assuming every heavy PR qualifies (upper bound).
-- `main`: about 13,400.
+- Trusted PRs: about 18,500 billed min a month (282 heavy PR runs × 65.5). This is an upper bound: it assumes every heavy PR qualifies and selects both suites; a server-only run costs about 2 billed min.
+- `main`: about 13,400 (205 × 65.5), the same kind of upper bound.
+- Rates come from the 12 days 2026-11-16 19:37Z to 2026-11-28 20:10Z (113 heavy PR runs, 82 heavy `main` pushes), scaled to 30 days.
 - Total: about **31,900 billed minutes, about 16,000 elapsed**.
 - Against the Startup plan's 20,000 included, that is about 11,900 over, roughly **$71 a month** of overage. On Developer (2,000 included) it is roughly **$179**.
 - A grant or credit balance offsets this. Gate 2 records the balance so it can be compared with this burn rate (about $190 a month list price at $0.006 per billed minute).
@@ -219,20 +256,23 @@ Everything else, meaning forks, bots, CI-editing PRs and any check that fails, r
    - **`workflow_run` admitted by the pin.** The Depot jobs start within seconds. If they stay queued, `depot-result` reports `unavailable` after 10 min, the GitHub-hosted fallback runs, and the gate still passes. Then switch the variable off and investigate.
    - **Negative cases.** A docs-only PR, a PR touching `.github/`, a fork or bot PR, and `DEPOT_PR_RUNNERS=off` each give no Depot job and GitHub-hosted heavy jobs as today.
    - **Failure path.** A PR with a deliberately failing test (owner's go) shows Depot `failure` and a red `gate`, with no fallback run.
+   - **Merge-ref binding.** On the app-only PR, the Depot job names carry the same SHA as the PR run's `github.sha`. After pushing to `main` while a PR's `CI` is running, that PR reports `unavailable` and falls back.
+   - **Cache read-only.** In a Depot PR job log, no cache is restored or saved. `gh cache list --ref refs/heads/main` shows no entry created during a `ci-depot-pr` run.
    - After 7 days: billed minutes against the estimate, the grant burn rate, flakes, and median time to `gate`.
 
 ### Rollback
 
 - PRs, instant: `gh variable set DEPOT_PR_RUNNERS --body off --repo Kemetra-Labs/Backstage-OS`. The next push delegates nothing.
 - Stop the workflow: `gh workflow disable ci-depot-pr.yml --repo Kemetra-Labs/Backstage-OS`. Delegated runs then fall back after the 3-minute wait.
+- Cancel stale Depot runs. After `unavailable`, a Depot job that is still queued stays queued (`depot-result` has no `actions: write`), and it would spend minutes once Depot recovers. Cancel them with `gh run list --workflow ci-depot-pr.yml --status queued --json databaseId --jq '.[].databaseId'`, then `gh run cancel <id>` for each. The usage cap bounds the worst case.
 - `main`: `DEPOT_RUNNERS=off`, as today. Cancel a stuck run and start a fresh manual run (see "Rollback" above).
 - Cut Depot off at the group with a lever that fails closed: set `allows_public_repositories` to false, or uninstall the Depot app. Never empty the workflow list.
 
 ### Why not the other shapes
 
-- **Advisory duplicate (this PR's first draft).** It doubles execution and does not shorten merge time. The owner rejected it.
+- **Advisory duplicate (the design merged in PR #203).** It doubles execution and does not shorten merge time. The owner rejected it.
 - **PR `CI` jobs directly on Depot.** A branch pin cannot admit `refs/pull/*`, and any rule that did would also admit a PR's own edited `ci.yml`.
-- **Commit status as the required check.** Anyone with write access can forge it. `depot-result` reads the run of a `main`-only workflow instead.
+- **Commit status as the required check.** Anyone with write access can forge it. `depot-result` reads the jobs of the run bound to its own `CI` attempt instead.
 - **Depot CI (`.depot/workflows`) or merge queue.** A new CI system or a new merge flow, against Delivery First.
 - **`pull_request_target`.** Forbidden.
 
