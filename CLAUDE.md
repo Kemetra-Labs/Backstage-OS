@@ -45,6 +45,14 @@ Full policy: [docs/ENGINEERING-REUSE-BEFORE-BUILD.md](docs/ENGINEERING-REUSE-BEF
 - Every relevant PR states: what was inspected, the source path and revision, the strategy and why, the test evidence, and remaining risks or deferred reuse.
 - This does not authorize new dependencies, schema, auth or CI changes.
 
+## Design for scale, build lean (standing owner decision, BACK-46 comment 19265)
+Design for future scale, but build only what delivers validated value today. We are building a product, not an engineering bureaucracy.
+- Default to simplicity, and justify any complexity. Reuse before you build (section above). Choose the smallest complete, secure and maintainable solution.
+- Don't solve hypothetical future problems. Avoid unnecessary abstractions, dependencies, infrastructure, tickets and approval layers.
+- Keep planning, documentation and review proportional to the real risk. Prefer a reversible implementation to a long theoretical discussion. Don't reopen settled decisions without new evidence.
+- Stop when the acceptance criteria are met and material findings are resolved. Don't pursue perfection at the cost of delivery.
+- Security, privacy, authorization, data integrity and the existing approval gates (including every hard rule above) stay non-negotiable.
+
 ## Conventions
 - Small, focused changes; preserve the existing design language and CSS tokens in `css/app.css`.
 - Commit format: `<type>: <description>` (feat, fix, refactor, docs, test, chore).
