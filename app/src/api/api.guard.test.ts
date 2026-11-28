@@ -21,6 +21,8 @@ const FIXTURE_READERS: ReadonlyArray<{ readonly fixture: RegExp; readonly reader
   { fixture: /portfolio(-project)?-response\.json$/, readers: PORTFOLIO_VIEW },
   { fixture: /(investigation|decisions|project-observations)-response\.json$/, readers: [...INVESTIGATION_VIEW, 'api/parity.test.ts'] },
   { fixture: /evidence-response\.json$/, readers: ['api/parity.test.ts'] },
+  // BACK-183: the governance bodies, read by the access page and the app half of its parity check (no src/api import).
+  { fixture: /(access-log|read-scope)-response\.json$/, readers: ['screens/Access.tsx', 'view/accessView.test.ts'] },
 ];
 const FIXTURES = [
   'fixture/portfolio-response.json',
@@ -31,6 +33,8 @@ const FIXTURES = [
   'fixture/decisions-response.json',
   // BACK-148: the case project's observations (GET /evidence?projectId=&type=Observation), read by the investigation view.
   'fixture/project-observations-response.json',
+  'fixture/access-log-response.json',
+  'fixture/read-scope-response.json',
 ];
 const REQUEST = /\bfetch\b|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\//;
 

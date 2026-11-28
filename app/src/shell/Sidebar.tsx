@@ -9,6 +9,7 @@ const MAIN: ReadonlyArray<{ key: NavKey; route: Route }> = [
   { key: 'project', route: { name: 'project', projectId: 'RT' } },
   { key: 'investigation', route: { name: 'investigation', id: 'INV-DEMO-7' } },
   { key: 'decisions', route: { name: 'decisions' } },
+  { key: 'access', route: { name: 'access' } },
 ];
 const DEMO: ReadonlyArray<{ key: NavKey; route: Route }> = [
   { key: 'agents', route: { name: 'agents' } },

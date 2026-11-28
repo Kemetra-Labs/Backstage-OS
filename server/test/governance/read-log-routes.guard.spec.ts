@@ -1,0 +1,77 @@
+// BACK-183 route guard: every route that hands evidence to a person writes the access log. Every handler in any
+// src/**/*.controller.ts that requires `evidence.read` must call readLog(...) (and so pass a ReadLog down), unless it is
+// listed below with the reason it returns no evidence record. A new evidence route anywhere that forgets the log fails
+// here, and so does a listed exception that no longer exists. It reads the syntax tree, so comments and strings cannot
+// satisfy it.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
+
+const SRC = resolve(process.cwd(), 'src');
+
+function controllers(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = join(dir, e.name);
+    if (e.isDirectory()) return controllers(full);
+    return e.name.endsWith('.controller.ts') ? [relative(SRC, full).split(sep).join('/')] : [];
+  });
+}
+
+const CONTROLLERS = controllers(SRC);
+
+/** Routes that require evidence.read but return no evidence record, with the reason. */
+const NO_EVIDENCE = new Map<string, string>([
+  ['investigation.controller.ts#list', 'investigation rows only (id, title, status), no evidence'],
+  ['portfolio.controller.ts#list', 'per-source read states only; withItems is false, so no evidence id or title is returned'],
+]);
+
+interface Handler {
+  readonly key: string;
+  readonly callsReadLog: boolean;
+}
+
+function evidenceReadHandlers(file: string): Handler[] {
+  const path = join(SRC, file);
+  const sf = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: Handler[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isMethodDeclaration(node) && node.body) {
+      const requiresRead = (ts.getDecorators(node) ?? []).some((d) => d.getText(sf).replace(/\s/g, '') === "@RequireCapability('evidence.read')");
+      if (requiresRead) {
+        let calls = false;
+        const scan = (n: ts.Node): void => {
+          if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'readLog') calls = true;
+          ts.forEachChild(n, scan);
+        };
+        scan(node.body);
+        out.push({ key: `${file.split('/').pop()}#${node.name.getText(sf)}`, callsReadLog: calls });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+describe('every evidence route writes the access log (BACK-183)', () => {
+  const handlers = CONTROLLERS.flatMap(evidenceReadHandlers);
+
+  it('finds the evidence routes it guards, in every controller', () => {
+    expect(handlers.map((h) => h.key)).toEqual(expect.arrayContaining([
+      'evidence.controller.ts#list', 'evidence.controller.ts#get', 'evidence.controller.ts#decisions', 'investigation.controller.ts#get',
+      'portfolio.controller.ts#get', 'cognition.controller.ts#search',
+    ]));
+  });
+
+  it('every listed exception still exists', () => {
+    const keys = new Set(handlers.map((h) => h.key));
+    expect([...NO_EVIDENCE.keys()].filter((k) => !keys.has(k))).toEqual([]);
+  });
+
+  it.each(CONTROLLERS)('%s: each evidence.read handler calls readLog, or is listed with its reason', (file) => {
+    for (const h of evidenceReadHandlers(file)) {
+      if (NO_EVIDENCE.has(h.key)) expect({ key: h.key, callsReadLog: h.callsReadLog }).toEqual({ key: h.key, callsReadLog: false });
+      else expect({ key: h.key, callsReadLog: h.callsReadLog }).toEqual({ key: h.key, callsReadLog: true });
+    }
+  });
+});

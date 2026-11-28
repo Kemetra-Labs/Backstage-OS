@@ -4,6 +4,7 @@
 // portfolio never reveals that a project or source exists to a reader without a grant.
 // Kawalys-owned BUILD on the BACK-55 evidence store; no schema change. GitHub sources only (BACK-99).
 import type pg from 'pg';
+import { insertEvidenceReads, type ReadLog } from '../audit/evidence-read-log';
 import { runWithWorkspaceContext } from '../db/workspace-context';
 import { UUID } from '../evidence/evidence.types';
 import { PROJECT_VISIBLE } from '../evidence/visibility';
@@ -65,8 +66,8 @@ export class PortfolioRepository {
   constructor(private readonly pool: pg.Pool) {}
 
   /** Every visible project (at most PROJECT_LIMIT) with its granted sources; `withItems` adds the latest read's items. */
-  async list(workspaceId: string, user: string, options: { projectId?: string; withItems: boolean }): Promise<ProjectSummary[]> {
-    return (await this.read(workspaceId, user, options)).projects;
+  async list(workspaceId: string, user: string, options: { projectId?: string; withItems: boolean }, log?: ReadLog): Promise<ProjectSummary[]> {
+    return (await this.read(workspaceId, user, options, log)).projects;
   }
 
   /**
@@ -82,6 +83,7 @@ export class PortfolioRepository {
     workspaceId: string,
     user: string,
     options: { projectId?: string; withItems: boolean },
+    log?: ReadLog,
   ): Promise<{ projects: ProjectSummary[]; capped: boolean }> {
     if (options.projectId !== undefined && !UUID.test(options.projectId)) return { projects: [], capped: false };
     return runWithWorkspaceContext(this.pool, workspaceId, async (c) => {
@@ -106,7 +108,10 @@ export class PortfolioRepository {
       const sources = capped ? read.filter((r) => kept.has(r.project_id)) : read;
       if (sources.length === 0) return { projects: [], capped: false };
       const { rows: evidence } = await c.query<EvidenceRow>(LATEST_READ, [user, sources.map((s) => s.source_id)]);
-      return { projects: assemble(sources, evidence, options.withItems), capped };
+      const projects = assemble(sources, evidence, options.withItems);
+      // BACK-183: the items returned are evidence a person is shown; logged in this transaction (fail closed).
+      if (log) await insertEvidenceReads(c, workspaceId, user, projects.flatMap((p) => p.sources.flatMap((s) => s.items.map((i) => i.evidenceId))), log);
+      return { projects, capped };
     });
   }
 }

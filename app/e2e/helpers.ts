@@ -43,3 +43,22 @@ export async function expectSoundLayout(page: Page, lang: string) {
   const levels = await page.evaluate(() => [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((h) => Number(h.tagName[1])));
   levels.reduce((prev, cur) => { expect(cur).toBeLessThanOrEqual(prev + 1); return cur; }, 1);
 }
+
+/** Every request the page makes, from now on (call before opening the route). */
+export function recordRequests(page: Page): string[] {
+  const requests: string[] = [];
+  page.on('request', (r) => requests.push(r.url()));
+  return requests;
+}
+
+/** The page asked nothing of another origin and nothing of the server API (a fixture-only, read-only view). */
+export function expectNoRequestBeyondApp(page: Page, requests: readonly string[]): void {
+  const origin = new URL(page.url()).origin;
+  expect(requests.filter((u) => !u.startsWith(origin) && !u.startsWith('data:'))).toEqual([]);
+  expect(requests.filter((u) => u.includes('/api/'))).toEqual([]);
+}
+
+/** A read-only view: no button, field, select or switch in main. */
+export async function expectNoControlsInMain(page: Page): Promise<void> {
+  await expect(page.locator('main button, main input, main select, main textarea, main [role="switch"]')).toHaveCount(0);
+}

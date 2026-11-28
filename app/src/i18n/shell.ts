@@ -6,7 +6,7 @@ import type { EdgeKind, Severity } from '../contract/world';
 export type StateKind = 'loading' | 'empty' | 'error' | 'restricted' | 'unavailable' | 'not_configured' | 'unknown';
 /** The live states a panel can show instead of data (BACK-51 P1); live/reads.ts LiveFailure plus loading. */
 export type LiveStateKey = 'loading' | 'not_found' | 'notChosen' | 'unavailable' | 'invalid' | 'rate_limited' | 'error' | 'locked';
-export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources';
+export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access';
 
 export interface ShellCopy {
   readonly nav: Readonly<Record<NavKey, string>>;
@@ -104,6 +104,7 @@ const en: ShellCopy = {
     decisions: 'Decision Inbox',
     agents: 'Agent activity (demo)',
     sources: 'Source health (demo)',
+    access: 'What Kawalys can read',
   },
   navLabel: 'Main',
   projectsLabel: 'Projects',
@@ -204,6 +205,7 @@ const ar: ShellCopy = {
     decisions: 'صندوق القرارات',
     agents: 'نشاط الوكلاء (تجريبي)',
     sources: 'صحة المصادر (تجريبي)',
+    access: 'ما يستطيع النظام قراءته',
   },
   navLabel: 'الرئيسية',
   projectsLabel: 'المشاريع',

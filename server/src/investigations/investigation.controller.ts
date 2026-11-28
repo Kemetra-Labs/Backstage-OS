@@ -4,6 +4,7 @@
 // Evidence is returned as stored, with `type` and `state` unchanged: those are the badges. No health
 // is computed here. Connector observations that belong to no investigation are at /portfolio/:id.
 import { Body, Controller, Get, HttpCode, HttpException, Inject, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import { written } from '../evidence/evidence.controller';
 import type { EvidenceRepository, WriteExtras } from '../evidence/evidence.repository';
@@ -75,7 +76,7 @@ export class InvestigationController {
     const investigation = await this.investigations.get(p.workspaceId, p.userId, id);
     if (!investigation) throw new NotFoundException();
     // The evidence list applies its own per-record visibility (source grants, citation rule).
-    const evidence = await this.evidence.list(p.workspaceId, p.userId, { investigationId: investigation.id });
+    const evidence = await this.evidence.list(p.workspaceId, p.userId, { investigationId: investigation.id }, readLog(req.requestId, 'investigation'));
     return { ...investigation, evidence };
   }
 }

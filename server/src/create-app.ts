@@ -11,6 +11,9 @@ import { PostgresSessionStore } from "./auth/session/postgres-session-store";
 import { WorkspaceResolver } from "./auth/workspace-resolver";
 import { EvidenceModule } from "./evidence/evidence.module";
 import { EvidenceRepository } from "./evidence/evidence.repository";
+import { evidenceReadLogger } from "./audit/evidence-read-log";
+import { GovernanceModule } from "./governance/governance.module";
+import { GovernanceRepository } from "./governance/governance.repository";
 import { configuredApprovalPolicy } from "./evidence/source-approval";
 import { DemoModule } from "./demo/demo.module";
 import { allowedHosts } from "./config/allowed-hosts";
@@ -82,8 +85,10 @@ export async function createApp(
     imports.push(EvidenceModule.register(evidence, workspaces, options.writeClock));
     imports.push(InvestigationModule.register(new InvestigationRepository(db.appPool), evidence, workspaces, options.writeClock));
     imports.push(PortfolioModule.register(new PortfolioRepository(db.appPool), workspaces));
+    // BACK-183: the owner's evidence access log and read scope (existing audit.read capability, read-only).
+    imports.push(GovernanceModule.register(new GovernanceRepository(db.appPool, approval), workspaces));
     // COG-07 live search (owner decision 2026-11-27): read-only, rate limited per user, time-bounded per read.
-    imports.push(CognitionModule.register(new MemoryRepository(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), workspaces));
+    imports.push(CognitionModule.register(new MemoryRepository(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), workspaces, evidenceReadLogger(db.appPool)));
     // The refresh scheduler exists only with the database, the App settings AND an interval (BACK-52 S); no route.
     if (githubApp !== null && refreshMinutes !== null) {
       githubScheduler = new GithubRefreshScheduler({

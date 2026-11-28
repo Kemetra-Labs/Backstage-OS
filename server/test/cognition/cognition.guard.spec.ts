@@ -18,6 +18,8 @@ const specifiersOf = (text: string): string[] =>
 
 const ALLOWED = new Set([
   '@nestjs/common',
+  // BACK-183: the evidence access log, the one write this read-only route makes (append-only audit rows, never content).
+  '../audit/evidence-read-log',
   '../auth/workspace.guard',
   '../auth/workspace-resolver',
   '../auth/sign-in-rate-limiter',

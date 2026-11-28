@@ -1,0 +1,4 @@
+/* BACK-183: the access page tables hold BACK-181 triad nodes, whose screen-reader labels (.verdict-sr) are absolutely
+   positioned. Without a positioned scroll container their containing block is outside it, and they widen the page at
+   320px. A positioned container keeps them inside the horizontal scroll. */
+.access-scroll { position: relative; }

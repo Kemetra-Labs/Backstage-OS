@@ -212,3 +212,23 @@ export async function readCognitionSearches(
   }
   return { status: 'ok', body: bodies };
 }
+
+/** BACK-183: the two owner-only governance bodies. `log` is null when the log read failed: the page then says so, never "empty". */
+export interface AccessBodies {
+  readonly scope: unknown;
+  readonly log: unknown;
+}
+
+/**
+ * GET /governance/read-scope and GET /governance/access-log, in parallel (BACK-183). A failed scope read fails the page with its
+ * failure; a failed log read is data (null), so the scope still shows. null when aborted.
+ */
+export async function readAccess(signal?: AbortSignal, fetcher?: Fetcher): Promise<LiveRead<AccessBodies> | null> {
+  const [scope, log] = await Promise.all([
+    apiRequest('/api/governance/read-scope', { signal, fetcher }),
+    apiRequest('/api/governance/access-log', { signal, fetcher }),
+  ]);
+  if ((!scope.ok && scope.aborted) || (!log.ok && log.aborted)) return null;
+  if (!scope.ok) return { status: 'failed', failure: scope.failure };
+  return { status: 'ok', body: { scope: scope.body, log: log.ok ? log.body : null } };
+}

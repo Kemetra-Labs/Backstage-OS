@@ -75,6 +75,7 @@ The command ends by printing the two `export KAWALYS_DATABASE_URL_*` lines for t
 | `GET /portfolio`, `GET /portfolio/:projectId` | Same conditions as the evidence routes, read-only, `evidence.read`. See Portfolio API below. |
 | `GET /investigations`, `GET /investigations/:id`, `POST /investigations` | Same conditions as the evidence routes. The reads need `evidence.read`; case creation needs `investigation.create` (owner only, BACK-148 M). See Investigation API below. |
 | `GET /decisions` | Same conditions as the evidence routes, read-only, `evidence.read`. Recent human decisions with creator and time. See Recent decisions below. |
+| `GET /governance/access-log`, `GET /governance/read-scope` | Same conditions as the evidence routes, read-only, `audit.read` (owner only, existing capability). The evidence access log and what Kawalys can read. See Evidence access log below. |
 
 Every route is protected unless it is marked `@Public()` (the guard is global), so a new controller is denied by default.
 
@@ -266,6 +267,33 @@ Failures follow the same fixed-envelope policy as authentication (404 for denied
 - The list is capped at 500 rows and has no pagination or truncation flag yet.
 - Database-role hardening is partial: since BACK-100 a `HumanDecision` row cannot commit without its audit row, but `kawalys_app` could still insert a grant for any user id, or an audit row of its own choosing; the application never does.
 - There is no way yet for an administrator to revoke another user's grant (single owner).
+
+## Evidence access log (BACK-183)
+
+Every evidence record a person is shown through the API is logged as one `evidence.read` row in `audit_events`: the actor, the evidence id, the time (set by the database), the server request id, and `metadata.via` (`list`, `get`, `decisions`, `investigation`, `portfolio` or `search`). Never the content: the CHECK `audit_events_evidence_read_shape` (migration 0007) refuses any other metadata key and any other target type. The routes are:
+- `GET /evidence` and `GET /evidence/:id`;
+- `GET /decisions`;
+- `GET /investigations/:id`, for its evidence list;
+- `GET /portfolio/:projectId`, for its items;
+- `GET /cognition/projects/:id/search`, for the evidence ids behind each returned hit.
+
+`test/governance/read-log-routes.guard.spec.ts` scans every controller and fails if an `evidence.read` route does not log. A 404, an empty list or a search with no hit logs nothing.
+
+- **Fail closed.** The rows are written in the read's own transaction (`src/audit/evidence-read-log.ts`), so a read whose log row cannot be written rolls back and answers 500. It never reaches the reader unlogged. The search ranks hits in memory after its read, so its rows go in a second workspace transaction, awaited before the answer: a failed write is a 500 as well.
+- **Append-only.** It inherits the `audit_events` triggers: UPDATE, DELETE and TRUNCATE are refused for every role, including a superuser in replica mode. There is no retention or purge yet (BACK-141).
+- **Volume.** One row per returned record, in one `INSERT ... SELECT unnest(...)`: a full `GET /evidence` page writes up to 500 rows.
+
+`GET /governance/access-log` returns `{ entries, limit, capped }`. It holds the newest 100 entries `{ id, evidenceId, evidenceType, sourceRef, projectId, sourceId, via, byYou, actorUserId, requestId, occurredAt }` whose evidence the caller can see now (the `VISIBLE` rule of `GET /evidence`), so entries about evidence in another workspace, behind a grant the caller never held, or behind one they revoked are absent. `capped` counts visible entries only, and no total is returned. Reading the log is not logged.
+
+`GET /governance/read-scope` returns `{ capabilities, sources, capped }`, generated from configuration:
+- `capabilities` is the caller's role matrix (`src/auth/capabilities.ts`).
+- `sources` has one row per source the caller holds or held a grant on: `{ projectId, projectKey, projectName, sourceId, provider, externalRef, classification, grant: 'active'|'revoked', grantedAt, revokedAt, approved, lastReadAt, state }`.
+  - `approved` means the identity is in `KAWALYS_APPROVED_SOURCES` now.
+  - `state` is the worst state of the latest Observation batch: `unknown` when the source was never read, never `ok` by default.
+  - A revoked grant carries no `lastReadAt` and no `state`.
+  - When the caller can no longer see the project of a revoked grant (no active grant on any of its sources), the project's id, key, name and the source's classification are null. The caller's own grant history stays: source, provider, reference and times.
+
+At most 500 rows are returned.
 
 ## GitHub observation mapper (BACK-52 mock slice)
 

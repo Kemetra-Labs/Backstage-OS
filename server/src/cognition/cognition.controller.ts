@@ -4,6 +4,7 @@
 // one that does not exist and a malformed id all answer the same 404. Reads are rate limited per user, so the
 // memory read is never an unbounded per-request cost. Search only: the COG-04 task engine stays unwired (no live plan source).
 import { BadRequestException, Controller, Get, HttpException, Inject, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { readLog, type EvidenceReadLogger } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import type { SignInRateLimiter } from '../auth/sign-in-rate-limiter';
 import { UUID } from '../evidence/evidence.types';
@@ -15,6 +16,8 @@ import type { ReadSlots } from './read-slots';
 export const COGNITION_MEMORY = Symbol('KAWALYS_COGNITION_MEMORY');
 export const COGNITION_LIMITER = Symbol('KAWALYS_COGNITION_LIMITER');
 export const COGNITION_SLOTS = Symbol('KAWALYS_COGNITION_SLOTS');
+/** BACK-183: writes the access log for the evidence behind the returned hits. */
+export const COGNITION_READ_LOG = Symbol('KAWALYS_COGNITION_READ_LOG');
 export const COGNITION_READS_PER_MINUTE = 30;
 /**
  * Work budget of one live memory read (DEC-1). Past it the read is cancelled and rolled back, and the route
@@ -52,6 +55,7 @@ export class CognitionController {
     @Inject(COGNITION_LIMITER) private readonly limiter: SignInRateLimiter,
     // Reads in flight across the process (BACK-154): the rate limit alone does not bound concurrency.
     @Inject(COGNITION_SLOTS) private readonly slots: ReadSlots,
+    @Inject(COGNITION_READ_LOG) private readonly logReads: EvidenceReadLogger,
   ) {}
 
   @Get('projects/:projectId/search')
@@ -78,6 +82,8 @@ export class CognitionController {
     if (!projection) throw new NotFoundException();
     const r = search(projection, q);
     if (r.outcome === 'invalid-query') throw new BadRequestException();
+    // BACK-183: the evidence behind the returned hits is logged before the answer leaves; a failed write is a 500.
+    await this.logReads(p.workspaceId, p.userId, r.hits.flatMap((h) => h.evidence), readLog(req.requestId, 'search'));
     return {
       query: q,
       outcome: r.outcome,

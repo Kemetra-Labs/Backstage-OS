@@ -8,6 +8,7 @@ import { authorizedInvestigation, authorizedWorld } from './view/authorize';
 import type { Route } from './nav/routes';
 import { useRoute } from './nav/useRoute';
 import { AppShell } from './shell/AppShell';
+import { Access } from './screens/Access';
 import { Agents } from './screens/Agents';
 import { MissionMap } from './screens/MissionMap';
 import { DecisionDetail } from './screens/DecisionDetail';
@@ -53,6 +54,7 @@ function screenFor(route: Route) {
     case 'agents': return <Agents />;
     case 'sources': return <Sources />;
     case 'shadow': return <Shadow />;
+    case 'access': return <Access />;
     case 'review': return <ReviewRoom {...(route.sourceId !== undefined && route.number !== undefined ? { sourceId: route.sourceId, number: route.number } : {})} />;
     case 'notFound': return <NotFound />;
   }
