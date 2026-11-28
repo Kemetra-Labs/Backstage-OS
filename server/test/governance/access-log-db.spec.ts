@@ -269,6 +269,24 @@ describe('the access log as the owner reads it', () => {
     expect(JSON.stringify(unscoped)).not.toContain('restricted');
   });
 
+  it('a member granted one source of the project sees its entries, but none for a source or a decision they cannot see', async () => {
+    const member = randomUUID();
+    await db!.admin.query('INSERT INTO kawalys.users (id) VALUES ($1)', [member]);
+    await runWithWorkspaceContext(db!.app, ws, (c) => c.query('INSERT INTO source_grants (workspace_id, source_id, user_id) VALUES ($1, $2, $3)', [ws, sourceId, member]));
+    const [seen] = await repo.ingest(ws, [obs({ sourceRef: 'github:member#seen' })]);
+    const [hidden] = await repo.ingest(ws, [obs({ sourceId: restrictedSourceId, sourceRef: 'github:restricted#member', investigationId })]);
+    // A decision citing the hidden record is hidden from the member too (the VISIBLE citation rule).
+    const decision = await repo.recordDecision(ws, owner, { investigationId, decision: 'Hold', rationale: 'Restricted', evidenceIds: [hidden!] }, REQ);
+    await repo.get(ws, owner, seen!, readLog(REQ, 'get'));
+    await repo.get(ws, owner, hidden!, readLog(REQ, 'get'));
+    await repo.get(ws, owner, decision, readLog(REQ, 'get'));
+    const ids = (await gov.accessLog(ws, member)).entries.map((e) => e.evidenceId);
+    expect(ids).toContain(seen);
+    expect(ids).not.toContain(hidden);
+    expect(ids).not.toContain(decision);
+    expect((await gov.accessLog(ws, member)).capped).toBe(false);
+  });
+
   it('a revoked grant hides that source’s entries from then on, without a count', async () => {
     const [id] = await repo.ingest(ws, [obs({ sourceId: restrictedSourceId, sourceRef: 'github:restricted#2' })]);
     await repo.get(ws, owner, id!, readLog(REQ, 'get'));
@@ -289,6 +307,20 @@ describe('the access log as the owner reads it', () => {
 });
 
 describe('the read scope is generated from configuration', () => {
+  let revokedSourceId = '';
+  let goneSourceId = '';
+
+  beforeAll(async () => {
+    // Its own revoked grants, so these cases do not depend on the log tests above.
+    revokedSourceId = await repo.connectSource(ws, owner, { projectId, provider: 'github', externalRef: 'Kemetra-Labs/Legacy' });
+    await repo.ingest(ws, [obs({ sourceId: revokedSourceId, sourceRef: 'github:legacy#1' })]);
+    await repo.disconnectSource(ws, owner, revokedSourceId);
+    // A project whose only source was revoked: the caller can no longer see it.
+    const gone = await repo.createProject(ws, owner, { key: 'gone-project', name: 'Gone Project' });
+    goneSourceId = await repo.connectSource(ws, owner, { projectId: gone, provider: 'github', externalRef: 'gone/repo' });
+    await repo.disconnectSource(ws, owner, goneSourceId);
+  });
+
   it('lists the reader’s grants with status, approval and the latest read; a revoked grant shows no read data', async () => {
     const scope = await gov.readScope(ws, owner);
     expect(scope.capped).toBe(false);
@@ -299,9 +331,15 @@ describe('the read scope is generated from configuration', () => {
       grant: 'active', revokedAt: null, approved: true, state: 'ok',
     });
     expect(Date.parse(main.lastReadAt!)).not.toBeNaN();
-    const revoked = scope.sources.find((s) => s.sourceId === restrictedSourceId)!;
-    expect(revoked).toMatchObject({ grant: 'revoked', approved: false, lastReadAt: null, state: null });
+    const revoked = scope.sources.find((s) => s.sourceId === revokedSourceId)!;
+    expect(revoked).toMatchObject({ projectKey: 'backstage-os', grant: 'revoked', approved: false, lastReadAt: null, state: null });
     expect(Date.parse(revoked.revokedAt!)).not.toBeNaN();
+  });
+
+  it('a revoked row of a project the reader can no longer see does not show the project', async () => {
+    const gone = (await gov.readScope(ws, owner)).sources.find((s) => s.sourceId === goneSourceId)!;
+    expect(gone).toMatchObject({ projectId: null, projectKey: null, projectName: null, classification: null, externalRef: 'gone/repo', grant: 'revoked', lastReadAt: null, state: null });
+    expect(JSON.stringify(await gov.readScope(ws, owner))).not.toContain('Gone Project');
   });
 
   it('a granted source never read is unknown, never ok', async () => {

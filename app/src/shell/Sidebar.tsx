@@ -9,11 +9,11 @@ const MAIN: ReadonlyArray<{ key: NavKey; route: Route }> = [
   { key: 'project', route: { name: 'project', projectId: 'RT' } },
   { key: 'investigation', route: { name: 'investigation', id: 'INV-DEMO-7' } },
   { key: 'decisions', route: { name: 'decisions' } },
+  { key: 'access', route: { name: 'access' } },
 ];
 const DEMO: ReadonlyArray<{ key: NavKey; route: Route }> = [
   { key: 'agents', route: { name: 'agents' } },
   { key: 'sources', route: { name: 'sources' } },
-  { key: 'access', route: { name: 'access' } },
 ];
 
 /** Main navigation. On wide screens a fixed column; on narrow screens a panel opened from the top bar's menu. */

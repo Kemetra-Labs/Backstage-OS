@@ -9,7 +9,7 @@
 import type pg from 'pg';
 
 /** How the evidence was read: the API route family that returned it. Mirrors the CHECK in migration 0007. */
-export const READ_VIAS = ['list', 'get', 'decisions', 'investigation', 'portfolio'] as const;
+export const READ_VIAS = ['list', 'get', 'decisions', 'investigation', 'portfolio', 'search'] as const;
 export type ReadVia = (typeof READ_VIAS)[number];
 
 export const EVIDENCE_READ_ACTION = 'evidence.read';

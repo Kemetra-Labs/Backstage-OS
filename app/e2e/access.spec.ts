@@ -4,7 +4,7 @@
 // every width. Only the owner persona sees anything: technical and nontechnical get the same restricted note with no number.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { expectSoundLayout, LANGS, openRoute, WIDTHS, type LoadQuery } from './helpers';
+import { expectNoControlsInMain, expectNoRequestBeyondApp, expectSoundLayout, LANGS, openRoute, recordRequests, WIDTHS, type LoadQuery } from './helpers';
 
 const open = (page: Page, q: LoadQuery = {}) => openRoute(page, '/access', q);
 
@@ -19,19 +19,12 @@ for (const lang of LANGS) {
   }
 }
 
-test('is labelled demo data, never live, and makes no request', async ({ page }) => {
-  const requests: string[] = [];
-  page.on('request', (r) => requests.push(r.url()));
+test('is labelled demo data, never live, makes no request and has no controls', async ({ page }) => {
+  const requests = recordRequests(page);
   await open(page);
   await expect(page.getByTestId('access-marker')).toContainText('not live telemetry');
-  const origin = new URL(page.url()).origin;
-  expect(requests.filter((u) => !u.startsWith(origin) && !u.startsWith('data:'))).toEqual([]);
-  expect(requests.filter((u) => u.includes('/api/'))).toEqual([]);
-});
-
-test('has no controls in main', async ({ page }) => {
-  await open(page);
-  await expect(page.locator('main button, main input, main select, main textarea, main [role="switch"]')).toHaveCount(0);
+  expectNoRequestBeyondApp(page, requests);
+  await expectNoControlsInMain(page);
 });
 
 test('shows the configured capabilities and the read-only promise', async ({ page }) => {

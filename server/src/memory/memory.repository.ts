@@ -3,6 +3,7 @@
 // PROJECT_VISIBLE and the reader's active grants before any row is returned, so hidden rows never
 // reach the projector (D4). Read-only: it writes nothing. Its one route is the COG-07 live search (src/cognition).
 import type pg from 'pg';
+import { insertEvidenceReads, type ReadLog } from '../audit/evidence-read-log';
 import { runWithWorkspaceContext } from '../db/workspace-context';
 import { UUID, type EvidenceState } from '../evidence/evidence.types';
 import type { CollapsedInput, Marker, MarkerRole, RunRecord } from './memory.collapse';
@@ -189,6 +190,16 @@ export class MemoryRepository {
   async readVisible(q: MemoryReadInput): Promise<MemoryProjection | null> {
     const r = await this.readCollapsed(q);
     return r.sources.length === 0 ? null : this.projectionOf(q, r);
+  }
+
+  /**
+   * BACK-183: records the evidence behind the search hits a person is shown (`evidenceIds`, each once), in its own workspace
+   * transaction. The caller awaits it before answering, so a failed write fails the request (500) and the hits are never
+   * shown unlogged (fail closed). No ids, no row.
+   */
+  async logReads(workspaceId: string, userId: string, evidenceIds: readonly string[], log: ReadLog): Promise<void> {
+    if (evidenceIds.length === 0) return;
+    await runWithWorkspaceContext(this.pool, workspaceId, (c) => insertEvidenceReads(c, workspaceId, userId, evidenceIds, log));
   }
 
   private projectionOf(q: MemoryReadInput, r: MemoryRead): MemoryProjection {

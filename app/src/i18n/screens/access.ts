@@ -29,10 +29,13 @@ export interface AccessCopy {
     readonly none: string;
     readonly capped: string;
     readonly restrictedClass: string;
+    readonly projectHidden: string;
   };
   readonly grant: { readonly active: string; readonly revoked: string; readonly revokedNote: string };
   readonly approved: { readonly yes: string; readonly no: string };
   readonly state: Readonly<Record<ReadState, string>>;
+  /** The latest read happened and its result is unknown (state unknown with a read time): not the same as never read. */
+  readonly readUnknown: string;
   readonly log: {
     readonly title: string;
     readonly lede: string;
@@ -120,6 +123,7 @@ const PAIRS: Pairs<AccessCopy> = {
     none: ['No source grant: {Kawalys} reads nothing for you.', 'لا يوجد إذن مصدر: لا يقرأ {Kawalys} شيئًا لك.'],
     capped: ['More grants exist than this page shows.', 'توجد أذونات أكثر مما تعرضه هذه الصفحة.'],
     restrictedClass: ['Restricted', 'مقيّد'],
+    projectHidden: ['Project no longer visible to you', 'مشروع لم يعد مرئيًا لك'],
   },
   grant: {
     active: ['Active', 'نشط'],
@@ -134,6 +138,7 @@ const PAIRS: Pairs<AccessCopy> = {
     denied: ['Access denied', 'الوصول مرفوض'],
     error: ['Read failed', 'فشلت القراءة'],
   },
+  readUnknown: ['Read, result unknown', 'قُرئ، والنتيجة غير معروفة'],
   log: {
     title: ['Evidence access log', 'سجل الوصول إلى الأدلة'],
     lede: [
@@ -161,6 +166,7 @@ const PAIRS: Pairs<AccessCopy> = {
     decisions: ['Decision list', 'قائمة القرارات'],
     investigation: ['Investigation Room', 'غرفة التحقيق'],
     portfolio: ['Portfolio items', 'عناصر المحفظة'],
+    search: ['Cognitive core search', 'بحث النواة المعرفية'],
   },
 };
 

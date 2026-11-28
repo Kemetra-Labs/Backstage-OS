@@ -61,7 +61,7 @@ function Sources({ c, scope }: { readonly c: AccessCopy; readonly scope: Extract
             <tbody>
               {scope.sources.map((s) => (
                 <tr key={s.sourceId} data-source={s.externalRef} data-grant={s.grant} data-read-state={s.state ?? 'none'}>
-                  <td><bdi>{s.projectName}</bdi></td>
+                  <td>{s.projectName === null ? <span className="note">{c.sources.projectHidden}</span> : <bdi>{s.projectName}</bdi>}</td>
                   <th scope="row">
                     <Val v={`${s.provider}:${s.externalRef}`} />
                     {s.classification === 'restricted' && <> <span className="note">{c.sources.restrictedClass}</span></>}
@@ -75,7 +75,7 @@ function Sources({ c, scope }: { readonly c: AccessCopy; readonly scope: Extract
                       <span className="note">{c.grant.revokedNote}</span>
                     ) : (
                       <>
-                        <span data-dim="state">{c.state[s.state]}</span>
+                        <span data-dim="state">{s.state === 'unknown' && s.lastReadAt !== null ? c.readUnknown : c.state[s.state]}</span>
                         {' · '}
                         <HealthTriad triad={s.triad} variant="node" />
                       </>

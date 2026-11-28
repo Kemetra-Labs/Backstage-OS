@@ -7,15 +7,16 @@
 -- RLS, and kawalys_app already holds the column-level INSERT and the SELECT it needs. So no new table is needed.
 
 -- The log never holds evidence content: an evidence.read row names one evidence row and carries one label of how it
--- was read, and nothing else. Scoped to that action, so every other audit row is untouched. No evidence.read row
--- exists before this migration, so validating it takes no time.
+-- was read, and nothing else. Scoped to that action, so every other audit row is untouched. Adding it validates
+-- every existing audit row under an ACCESS EXCLUSIVE lock (all pass: no evidence.read row exists before this migration);
+-- on the current empty or near-empty databases that is instant.
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_evidence_read_shape CHECK (
   action <> 'evidence.read' OR (
     target_type = 'evidence'
     AND actor_user_id IS NOT NULL
     AND metadata ? 'via'
     AND (metadata - 'via') = '{}'::jsonb
-    AND metadata->>'via' IN ('list', 'get', 'decisions', 'investigation', 'portfolio')
+    AND metadata->>'via' IN ('list', 'get', 'decisions', 'investigation', 'portfolio', 'search')
   )
 );
 
@@ -23,7 +24,8 @@ ALTER TABLE audit_events ADD CONSTRAINT audit_events_evidence_read_shape CHECK (
 --   WHERE workspace_id = current_workspace_id()   -- the forced RLS policy
 --     AND action = 'evidence.read'
 --   ORDER BY occurred_at DESC, id DESC LIMIT n
--- Partial, so the other audit actions neither pay for it nor crowd it.
+-- Partial, so the other audit actions neither pay for it nor crowd it. A plain CREATE INDEX blocks audit writes while it
+-- builds; on the current databases that is instant (nothing is deployed).
 CREATE INDEX audit_events_evidence_reads
   ON audit_events (workspace_id, occurred_at DESC, id DESC)
   WHERE action = 'evidence.read';

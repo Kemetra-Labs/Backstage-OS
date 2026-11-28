@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { readLog } from '../../src/audit/evidence-read-log';
-import { capabilitiesFor } from '../../src/auth/capabilities';
+import { CAPABILITIES, capabilitiesFor } from '../../src/auth/capabilities';
 import { runWithWorkspaceContext } from '../../src/db/workspace-context';
 import { EvidenceRepository } from '../../src/evidence/evidence.repository';
 import type { SourceApprovalPolicy } from '../../src/evidence/source-approval';
@@ -122,5 +122,12 @@ describe('governance response parity with the app fixtures (BACK-183)', () => {
     const body = bodies.readScope as { sources: { grant: string; state: string | null; approved: boolean }[] };
     expect(body.sources.map((s) => `${s.grant}/${s.state}/${s.approved}`)).toEqual(['revoked/null/false', 'active/error/true', 'active/unknown/false']);
     matchesFixture('read-scope-response.json', body);
+  });
+
+  it('the app knows every capability the server can report, so a new one never turns the page into "could not be read"', () => {
+    const view = readFileSync(join(ROOT, 'app', 'src', 'view', 'accessView.ts'), 'utf8');
+    const block = /export const CAPABILITIES = \[([^\]]*)\]/.exec(view)?.[1] ?? '';
+    const appList = [...block.matchAll(/'([a-z.]+)'/g)].map((m) => m[1]);
+    expect([...appList].sort()).toEqual([...CAPABILITIES].sort());
   });
 });

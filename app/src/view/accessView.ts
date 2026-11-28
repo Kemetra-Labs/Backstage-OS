@@ -11,7 +11,7 @@ import { freshnessOf } from '../contract/rules';
 import type { Persona, Provider, SourceAuthority } from '../contract/types';
 import type { Triad } from './world';
 
-export const READ_VIAS = ['list', 'get', 'decisions', 'investigation', 'portfolio'] as const;
+export const READ_VIAS = ['list', 'get', 'decisions', 'investigation', 'portfolio', 'search'] as const;
 export type ReadVia = (typeof READ_VIAS)[number];
 /** The server's evidence states (server/src/evidence/evidence.types.ts). There is no "healthy". */
 export const READ_STATES = ['ok', 'stale', 'unknown', 'denied', 'error'] as const;
@@ -45,17 +45,20 @@ export type AccessLogView =
 
 export interface ScopeRow {
   readonly sourceId: string;
-  readonly projectKey: string;
-  readonly projectName: string;
+  /** null on a revoked row whose project the caller can no longer see (the server withholds it). */
+  readonly projectKey: string | null;
+  readonly projectName: string | null;
   readonly provider: (typeof SCOPE_PROVIDERS)[number];
   readonly externalRef: string;
-  readonly classification: 'internal' | 'restricted';
+  readonly classification: 'internal' | 'restricted' | null;
   readonly grant: 'active' | 'revoked';
   readonly grantedAt: string;
   readonly revokedAt: string | null;
   readonly approved: boolean;
   /** The worst state of the latest read; null for a revoked grant. */
   readonly state: ReadState | null;
+  /** When the latest read was stored; null when never read and for a revoked grant. */
+  readonly lastReadAt: string | null;
   /** The BACK-181 evidence presentation of the read; null for a revoked grant (no read is the caller's to see). */
   readonly triad: Triad | null;
 }
@@ -163,21 +166,25 @@ function scopeRow(v: unknown, now: Date): ScopeRow {
   const revokedAt = orNull(r['revokedAt'], time);
   const lastReadAt = orNull(r['lastReadAt'], time);
   const state = orNull(r['state'], oneOf(READ_STATES));
-  str(r['projectId']);
+  // Only a revoked row may withhold its project, and then all of it (id, key, name and classification) at once.
+  const hidden = r['projectId'] === null;
+  need(!hidden || (grant === 'revoked' && r['projectKey'] === null && r['projectName'] === null && r['classification'] === null));
   if (grant === 'revoked') need(revokedAt !== null && lastReadAt === null && state === null);
   else need(revokedAt === null && state !== null);
+  if (!hidden) str(r['projectId']);
   return {
     sourceId: str(r['sourceId']),
-    projectKey: str(r['projectKey']),
-    projectName: str(r['projectName']),
+    projectKey: hidden ? null : str(r['projectKey']),
+    projectName: hidden ? null : str(r['projectName']),
     provider,
     externalRef: str(r['externalRef']),
-    classification: oneOf(['internal', 'restricted'] as const)(r['classification']),
+    classification: hidden ? null : oneOf(['internal', 'restricted'] as const)(r['classification']),
     grant,
     grantedAt: time(r['grantedAt']),
     revokedAt,
     approved: bool(r['approved']),
     state,
+    lastReadAt,
     triad: grant === 'active' && state !== null ? triadOf(provider, state, lastReadAt, now) : null,
   };
 }

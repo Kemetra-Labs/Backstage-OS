@@ -10,6 +10,7 @@ import { runWithWorkspaceContext } from '../db/workspace-context';
 import { VISIBLE } from '../evidence/evidence.repository';
 import { worstState, type EvidenceState, type EvidenceType, type SourceProvider } from '../evidence/evidence.types';
 import type { SourceApprovalPolicy } from '../evidence/source-approval';
+import { PROJECT_VISIBLE } from '../evidence/visibility';
 
 /** The newest entries the log page returns. No total is ever returned. */
 export const ACCESS_LOG_LIMIT = 100;
@@ -34,13 +35,17 @@ export interface AccessLogEntry {
 }
 
 export interface ScopeSource {
-  readonly projectId: string;
-  readonly projectKey: string;
-  readonly projectName: string;
+  /**
+   * The project, or null on a revoked row whose project the caller can no longer see (no active grant on any of its
+   * sources, PROJECT_VISIBLE): its current id, key and name are not shown (M05-D05-B). `classification` is null then too.
+   */
+  readonly projectId: string | null;
+  readonly projectKey: string | null;
+  readonly projectName: string | null;
   readonly sourceId: string;
   readonly provider: SourceProvider;
   readonly externalRef: string;
-  readonly classification: 'internal' | 'restricted';
+  readonly classification: 'internal' | 'restricted' | null;
   /** The caller's latest grant on this source. */
   readonly grant: 'active' | 'revoked';
   readonly grantedAt: string;
@@ -80,6 +85,7 @@ interface ScopeRow {
   revoked_at: Date | null;
   last_read_at: Date | null;
   last_states: EvidenceState[] | null;
+  project_visible: boolean;
 }
 
 // The caller's latest grant per source (an earlier revoked row is history), with the latest read for active ones only.
@@ -91,7 +97,7 @@ const SCOPE_SQL = `
      ORDER BY g.source_id, g.granted_at DESC, g.revoked_at DESC NULLS FIRST)
   SELECT p.id AS project_id, p.key AS project_key, p.name AS project_name,
          s.id AS source_id, s.provider, s.external_ref, s.classification,
-         l.granted_at, l.revoked_at, r.at AS last_read_at,
+         l.granted_at, l.revoked_at, r.at AS last_read_at, ${PROJECT_VISIBLE('p.id')} AS project_visible,
          CASE WHEN l.revoked_at IS NULL AND r.at IS NOT NULL THEN
            (SELECT array_agg(e.state) FROM evidence e WHERE e.source_id = s.id AND e.type = 'Observation' AND e.received_at = r.at)
          END AS last_states
@@ -154,15 +160,18 @@ export class GovernanceRepository {
 
   private toScope(r: ScopeRow): ScopeSource {
     const active = r.revoked_at === null;
+    // A revoked row keeps the caller's own grant history (source, provider, reference, times) but not the project's current
+    // identity once the caller can see nothing of it.
+    const shown = active || r.project_visible;
     const approved = this.policy.approvedIdentities(r.project_key).some((i) => i.provider === r.provider && i.externalRef === r.external_ref);
     return {
-      projectId: r.project_id,
-      projectKey: r.project_key,
-      projectName: r.project_name,
+      projectId: shown ? r.project_id : null,
+      projectKey: shown ? r.project_key : null,
+      projectName: shown ? r.project_name : null,
       sourceId: r.source_id,
       provider: r.provider,
       externalRef: r.external_ref,
-      classification: r.classification,
+      classification: shown ? r.classification : null,
       grant: active ? 'active' : 'revoked',
       grantedAt: r.granted_at.toISOString(),
       revokedAt: r.revoked_at?.toISOString() ?? null,

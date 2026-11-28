@@ -270,9 +270,16 @@ Failures follow the same fixed-envelope policy as authentication (404 for denied
 
 ## Evidence access log (BACK-183)
 
-Every evidence record a person is shown through the API is logged as one `evidence.read` row in `audit_events`: the actor, the evidence id, the time (set by the database), the server request id, and `metadata.via` (`list`, `get`, `decisions`, `investigation` or `portfolio`). Never the content: the CHECK `audit_events_evidence_read_shape` (migration 0007) refuses any other metadata key and any other target type. The routes are `GET /evidence`, `GET /evidence/:id`, `GET /decisions`, `GET /investigations/:id` (its evidence list) and `GET /portfolio/:projectId` (its items); `test/governance/read-log-routes.guard.spec.ts` fails if a new `evidence.read` route does not log. A 404 or an empty list logs nothing. `GET /cognition/projects/:id/search` is not logged yet (see the BACK-183 PR residuals).
+Every evidence record a person is shown through the API is logged as one `evidence.read` row in `audit_events`: the actor, the evidence id, the time (set by the database), the server request id, and `metadata.via` (`list`, `get`, `decisions`, `investigation`, `portfolio` or `search`). Never the content: the CHECK `audit_events_evidence_read_shape` (migration 0007) refuses any other metadata key and any other target type. The routes are:
+- `GET /evidence` and `GET /evidence/:id`;
+- `GET /decisions`;
+- `GET /investigations/:id`, for its evidence list;
+- `GET /portfolio/:projectId`, for its items;
+- `GET /cognition/projects/:id/search`, for the evidence ids behind each returned hit.
 
-- **Fail closed.** The rows are written in the read's own transaction (`src/audit/evidence-read-log.ts`), so a read whose log row cannot be written rolls back and answers 500. It never reaches the reader unlogged.
+`test/governance/read-log-routes.guard.spec.ts` scans every controller and fails if an `evidence.read` route does not log. A 404, an empty list or a search with no hit logs nothing.
+
+- **Fail closed.** The rows are written in the read's own transaction (`src/audit/evidence-read-log.ts`), so a read whose log row cannot be written rolls back and answers 500. It never reaches the reader unlogged. The search ranks hits in memory after its read, so its rows go in a second workspace transaction, awaited before the answer: a failed write is a 500 as well.
 - **Append-only.** It inherits the `audit_events` triggers: UPDATE, DELETE and TRUNCATE are refused for every role, including a superuser in replica mode. There is no retention or purge yet (BACK-141).
 - **Volume.** One row per returned record, in one `INSERT ... SELECT unnest(...)`: a full `GET /evidence` page writes up to 500 rows.
 
@@ -284,6 +291,7 @@ Every evidence record a person is shown through the API is logged as one `eviden
   - `approved` means the identity is in `KAWALYS_APPROVED_SOURCES` now.
   - `state` is the worst state of the latest Observation batch: `unknown` when the source was never read, never `ok` by default.
   - A revoked grant carries no `lastReadAt` and no `state`.
+  - When the caller can no longer see the project of a revoked grant (no active grant on any of its sources), the project's id, key, name and the source's classification are null. The caller's own grant history stays: source, provider, reference and times.
 
 At most 500 rows are returned.
 

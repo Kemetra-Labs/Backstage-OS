@@ -20,6 +20,7 @@ describe('parity with the server bodies (BACK-183)', () => {
     if (v.kind !== 'ok') return;
     expect(v.entries).toHaveLength(LOG.entries.length);
     expect(v.entries.map((e) => e.via)).toEqual(['decisions', 'get']);
+    expect(parseAccessLog({ ...LOG, entries: [{ ...LOG.entries[0]!, via: 'search' }] }).kind).toBe('ok');
     expect(v.capped).toBe(false);
   });
 
@@ -58,6 +59,23 @@ describe('the read scope says what it knows and nothing more', () => {
     // A read time in the future gives no age: unknown, never current.
     body.sources[1]!.lastReadAt = '2026-11-26T10:00:00.000Z';
     expect(scopeOk(body).sources[1]!.triad).toMatchObject({ freshness: 'unknown', ageMinutes: null });
+  });
+
+  it('a revoked row may withhold its project, all of it at once; an active row never does', () => {
+    const hiddenRow = { ...SCOPE.sources[0]!, projectId: null, projectKey: null, projectName: null, classification: null };
+    const row = scopeOk({ ...SCOPE, sources: [hiddenRow] }).sources[0]!;
+    expect(row).toMatchObject({ projectKey: null, projectName: null, classification: null, grant: 'revoked', triad: null });
+    expect(parseReadScope({ ...SCOPE, sources: [{ ...hiddenRow, projectName: 'Leaked name' }] }, FIXTURE_NOW).kind).toBe('invalid');
+    expect(parseReadScope({ ...SCOPE, sources: [{ ...SCOPE.sources[1]!, projectId: null, projectKey: null, projectName: null, classification: null }] }, FIXTURE_NOW).kind).toBe('invalid');
+  });
+
+  it('a read whose result is unknown keeps its read time and is not shown as never read', () => {
+    const body = structuredClone(SCOPE);
+    body.sources[1]!.state = 'unknown';
+    const row = scopeOk(body).sources[1]!;
+    expect(row.lastReadAt).toBe(SCOPE.sources[1]!.lastReadAt);
+    expect(row.triad).toMatchObject({ connectivity: 'unavailable', freshness: 'unknown', health: 'unknown', sources: ['github'] });
+    expect(scopeOk().sources.find((s) => s.provider === 'jira')!.lastReadAt).toBeNull();
   });
 
   it('nothing in the view is ever healthy', () => {

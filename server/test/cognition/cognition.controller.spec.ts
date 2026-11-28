@@ -64,11 +64,21 @@ describe('nothing refused reaches the memory read', () => {
   });
 
   it('a read that finds the project frees its slot', async () => {
-    const memory = { readVisible: async () => ({ items: [] }) } as unknown as MemoryRepository;
+    const memory = { readVisible: async () => ({ items: [] }), logReads: async () => undefined } as unknown as MemoryRepository;
     const slots = new ReadSlots(1);
     const controller = new CognitionController(memory, { tryAcquire: () => true } as unknown as SignInRateLimiter, slots);
-    await statusOf(controller.search(req, PROJECT, 'portfolio'));
+    expect(await statusOf(controller.search(req, PROJECT, 'portfolio'))).toBe(200);
     expect(slots.inFlight).toBe(0);
+  });
+
+  it('BACK-183: the access log is written before the answer, with via=search; a failed log write fails the request', async () => {
+    const calls: unknown[][] = [];
+    const ok = { readVisible: async () => ({ items: [] }), logReads: async (...a: unknown[]) => { calls.push(a); } } as unknown as MemoryRepository;
+    const allow = { tryAcquire: () => true } as unknown as SignInRateLimiter;
+    await new CognitionController(ok, allow, new ReadSlots(1)).search(req, PROJECT, 'portfolio');
+    expect(calls).toEqual([[req.workspace!.workspaceId, req.workspace!.userId, [], { requestId: null, via: 'search' }]]);
+    const failing = { readVisible: async () => ({ items: [] }), logReads: async () => { throw new Error('audit unavailable'); } } as unknown as MemoryRepository;
+    await expect(new CognitionController(failing, allow, new ReadSlots(1)).search(req, PROJECT, 'portfolio')).rejects.toThrow('audit unavailable');
   });
 
   it('a read that throws still frees its slot', async () => {
