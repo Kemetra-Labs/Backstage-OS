@@ -26,6 +26,8 @@ NestJS 12 is ESM-only, so `npm test` runs Jest in ESM mode (`node --experimental
 
 ## Local run with synthetic data (BACK-61)
 
+For the credential-less end-to-end walk (Portfolio, case, decision, audit row) see [docs/LOCAL-RUN.md](../docs/LOCAL-RUN.md).
+
 One command starts a disposable PostgreSQL and fills it with **synthetic** data. It needs Docker (with Compose) and no external credential. Run from `server/`:
 
 ```bash

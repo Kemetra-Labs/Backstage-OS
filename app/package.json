@@ -12,7 +12,8 @@
     "coverage": "vitest run --coverage",
     "check": "tsc --noEmit && vitest run --coverage",
     "e2e": "vite build && playwright test -c playwright.config.ts",
-    "e2e:live": "playwright test -c playwright.live.config.ts"
+    "e2e:live": "playwright test -c playwright.live.config.ts",
+    "walk:local": "playwright test -c playwright.live.config.ts e2e-live/local-walk.spec.ts"
   },
   "dependencies": {
     "@descope/web-component": "4.6.3",
