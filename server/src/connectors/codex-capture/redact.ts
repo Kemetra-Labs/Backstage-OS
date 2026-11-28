@@ -35,8 +35,16 @@ export interface RedactedRow {
 
 export const EVENT_TYPES = ['thread.started', 'turn.started', 'item.started', 'item.updated', 'item.completed', 'turn.completed', 'turn.failed', 'error'] as const;
 export const ITEM_TYPES = ['agent_message', 'reasoning', 'command_execution', 'file_change', 'mcp_tool_call', 'collab_tool_call', 'web_search', 'todo_list', 'error'] as const;
-const EVENTS = new Set<string>(EVENT_TYPES);
-const ITEMS = new Set<string>(ITEM_TYPES);
+export type EventType = (typeof EVENT_TYPES)[number];
+export type ItemType = (typeof ITEM_TYPES)[number];
+export type UsageState = 'reported' | 'unknown';
+const EVENTS: ReadonlySet<string> = new Set(EVENT_TYPES);
+const ITEMS: ReadonlySet<string> = new Set(ITEM_TYPES);
+export const isEventType = (v: JsonValue | undefined): v is EventType => typeof v === 'string' && EVENTS.has(v);
+export const isItemType = (v: JsonValue | undefined): v is ItemType => typeof v === 'string' && ITEMS.has(v);
+/** Integers stored in a row are bounded (no covert large-number channel); anything else is not stored. */
+const MAX_INT = 2 ** 31 - 1;
+const boundedInt = (v: JsonValue | undefined): v is number => typeof v === 'number' && Number.isInteger(v) && v >= -MAX_INT && v <= MAX_INT;
 const STATUSES = new Set(['in_progress', 'completed', 'failed', 'declined']);
 const FILE_KINDS = new Set(['add', 'delete', 'update']);
 const USAGE_KEYS = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens', 'reasoning_output_tokens'] as const;
@@ -96,16 +104,33 @@ function textLengths(item: { [key: string]: JsonValue }, itemType: string): Reco
   return out;
 }
 
-function redactUsage(v: JsonValue | undefined): Pick<RedactedRow, 'usageState' | 'usage'> {
-  if (!isObject(v)) return { usageState: 'unknown' };
-  const values = USAGE_KEYS.map((k) => v[k]);
-  if (!values.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) return { usageState: 'unknown' };
-  if (!values.some((n) => (n as number) > 0)) return { usageState: 'unknown' };
-  const usage = Object.fromEntries(USAGE_KEYS.map((k, i) => [k, values[i] as number])) as unknown as RedactedUsage;
-  return { usageState: 'reported', usage };
+/** Usage counters as bounded non-negative integers, or null; all-zero is "not reported" (P0 rule 7). */
+function readUsage(v: JsonValue | undefined): RedactedUsage | null {
+  if (!isObject(v)) return null;
+  const counters: number[] = [];
+  for (const k of USAGE_KEYS) {
+    const n = v[k];
+    if (!boundedInt(n) || n < 0) return null;
+    counters.push(n);
+  }
+  if (!counters.some((n) => n > 0)) return null;
+  const [input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens, reasoning_output_tokens] = counters as [number, number, number, number, number];
+  return { input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens, reasoning_output_tokens };
 }
 
-function redactFiles(changes: JsonValue | undefined): RedactedRow['files'] {
+/** The one usage rule, shared by derivation and redaction. */
+export function usageState(v: JsonValue | undefined): UsageState {
+  return readUsage(v) === null ? 'unknown' : 'reported';
+}
+
+function redactUsage(v: JsonValue | undefined): Pick<RedactedRow, 'usageState' | 'usage'> {
+  const usage = readUsage(v);
+  return usage === null ? { usageState: 'unknown' } : { usageState: 'reported', usage };
+}
+
+type RedactedFiles = NonNullable<RedactedRow['files']>;
+
+function redactFiles(changes: JsonValue | undefined): RedactedFiles {
   const list = Array.isArray(changes) ? changes : [];
   const entries: FileEntry[] = list.slice(0, LIMITS.maxFileEntries).map((c) => {
     const kindRaw = isObject(c) ? str(c.kind) : undefined;
@@ -120,8 +145,8 @@ function redactFiles(changes: JsonValue | undefined): RedactedRow['files'] {
 /** One derived row for one capture line: structure only (G6 §3). Unknown values become the literal "unknown". */
 export function redactEvent(event: JsonValue, line: number): RedactedRow {
   const e = isObject(event) ? event : {};
-  const type = str(e.type);
-  if (type === undefined || !EVENTS.has(type)) return { line, eventType: 'unknown', textLengths: {} };
+  const type = e.type;
+  if (!isEventType(type)) return { line, eventType: 'unknown', textLengths: {} };
 
   if (type === 'thread.started') {
     const id = str(e.thread_id);
@@ -139,8 +164,7 @@ export function redactEvent(event: JsonValue, line: number): RedactedRow {
   if (!type.startsWith('item.')) return { line, eventType: type, textLengths: {} };
 
   const item = isObject(e.item) ? e.item : {};
-  const rawType = str(item.type);
-  const itemType = rawType !== undefined && ITEMS.has(rawType) ? rawType : 'unknown';
+  const itemType: ItemType | 'unknown' = isItemType(item.type) ? item.type : 'unknown';
   const rawId = str(item.id);
   const row: { -readonly [K in keyof RedactedRow]: RedactedRow[K] } = {
     line,
@@ -155,10 +179,10 @@ export function redactEvent(event: JsonValue, line: number): RedactedRow {
   }
   if (itemType === 'command_execution' && 'exit_code' in item) {
     const code = item.exit_code;
-    row.exitCode = code === null || (typeof code === 'number' && Number.isInteger(code)) ? (code as number | null) : null;
+    row.exitCode = boundedInt(code) ? code : null;
   }
   if (itemType === 'file_change') {
-    const files = redactFiles(item.changes)!;
+    const files = redactFiles(item.changes);
     row.files = files;
     // The 64 KB payload check (D-G7-3): drop entries, keep the count, before a row could ever exceed it.
     if (byteLength(JSON.stringify(row)) > LIMITS.maxPayloadBytes) row.files = { count: files.count, truncated: true, entries: [] };

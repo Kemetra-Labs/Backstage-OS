@@ -26,6 +26,8 @@ export type ScannedLine =
 export type ScanRefusal = 'too_large' | 'too_many_lines' | 'not_utf8';
 export type ScanResult = { readonly ok: true; readonly lines: readonly ScannedLine[] } | { readonly ok: false; readonly refused: ScanRefusal };
 
+// Objects are prototype-less, so only `__proto__` could ever matter; `constructor` and `prototype` are refused too as a
+// deliberate policy: no Codex event uses them, and refusing keeps every downstream consumer safe by construction.
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const ESCAPES: Readonly<Record<string, string>> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
@@ -88,11 +90,11 @@ export function parseJsonLine(text: string, maxDepth: number = LIMITS.maxDepth):
 
   const parseNumber = (): number => {
     NUMBER.lastIndex = i;
-    const m = NUMBER.exec(text);
-    if (m === null || m[0].length === 0) fail('malformed');
-    i += m![0].length;
-    const n = Number(m![0]);
-    if (!Number.isFinite(n)) fail('malformed');
+    const token = NUMBER.exec(text)?.[0] ?? '';
+    if (token.length === 0) fail('malformed');
+    i += token.length;
+    const n = Number(token);
+    if (!Number.isFinite(n)) fail('malformed'); // e.g. 1e999
     return n;
   };
 
@@ -185,7 +187,8 @@ export function scanCapture(bytes: Uint8Array): ScanResult {
   const lines: ScannedLine[] = [];
   segments.forEach((segment, index) => {
     const raw = segment.endsWith('\r') ? segment.slice(0, -1) : segment;
-    if (raw.trim() === '') return;
+    // Only empty or ASCII-blank lines are skipped; a line of other Unicode whitespace is parsed (and is malformed).
+    if (/^[ \t]*$/.test(raw)) return;
     const line = index + 1;
     if (raw.length > LIMITS.maxLineBytes || encoder.encode(raw).length > LIMITS.maxLineBytes) {
       lines.push({ line, raw, ok: false, problem: 'line_too_long' });

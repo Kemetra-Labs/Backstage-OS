@@ -9,7 +9,7 @@ describe('parseJsonLine', () => {
     expect(parseJsonLine('{"a":[1,-2.5e3,true,null,"x\\u0041"],"b":{}}')).toEqual({ ok: true, value: { a: [1, -2500, true, null, 'xA'], b: {} } });
   });
 
-  it.each(['{"a":1,}', "{'a':1}", '{"a":01}', '[1 2]', '{"a":1} x', '', 'NaN', '{"a":"\u0001"}', '{"a":1', '"\\x"'])('rejects malformed %j', (text) => {
+  it.each(['{"a":1,}', "{'a':1}", '{"a":01}', '[1 2]', '{"a":1} x', '', 'NaN', '{"a":"\u0001"}', '{"a":1', '"\\x"', '1e999', '-', ' '])('rejects malformed %j', (text) => {
     expect(parseJsonLine(text)).toEqual({ ok: false, problem: 'malformed' });
   });
 
@@ -38,6 +38,17 @@ describe('scanCapture limits (D-G7-3)', () => {
   it('numbers lines from 1 and ignores a trailing newline and blank lines', () => {
     const r = scanCapture(bytes('{"type":"turn.started"}\n\n{"type":"turn.started"}\n'));
     expect(r.ok && r.lines.map((l) => l.line)).toEqual([1, 3]);
+  });
+
+  it('parses (and flags) a line of Unicode-only whitespace instead of silently skipping it', () => {
+    const r = scanCapture(bytes('{"type":"turn.started"}\n  \n'));
+    expect(r.ok && r.lines.map((l) => [l.line, l.ok])).toEqual([[1, true], [2, false]]);
+  });
+
+  it('measures the line limit in UTF-8 bytes, not characters', () => {
+    const multiByte = `"${'é'.repeat(LIMITS.maxLineBytes / 2 + 1)}"`; // under the limit in chars, over it in bytes
+    const r = scanCapture(bytes(`${multiByte}\n`));
+    expect(r.ok && r.lines[0]).toEqual(expect.objectContaining({ ok: false, problem: 'line_too_long' }));
   });
 
   it('accepts CRLF line endings', () => {
@@ -81,6 +92,8 @@ describe('scanner problems become derivation anomalies', () => {
     expect(d.lines['3']).toBe('unknown');
     expect(d.anomalies).toContainEqual({ kind: 'duplicate_json_key', line: 3 });
     expect(d.summaryEvidenceState).toBe('unknown');
+    // Preserved, not dropped (contract rules 5-6): the line keeps a minimal unknown row, in line order.
+    expect(d.rows.map((r) => [r.line, r.eventType])).toEqual([[1, 'thread.started'], [2, 'turn.started'], [3, 'unknown'], [4, 'turn.completed']]);
   });
 
   it.each([

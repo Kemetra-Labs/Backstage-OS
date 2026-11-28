@@ -3,20 +3,12 @@
 // the repo inside any existing git repository, and refuses a non-empty target. The known answer is not written
 // anywhere: the verifier recomputes it from the committed code with the AST oracle.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { findEnclosingGitRepo } from './capture-files';
+import { CaptureToolError, findEnclosingGitRepo } from './capture-files';
 
 export { findEnclosingGitRepo } from './capture-files';
-
-/** A refusal with a fixed code as its message (safe to print). */
-export class CaptureToolError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-    this.name = 'CaptureToolError';
-  }
-}
 
 /** The read-only task the owner types in gate (b). Its answer is computed from code (capture-oracle.ts). */
 export const SYNTHETIC_TASK =
@@ -62,7 +54,19 @@ const FIXED = '2026-11-28T00:00:00Z';
 export function generateSyntheticRepo(target: string): { readonly head: string } {
   const dir = resolve(target);
   if (findEnclosingGitRepo(dir) !== null) throw new CaptureToolError('inside_git_repo');
-  if (existsSync(dir) && readdirSync(dir).length > 0) throw new CaptureToolError('target_not_empty');
+  const existed = existsSync(dir);
+  if (existed && readdirSync(dir).length > 0) throw new CaptureToolError('target_not_empty');
+  try {
+    return buildRepo(dir);
+  } catch (err) {
+    // A half-built repo would make the next `generate` fail with target_not_empty: clean up what this call created.
+    rmSync(existed ? join(dir, '.git') : dir, { recursive: true, force: true });
+    if (existed) for (const rel of Object.keys(SYNTHETIC_FILES)) rmSync(join(dir, rel.split('/')[0]!), { recursive: true, force: true });
+    throw err instanceof CaptureToolError ? err : new CaptureToolError('generate_failed');
+  }
+}
+
+function buildRepo(dir: string): { readonly head: string } {
   mkdirSync(dir, { recursive: true });
   for (const [rel, content] of Object.entries(SYNTHETIC_FILES)) {
     const file = join(dir, rel);
@@ -79,7 +83,13 @@ export function generateSyntheticRepo(target: string): { readonly head: string }
     GIT_COMMITTER_DATE: FIXED,
   };
   // A throwaway local fixture repo: no signing, no line-ending rewrite, no user or global hooks.
-  const config = ['-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', `core.hooksPath=${join(dir, '.git', 'no-hooks')}`, '-c', 'init.defaultBranch=main'];
+  const config = [
+    '-c', 'commit.gpgsign=false',
+    '-c', 'core.autocrlf=false',
+    '-c', `core.hooksPath=${join(dir, '.git', 'no-hooks')}`,
+    '-c', 'init.defaultBranch=main',
+    '-c', 'init.templateDir=', // no user template (hooks, config) is copied in: deterministic and inert
+  ];
   const git = (...args: string[]) => execFileSync('git', [...config, '-C', dir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
   git('init', '-q');
   git('add', '-A');

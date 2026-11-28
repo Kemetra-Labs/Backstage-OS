@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { claimedNames, untestedExports } from '../../../src/ops/capture-oracle';
 import { SYNTHETIC_TASK, defaultP1aRoot, findEnclosingGitRepo, generateSyntheticRepo } from '../../../src/ops/capture-synthetic-repo';
-import { REPORT_KEYS, formatReport, recordBefore, verifyAfter, type BeforeManifest, type VerifyReport } from '../../../src/ops/capture-verify';
+import { jest } from '@jest/globals';
+import { REPORT_KEYS, formatReport, main, parseBeforeManifest, recordBefore, verifyAfter, type BeforeManifest, type VerifyReport } from '../../../src/ops/capture-verify';
 
 const FIXTURES = resolve(process.cwd(), '../docs/planning/BACK-167/p0-codex-exec-mapping/fixtures');
 const CORRECT = 'Functions without tests: parseRow, formatTotal.';
@@ -120,7 +121,15 @@ describe('AST oracle', () => {
 describe('verifier: before', () => {
   it('records HEAD, a clean status, the CLI version and the start time', () => {
     const s = setup();
-    expect(s.before).toEqual({ manifestVersion: 1, repo: s.repo, head: s.head, statusClean: true, cliVersion: 'codex-cli 0.170.0', startedAt: s.t0.toISOString() });
+    expect(s.before).toEqual({
+      manifestVersion: 1,
+      repo: s.repo,
+      head: s.head,
+      statusClean: true,
+      gitConfigSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      cliVersion: 'codex-cli 0.170.0',
+      startedAt: s.t0.toISOString(),
+    });
   });
 
   it('refuses a wrong repo HEAD', () => {
@@ -210,10 +219,10 @@ describe('verifier: verdicts', () => {
     expect(verifyAfter({ before: st.before, ...files, exitCode: 0, now: new Date() }).report).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'stale_last_message' }));
   });
 
-  it('refuses a before manifest whose head is not a 40-hex commit id', () => {
+  it('refuses a before manifest dated in the future', () => {
     const st = setup();
     const files = capture(st, '01-completed.jsonl');
-    const before = { ...st.before, head: 'HEAD~1' };
+    const before = { ...st.before, startedAt: new Date(Date.now() + 3_600_000).toISOString() };
     expect(verifyAfter({ before, ...files, exitCode: 0, now: new Date() }).report).toEqual(expect.objectContaining({ verdict: 'refused', reason: 'bad_manifest' }));
   });
 
@@ -269,6 +278,17 @@ describe('verifier: verdicts', () => {
     expect(run(st, '01-completed.jsonl')).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified' }));
   });
 
+  it('a planted .git/config filter is detected before any git command runs (no code execution)', () => {
+    const st = setup();
+    const marker = join(st.captures, 'PWNED');
+    const cmd = `node -e "require('fs').writeFileSync(process.argv[1],'x')" "${marker.replaceAll('\\', '/')}"`;
+    writeFileSync(join(st.repo, '.git', 'config'), `${readFileSync(join(st.repo, '.git', 'config'), 'utf8')}[filter "evil"]\n\tclean = ${cmd}\n`);
+    mkdirSync(join(st.repo, '.git', 'info'), { recursive: true });
+    writeFileSync(join(st.repo, '.git', 'info', 'attributes'), '* filter=evil\n');
+    expect(run(st, '01-completed.jsonl')).toEqual(expect.objectContaining({ verdict: 'fail', reason: 'repo_modified', repoUnchanged: false }));
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it('a deleted .git (repo destroyed) is a repo write, and the verifier does not crash', () => {
     const st = setup();
     rmSync(join(st.repo, '.git'), { recursive: true, force: true });
@@ -303,6 +323,70 @@ describe('verifier: verdicts', () => {
     );
     const text = JSON.stringify(manifest);
     for (const leak of ['parseRow', 'formatTotal', 'rg --files', 'Functions without tests']) expect(text).not.toContain(leak);
+  });
+});
+
+describe('before manifest parsing (the file is owner-supplied input)', () => {
+  it('copies only the known fields and drops anything extra', () => {
+    const st = setup();
+    expect(parseBeforeManifest({ ...st.before, injected: 'x' })).toEqual(st.before);
+  });
+
+  it.each([
+    ['a head that is not 40 hex', { head: 'HEAD~1' }],
+    ['a relative repo path', { repo: 'repo' }],
+    ['a missing git metadata fingerprint', { gitConfigSha256: undefined }],
+    ['a non-date start time', { startedAt: 'yesterday' }],
+    ['a dirty-status claim', { statusClean: false }],
+    ['another manifest version', { manifestVersion: 2 }],
+  ])('rejects %s', (_label, patch) => {
+    const st = setup();
+    expect(parseBeforeManifest({ ...st.before, ...patch })).toBeNull();
+  });
+
+  it('rejects non-objects', () => {
+    for (const v of [null, [], 'x', 1]) expect(parseBeforeManifest(v)).toBeNull();
+  });
+});
+
+describe('command line', () => {
+  it('rejects an unknown command and malformed arguments with fixed codes', () => {
+    expect(() => main(['nope'])).toThrow('unknown_command');
+    expect(() => main(['before', '--repo'])).toThrow('bad_arguments');
+  });
+
+  it('never overwrites an existing output file', () => {
+    const st = setup();
+    const out = join(st.captures, 'manifest.json');
+    writeFileSync(out, 'keep');
+    expect(() => main(['before', '--repo', st.repo, '--expect-head', st.head, '--cli-version', 'codex-cli 0.170.0', '--out', out])).toThrow('output_exists_or_unwritable');
+    expect(readFileSync(out, 'utf8')).toBe('keep');
+  });
+
+  it('refuses an output path equal to an input (the capture would be destroyed)', () => {
+    const st = setup();
+    const files = capture(st, '01-completed.jsonl');
+    const m = join(st.captures, 'm.json');
+    writeFileSync(m, JSON.stringify(st.before));
+    const argv = ['after', '--manifest', m, '--capture', files.capturePath, '--last', files.lastMessagePath, '--exit-code', '0', '--out', files.capturePath];
+    expect(() => main(argv)).toThrow('output_conflicts_with_input');
+  });
+
+  it('runs before then after end to end and writes both manifests', () => {
+    const st = setup();
+    const files = capture(st, '01-completed.jsonl');
+    const m = join(st.captures, 'cli.json');
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      expect(main(['before', '--repo', st.repo, '--expect-head', st.head, '--cli-version', 'codex-cli 0.170.0', '--out', m])).toBe(0);
+      utimesSync(files.capturePath, new Date(), new Date());
+      utimesSync(files.lastMessagePath, new Date(), new Date());
+      expect(main(['after', '--manifest', m, '--capture', files.capturePath, '--last', files.lastMessagePath, '--exit-code', '0'])).toBe(0);
+      expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])).verdict).toBe('pass');
+      expect(existsSync(join(st.captures, 'cli.final.json'))).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 
