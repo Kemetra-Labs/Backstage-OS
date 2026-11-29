@@ -77,3 +77,15 @@ export async function expectSessionRequired(app: INestApplication, paths: readon
     expectNotFound(await request(app.getHttpServer()).get(path).set('x-kawalys-demo-persona', 'technical'));
   }
 }
+
+/** One project, source and investigation holding one observation: the fixture of the rate limit specs (BACK-172 G2, BACK-183 M2). */
+export async function seedOneObservation(t: OwnerApp): Promise<{ investigationId: string; observationId: string }> {
+  const { evidence, ws, owner } = t;
+  const projectId = await evidence.createProject(ws, owner, { key: 'rl', name: 'Rate limit' });
+  const sourceId = await evidence.connectSource(ws, owner, { projectId, provider: 'github', externalRef: 'kemetra-labs/rl' });
+  const investigationId = await evidence.createInvestigation(ws, owner, { projectId, title: 'Limits' });
+  const [observationId] = (await evidence.ingest(ws, [
+    { sourceId, investigationId, type: 'Observation', state: 'ok', sourceRef: 'github:kemetra-labs/rl#pull/1', observedAt: new Date(), payload: {} },
+  ])) as [string];
+  return { investigationId, observationId };
+}

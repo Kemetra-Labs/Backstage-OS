@@ -4,6 +4,7 @@
 // Evidence is returned as stored, with `type` and `state` unchanged: those are the badges. No health
 // is computed here. Connector observations that belong to no investigation are at /portfolio/:id.
 import { Body, Controller, Get, HttpCode, HttpException, Inject, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { admitRead, EVIDENCE_READ_LIMITER, type EvidenceReadLimiter } from '../audit/evidence-read-limit';
 import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import { written } from '../evidence/evidence.controller';
@@ -37,6 +38,8 @@ export class InvestigationController {
     @Inject(INVESTIGATION_REPOSITORY) private readonly investigations: InvestigationRepository,
     @Inject(INVESTIGATION_EVIDENCE) private readonly evidence: EvidenceRepository,
     @Inject(INVESTIGATION_WRITE_LIMITER) private readonly writeLimiter: WriteRateLimiter,
+    // BACK-183 M2: the read budget shared by every route that writes the evidence access log.
+    @Inject(EVIDENCE_READ_LIMITER) private readonly reads: EvidenceReadLimiter,
   ) {}
 
   /**
@@ -73,6 +76,7 @@ export class InvestigationController {
   @RequireCapability('evidence.read')
   async get(@Req() req: WorkspaceRequest, @Param('id') id: string) {
     const p = principalOf(req);
+    admitRead(this.reads, p);
     const investigation = await this.investigations.get(p.workspaceId, p.userId, id);
     if (!investigation) throw new NotFoundException();
     // The evidence list applies its own per-record visibility (source grants, citation rule).

@@ -17,6 +17,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { admitRead, EVIDENCE_READ_LIMITER, type EvidenceReadLimiter } from '../audit/evidence-read-limit';
 import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import type { WorkspacePrincipal } from '../auth/workspace-resolver';
@@ -71,6 +72,8 @@ export class EvidenceController {
   constructor(
     @Inject(EVIDENCE_REPOSITORY) private readonly repo: EvidenceRepository,
     @Inject(EVIDENCE_WRITE_LIMITER) private readonly writeLimiter: WriteRateLimiter,
+    // BACK-183 M2: the read budget shared by every route that writes the evidence access log.
+    @Inject(EVIDENCE_READ_LIMITER) private readonly reads: EvidenceReadLimiter,
   ) {}
 
   @Get('evidence')
@@ -86,6 +89,7 @@ export class EvidenceController {
     // A repeated or non-string filter is treated like an unknown id: nothing matches.
     if (Object.values(filter).some((v) => v === null)) return { items: [] };
     const principal = workspaceOf(req);
+    admitRead(this.reads, principal);
     const log = readLog(req.requestId, 'list');
     return { items: await this.repo.list(principal.workspaceId, principal.userId, filter as Record<string, string | undefined>, log) };
   }
@@ -94,6 +98,7 @@ export class EvidenceController {
   @RequireCapability('evidence.read')
   async get(@Req() req: Req, @Param('id') id: string) {
     const principal = workspaceOf(req);
+    admitRead(this.reads, principal);
     const record = await this.repo.get(principal.workspaceId, principal.userId, id, readLog(req.requestId, 'get'));
     if (!record) throw new NotFoundException();
     return record;
@@ -118,6 +123,7 @@ export class EvidenceController {
       return { items: [], nextCursor: null };
     }
     const principal = workspaceOf(req);
+    admitRead(this.reads, principal);
     try {
       return await this.repo.recentDecisions(principal.workspaceId, principal.userId, { investigationId, limit, cursor }, readLog(req.requestId, 'decisions'));
     } catch (err) {

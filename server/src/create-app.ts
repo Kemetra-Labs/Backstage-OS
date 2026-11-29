@@ -11,6 +11,7 @@ import { PostgresSessionStore } from "./auth/session/postgres-session-store";
 import { WorkspaceResolver } from "./auth/workspace-resolver";
 import { EvidenceModule } from "./evidence/evidence.module";
 import { EvidenceRepository } from "./evidence/evidence.repository";
+import { evidenceReadLimiter } from "./audit/evidence-read-limit";
 import { evidenceReadLogger } from "./audit/evidence-read-log";
 import { GovernanceModule } from "./governance/governance.module";
 import { GovernanceRepository } from "./governance/governance.repository";
@@ -44,7 +45,10 @@ export interface KawalysDatabase {
 
 export interface CreateAppOptions {
   readonly database?: KawalysDatabase;
-  /** Clock of the write limiters (BACK-172 G2; POST /investigations, BACK-148 M). Tests inject one; the default is Date.now. */
+  /**
+   * Clock of the write limiters (BACK-172 G2; POST /investigations, BACK-148 M) and of the shared evidence read budget (BACK-183 M2).
+   * Tests inject one; the default is Date.now.
+   */
   readonly writeClock?: () => number;
   /**
    * Test seams for the GitHub refresh scheduler (BACK-52). Production passes nothing: the global fetch and the
@@ -82,13 +86,16 @@ export async function createApp(
   // Evidence routes exist only with the database; the global AuthGuard protects them like every route.
   if (db && workspaces) {
     const evidence = new EvidenceRepository(db.appPool, approval);
-    imports.push(EvidenceModule.register(evidence, workspaces, options.writeClock));
-    imports.push(InvestigationModule.register(new InvestigationRepository(db.appPool), evidence, workspaces, options.writeClock));
-    imports.push(PortfolioModule.register(new PortfolioRepository(db.appPool), workspaces));
+    // BACK-183 M2: ONE read budget for every route that writes the evidence access log (evidence, decisions, investigation,
+    // portfolio project, cognition search), per user and workspace, taken before the read.
+    const reads = evidenceReadLimiter(options.writeClock ?? Date.now);
+    imports.push(EvidenceModule.register(evidence, workspaces, reads, options.writeClock));
+    imports.push(InvestigationModule.register(new InvestigationRepository(db.appPool), evidence, workspaces, reads, options.writeClock));
+    imports.push(PortfolioModule.register(new PortfolioRepository(db.appPool), workspaces, reads));
     // BACK-183: the owner's evidence access log and read scope (existing audit.read capability, read-only).
     imports.push(GovernanceModule.register(new GovernanceRepository(db.appPool, approval), workspaces));
     // COG-07 live search (owner decision 2026-11-27): read-only, rate limited per user, time-bounded per read.
-    imports.push(CognitionModule.register(new MemoryRepository(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), workspaces, evidenceReadLogger(db.appPool)));
+    imports.push(CognitionModule.register(new MemoryRepository(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), workspaces, evidenceReadLogger(db.appPool), reads));
     // The refresh scheduler exists only with the database, the App settings AND an interval (BACK-52 S); no route.
     if (githubApp !== null && refreshMinutes !== null) {
       githubScheduler = new GithubRefreshScheduler({
