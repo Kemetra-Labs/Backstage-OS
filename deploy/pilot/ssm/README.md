@@ -20,7 +20,7 @@ Each document embeds `deploy/pilot/host/kawalys-deploy.sh` verbatim. The embeddi
 **Output.** Stdout carries only the contract lines below; everything else goes to the root-only `/var/log/kawalys-deploy/`. `KAWALYS_DONE` is always last, and the exit code is 0 only for `planned` or `deployed`.
 ```
 KAWALYS_GATE name=<token> result=pass|fail        KAWALYS_FAIL reason=<token>
-KAWALYS_PLAN bff=<ref> web=<ref> ready=true|false agent=<version> status_image=current|candidate
+KAWALYS_PLAN bff=<ref> web=<ref> ready=true|false agent=<version>|unknown status_image=current|candidate
 KAWALYS_APPLIED name=<NNNN_name.sql>              KAWALYS_RESTORE_POINT time=<ISO8601Z> lsn=<X/Y>
 KAWALYS_MIGRATED count=<n>                        KAWALYS_READY seconds=<n>
 KAWALYS_ROLLED_BACK bff=<ref> web=<ref>           KAWALYS_OWNER_DECISION restore_time=<ISO8601Z> restore_lsn=<X/Y>
