@@ -40,3 +40,5 @@ export default defineConfig({
     },
   },
 });
+
+// Depot verification marker (rollout step 6): comment only, PR will be closed unmerged.
