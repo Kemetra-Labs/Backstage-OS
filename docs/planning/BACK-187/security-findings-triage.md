@@ -47,7 +47,7 @@ All hits are deliberate test fixtures or placeholders. Severity normalized from 
 
 Historic rows (R6, 33 in total) are the same files at earlier SHAs. Comparing values by hash in memory, the history holds 8 distinct values, and all 8 are still in the current tree. Nothing was ever removed from history, so there is no unrotated secret left only in history.
 
-**I-1 (Info, new candidate).** Two public test fixtures name a Neon endpoint hostname: `ep-…-pooler` in database-config.spec.ts:81 and `ep-…` in db-admin-config.spec.ts:4. It is in eu-central-1, which matches `kawalys-pg18` in Frankfurt, but this was not checked against the Neon console. The passwords are placeholders, so nothing can be authenticated with them. The repo is public, so the hostname is public, and that slightly helps reconnaissance. Recommendation: replace both with an example host. Owner: repo owner. Optional; low priority.
+**I-1 (Info, new candidate).** Public test fixtures name a Neon endpoint hostname in four places: `ep-…-pooler` in database-config.spec.ts:81, and `ep-…` in db-admin-config.spec.ts:4, 27 and 57. Line 57 interpolates a placeholder password variable, so it was not flagged. It is in eu-central-1, which matches `kawalys-pg18` in Frankfurt, but this was not checked against the Neon console. The passwords are placeholders, so nothing can be authenticated with them. The repo is public, so the hostname is public, and that slightly helps reconnaissance. Recommendation: replace all four with an example host. Owner: repo owner. Optional; low priority.
 
 ## 3. Dependency scanning (R3)
 
@@ -79,7 +79,7 @@ Recommended single remediation (candidate C-1): one dev-toolchain upgrade PR cov
 | Container Capabilities Unrestricted; Security Opt Not Set (`no-new-privileges`) | compose.yml services `pki` (l.11), `postgres` (l.39), `ops` (l.125); compose.managed.yml `ops` (l.67) | **True positive.** `bff` and `web` already have `cap_drop: [ALL]` and `no-new-privileges`; these four services do not. | Low (pilot host, internal services) | Candidate C-2: add the same hardening, or a documented exception for postgres if it needs capabilities. Owner: repo owner. Tracking: BACK-190 or BACK-172. |
 | Same two rules | compose.deploy.yml l.9, 13, 17 | FP as standalone findings. This override fragment is always layered on compose.managed.yml (`deploy/pilot/host/kawalys-deploy.sh:40`). The base already hardens `bff` and `web`, and the `ops` gap is counted once, under compose.managed.yml l.67. KICS scans the fragment on its own. | n/a | Accept as FP. Exclude the path in the KICS config later (BACK-189). |
 | Same two rules | server/docker-compose.local.yml l.8 | Local developer Postgres, never deployed | n/a | Accept risk (dev only) |
-| Healthcheck Not Set | compose.yml `pki` l.11 and `ops` l.125; compose.managed.yml `ops` l.67 | FP: one-shot and operator-only services (`restart: "no"`, `ops` profile) | n/a | Accept as FP |
+| Healthcheck Not Set | compose.yml `pki` l.11 and `ops` l.125; compose.managed.yml `ops` l.67 | FP: `pki` is one-shot (`restart: "no"`), and `ops` is an operator-only command under the `ops` profile, never started by `up` | n/a | Accept as FP |
 | Healthcheck Not Set | compose.deploy.yml l.9, 13, 17 | FP: override fragment (as above) | n/a | Accept as FP |
 | Healthcheck Not Set | compose.yml `web` l.142; compose.managed.yml `web` l.78 | **True positive (minor):** the Caddy front proxy has no container healthcheck | Low | Part of C-2 |
 | Privileged Ports Mapped In Container; Container Traffic Not Bound To Host Interface | compose.yml l.166; compose.managed.yml l.101 (Caddy 80/443) | By design: a public reverse proxy, non-root user, with no NET_BIND_SERVICE needed (comment at compose.yml l.149) | n/a | Accept risk, by design |
@@ -89,7 +89,7 @@ Recommended single remediation (candidate C-1): one dev-toolchain upgrade PR cov
 
 | Fingerprint | Rule (CWE) | File:line @ 12bcc70 | Assessment | Disposition |
 |---|---|---|---|---|
-| efc549dabf09, 8ad05f06fd89 | Observable timing discrepancy (CWE-208) | server/src/auth/auth.controller.ts:105, 121 | FP. The flagged code is a `token === null` check. Token lookup hashes with SHA-256 (`hashOf`), queries by hash and compares with `tokenHashesEqual` (`server/src/auth/session/session.service.ts:50-75`). | Accept as FP |
+| efc549dabf09, 8ad05f06fd89 | Observable timing discrepancy (CWE-208) | server/src/auth/auth.controller.ts:105, 121 | FP. The flagged code is a null check on the token (`=== null` at line 105, `!== null` at line 121). Token lookup hashes with SHA-256 (`hashOf`), queries by hash and compares with `tokenHashesEqual` (`server/src/auth/session/session.service.ts:50-75`). | Accept as FP |
 | 66f614757252 | CWE-208 | server/src/auth/auth.guard.ts:48 | FP: the same null check | Accept as FP |
 | 152b24c3df01 | CWE-208 | js/shell.js:76 | FP: a URL-hash route comparison in the demo prototype, with no secret | Accept as FP |
 | 9e84106ca26c, 9cb77793af39 | CWE-208 | app/e2e/leaks.ts:226-227 | FP: e2e test helper comparing fixture tokens | Accept as FP |
