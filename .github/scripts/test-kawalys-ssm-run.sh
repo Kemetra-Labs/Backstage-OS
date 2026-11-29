@@ -20,10 +20,10 @@ cat >"$TMP/bin/aws" <<'EOF'
 echo "$*" >>"$FAKE/calls"
 case "$*" in
   *describe-instance-information*)
-    if [ -f "$FAKE/describe_fail" ]; then echo "LEAKED-ERR arn:aws:iam::123456789012:role/x" >&2; exit 254; fi
+    if [[ -f "$FAKE/describe_fail" ]]; then echo "LEAKED-ERR arn:aws:iam::123456789012:role/x" >&2; exit 254; fi
     cat "$FAKE/node" ;;
   *send-command*)
-    if [ -f "$FAKE/send_fail" ]; then echo "LEAKED-ERR AccessDenied arn:aws:ssm:eu-central-1:123456789012:x" >&2; exit 254; fi
+    if [[ -f "$FAKE/send_fail" ]]; then echo "LEAKED-ERR AccessDenied arn:aws:ssm:eu-central-1:123456789012:x" >&2; exit 254; fi
     echo 0123abcd-0123-4567-89ab-0123456789ab ;;
   *"--query Status"*) cat "$FAKE/status" ;;
   *StandardOutputContent*) cat "$FAKE/stdout" ;;

@@ -29,7 +29,7 @@ fail() { echo "::error::$DOCUMENT: $*"; echo "$DOCUMENT: $*" >"$LIVE/failure.txt
 [[ "$EXPECT_OUTCOME" =~ ^(planned|deployed)$ ]] || fail "EXPECT_OUTCOME must be planned or deployed"
 [[ "$LIMIT" =~ ^[0-9]+$ && "$INTERVAL" =~ ^[0-9]+$ ]] || fail "LIMIT and INTERVAL must be whole seconds"
 [[ "$RUN_ID" =~ ^[0-9]+$ ]] || fail "RUN_ID must be a number"
-[ -f "$PARAMS" ] || fail "no parameters file"
+[[ -f "$PARAMS" ]] || fail "no parameters file"
 
 # --- the strict output filter --------------------------------------------------------------------------------------
 DIGEST_BFF='ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}'
@@ -61,13 +61,13 @@ ALLOWED=(
 )
 keep_line() {
   local line="$1" re
-  [ "${#line}" -le 300 ] && [[ "$line" =~ $CONTRACT ]] || return 1
+  [[ "${#line}" -le 300 ]] &&[[ "$line" =~ $CONTRACT ]] || return 1
   for re in "${ALLOWED[@]}"; do [[ "$line" =~ $re ]] && return 0; done
   return 1
 }
 filter_output() {
   local line
-  while IFS= read -r line || [ -n "$line" ]; do
+  while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
     if keep_line "$line"; then printf '%s\n' "$line"; fi
   done
@@ -93,7 +93,7 @@ while :; do
   STATUS="$(aws ssm get-command-invocation --command-id "$CMD" --instance-id "$NODE" \
     --query Status --output text 2>/dev/null || echo Pending)"
   case "$STATUS" in Success | Failed | Cancelled | TimedOut | Undeliverable | Terminated) break ;; *) ;; esac
-  [ "$(date +%s)" -lt "$DEADLINE" ] || break
+  [[ "$(date +%s)" -lt "$DEADLINE" ]] || break
   sleep "$INTERVAL"
 done
 [[ "$STATUS" =~ ^[A-Za-z]{1,20}$ ]] || STATUS=Unknown
@@ -109,7 +109,7 @@ case "$STATUS" in
   *) fail "in_doubt: the command was still $STATUS when polling stopped; the host may still be changing (check the node log)" ;;
 esac
 LAST="$(tail -n 1 "$LIVE/lines")"
-[ "$LAST" = "KAWALYS_DONE release=$RELEASE_SHA outcome=$EXPECT_OUTCOME" ] \
+[[ "$LAST" == "KAWALYS_DONE release=$RELEASE_SHA outcome=$EXPECT_OUTCOME" ]] \
   || fail "the document did not end with KAWALYS_DONE release=$RELEASE_SHA outcome=$EXPECT_OUTCOME"
 # A failed gate fails the run even when the document still ends planned (the plan job is the read-only check).
 ! grep -qE '^KAWALYS_GATE name=[a-z_]+ result=fail$' "$LIVE/lines" || fail "a host gate failed"
