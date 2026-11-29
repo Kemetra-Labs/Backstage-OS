@@ -87,7 +87,7 @@ finish() {
 # owned by another user ("dubious ownership").
 repo_git() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }
 restore_checkout() {
-  if [ "$CHECKED_OUT" = yes ] && [ -n "$PREV_HEAD" ]; then
+  if [[ "$CHECKED_OUT" = "yes" ]] && [[ -n "$PREV_HEAD" ]]; then
     CHECKED_OUT=no
     repo_git checkout --quiet --detach "$PREV_HEAD" </dev/null || echo "could not restore the previous checkout $PREV_HEAD"
   fi
@@ -102,11 +102,11 @@ refuse() {
 }
 on_exit() {
   local rc=$?
-  [ -z "$PREFLIGHT_TMP" ] || rm -f "$PREFLIGHT_TMP"
-  if [ "$DONE_SENT" = no ]; then
+  [[ -z "$PREFLIGHT_TMP" ]] || rm -f "$PREFLIGHT_TMP"
+  if [[ "$DONE_SENT" = "no" ]]; then
     echo "unexpected exit (status $rc) at gate $GATE"
     trap - TERM INT HUP
-    if [ "$MIGRATION_RAN" = yes ] || [ "$STARTED" = yes ] || [ "$REVERT_ARMED" = yes ]; then
+    if [[ "$MIGRATION_RAN" = "yes" ]] || [[ "$STARTED" = "yes" ]] || [[ "$REVERT_ARMED" = "yes" ]]; then
       # After a migration: owner decision. Otherwise claim the armed revert, stop its timer and roll back now
       # (fail_after_start ends the run with its own KAWALYS_DONE).
       fail_after_start unexpected_error
@@ -135,7 +135,7 @@ compose() {
   local relenv="$1"
   shift
   local files=(--env-file "$ENV_PILOT")
-  [ -z "$relenv" ] || files+=(--env-file "$relenv")
+  [[ -z "$relenv" ]] || files+=(--env-file "$relenv")
   (cd "$REPO" && docker compose -p "$PROJECT" "${COMPOSE_FILES[@]}" "${files[@]}" "$@" </dev/null)
 }
 # The migrator URL comes from .env.migrator (exactly one line) and reaches only the ops docker call, by environment.
@@ -144,11 +144,11 @@ compose() {
 load_migrator_url() {
   local var count
   for var in "${ADMIN_VARS[@]}"; do
-    [ -z "$(env_value "$ENV_PILOT" "$var")" ] || refuse admin_credentials_present
+    [[ -z "$(env_value "$ENV_PILOT" "$var")" ]] || refuse admin_credentials_present
   done
-  [ -f "$ENV_MIGRATOR" ] || refuse migrator_env_missing
+  [[ -f "$ENV_MIGRATOR" ]] || refuse migrator_env_missing
   count="$({ grep -cE '^KAWALYS_MIGRATOR_DATABASE_URL=' "$ENV_MIGRATOR" || true; })"
-  [ "$count" = 1 ] || refuse migrator_env_invalid
+  [[ "$count" = "1" ]] || refuse migrator_env_invalid
   MIGRATOR_URL="$(env_value "$ENV_MIGRATOR" KAWALYS_MIGRATOR_DATABASE_URL)"
   [[ "$MIGRATOR_URL" =~ ^postgres(ql)?://kawalys_migrator:[^[:space:]]+\?([^[:space:]]*&)?sslmode=verify-full(&[^[:space:]]*)?$ ]] \
     || refuse migrator_env_invalid
@@ -156,7 +156,7 @@ load_migrator_url() {
 ops_run() {
   local relenv="$1"
   shift
-  [ -n "$MIGRATOR_URL" ] || return 1
+  [[ -n "$MIGRATOR_URL" ]] || return 1
   KAWALYS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" compose "$relenv" --profile ops run --rm -e KAWALYS_MIGRATOR_DATABASE_URL ops "$@"
 }
 # db-admin status: applied=<name> lines, lsn=, time=. Every value is re-validated before it can reach stdout.
@@ -176,26 +176,26 @@ read_status() {
       *) ;;
     esac
   done <<<"$out"
-  [ -n "$RP_LSN" ] && [ -n "$RP_TIME" ] || refuse status_output_invalid
+  [[ -n "$RP_LSN" ]] && [[ -n "$RP_TIME" ]] || refuse status_output_invalid
 }
 # One readiness probe per attempt, as the runbook gate does: https://<site>/api/health must answer "ready":true.
 wait_ready() {
   local i=0 start=$SECONDS body
-  while [ "$i" -lt "$READY_ATTEMPTS" ]; do
+  while [[ "$i" -lt "$READY_ATTEMPTS" ]]; do
     i=$((i + 1))
     body="$(curl -fsS --proto '=https' --max-time 5 "https://$SITE/api/health" </dev/null)" || body=""
     if [[ "$body" == *'"ready":true'* ]]; then
       READY_SECONDS=$((SECONDS - start))
       return 0
     fi
-    [ "$i" -ge "$READY_ATTEMPTS" ] || sleep "$READY_INTERVAL"
+    [[ "$i" -ge "$READY_ATTEMPTS" ]] || sleep "$READY_INTERVAL"
   done
   return 1
 }
 in_list() {
   local x="$1" y
   shift
-  for y in "$@"; do [ "$x" = "$y" ] && return 0; done
+  for y in "$@"; do [[ "$x" = "$y" ]] && return 0; done
   return 1
 }
 # Atomic install of a digests file as release.env (0644, not secret).
@@ -209,20 +209,20 @@ stop_revert_timer() { systemctl stop "$UNIT.timer" </dev/null || echo "could not
 common_setup() {
   [[ "$READY_ATTEMPTS" =~ $NUM_RE ]] && [[ "$READY_INTERVAL" =~ $NUM_RE ]] && [[ "$MAX_SECONDS_BEFORE_START" =~ ^-?[0-9]+$ ]] \
     || refuse host_contract_invalid
-  [ -f "$ENV_PILOT" ] && [ -d "$REPO" ] || refuse host_contract_files_missing
+  [[ -f "$ENV_PILOT" ]] && [[ -d "$REPO" ]] || refuse host_contract_files_missing
   SITE="$(env_value "$ENV_PILOT" KAWALYS_SITE_ADDRESS | tr 'A-Z' 'a-z')"
   [[ "$SITE" =~ $SITE_RE ]] || refuse site_address_invalid
   # Current digests: release.env overrides .env.pilot, as in the compose command.
   CUR_RELENV=""
-  [ -f "$RELEASE_ENV" ] && CUR_RELENV="$RELEASE_ENV"
+  [[ -f "$RELEASE_ENV" ]] && CUR_RELENV="$RELEASE_ENV"
   CUR_BFF="$(env_value "$ENV_PILOT" KAWALYS_BFF_IMAGE)"
   CUR_WEB="$(env_value "$ENV_PILOT" KAWALYS_WEB_IMAGE)"
-  if [ -n "$CUR_RELENV" ]; then
+  if [[ -n "$CUR_RELENV" ]]; then
     local b w
     b="$(env_value "$RELEASE_ENV" KAWALYS_BFF_IMAGE)"
     w="$(env_value "$RELEASE_ENV" KAWALYS_WEB_IMAGE)"
-    [ -z "$b" ] || CUR_BFF="$b"
-    [ -z "$w" ] || CUR_WEB="$w"
+    [[ -z "$b" ]] || CUR_BFF="$b"
+    [[ -z "$w" ]] || CUR_WEB="$w"
   fi
   [[ "$CUR_BFF" =~ $REF_RE ]] && [[ "$CUR_WEB" =~ $REF_RE ]] || refuse current_digests_invalid
 }
@@ -238,10 +238,10 @@ run_plan() {
   local ready=false agent name
   wait_ready && ready=true
   agent="$({ amazon-ssm-agent --version 2>/dev/null || true; } | grep -Eo '[0-9]+(\.[0-9]+)+' | head -n 1 || true)"
-  [ -n "$agent" ] || agent=unknown
+  [[ -n "$agent" ]] || agent=unknown
   # No release.env yet: no one-click deploy has run, so there is no recorded release to report.
   local plan_bff=none plan_web=none
-  if [ -n "$CUR_RELENV" ]; then plan_bff="$CUR_BFF"; plan_web="$CUR_WEB"; fi
+  if [[ -n "$CUR_RELENV" ]]; then plan_bff="$CUR_BFF"; plan_web="$CUR_WEB"; fi
   say "KAWALYS_PLAN bff=$plan_bff web=$plan_web ready=$ready agent=$agent"
   GATE=status
   read_status "$CUR_RELENV"
@@ -257,11 +257,11 @@ fail_after_start() {
   echo "failed after start at gate $GATE: $1"
   gate "$GATE" fail
   say "KAWALYS_FAIL reason=$1"
-  if [ "$MIGRATION_RAN" = yes ]; then
+  if [[ "$MIGRATION_RAN" = "yes" ]]; then
     say "KAWALYS_OWNER_DECISION restore_time=$RP_TIME restore_lsn=$RP_LSN"
     finish owner_decision 1
   fi
-  if [ "$REVERT_ARMED" = yes ]; then
+  if [[ "$REVERT_ARMED" = "yes" ]]; then
     if ! claim rollback; then
       say "KAWALYS_FAIL reason=auto_revert_fired"
       finish rolled_back 1
@@ -323,7 +323,7 @@ run_deploy() {
   local armed
   armed="$(systemctl list-units --all --plain --no-legend --state=active,activating,reloading 'kawalys-deploy-revert-*' </dev/null)" \
     || refuse revert_unit_query_failed
-  [ -z "$armed" ] || refuse earlier_auto_revert_armed
+  [[ -z "$armed" ]] || refuse earlier_auto_revert_armed
   PREV_HEAD="$(repo_git rev-parse HEAD </dev/null)" || refuse repo_unreadable
   [[ "$PREV_HEAD" =~ $SHA_RE ]] || refuse repo_unreadable
   RUN_DIR="$STATE_DIR/runs/$RUN_ID"
@@ -336,12 +336,12 @@ run_deploy() {
 
   # The checkout supplies the compose files and preflight that run as root: only a commit on origin/main.
   GATE=checkout
-  [ -z "$(repo_git status --porcelain </dev/null)" ] || refuse repo_dirty
+  [[ -z "$(repo_git status --porcelain </dev/null)" ]] || refuse repo_dirty
   repo_git fetch --quiet origin </dev/null || refuse fetch_failed
   repo_git merge-base --is-ancestor "$sha" origin/main </dev/null || refuse release_not_on_main
   CHECKED_OUT=yes
   repo_git checkout --quiet --detach "$sha" </dev/null || refuse checkout_failed
-  [ "$(repo_git rev-parse HEAD </dev/null)" = "$sha" ] || refuse head_mismatch
+  [[ "$(repo_git rev-parse HEAD </dev/null)" = "$sha" ]] || refuse head_mismatch
   gate checkout pass
 
   # The candidate stays in the state dir until `up`: a refused run never changes the live release.env.
@@ -365,7 +365,7 @@ run_deploy() {
   GATE=migration_plan
   local f n files=() pending=() actual
   for f in "$REPO"/server/migrations/*.sql; do
-    [ -e "$f" ] || continue
+    [[ -e "$f" ]] || continue
     n="${f##*/}"
     [[ "$n" =~ $MIG_RE ]] || refuse migration_file_name_invalid
     files+=("$n")
@@ -377,19 +377,19 @@ run_deploy() {
   for n in "${files[@]}"; do
     in_list "$n" "${APPLIED[@]}" || pending+=("$n")
   done
-  if [ "$plan" = none ]; then
-    [ "${#pending[@]}" = 0 ] || refuse migration_plan_mismatch
+  if [[ "$plan" = "none" ]]; then
+    [[ "${#pending[@]}" = "0" ]] || refuse migration_plan_mismatch
   else
-    if [ "${#pending[@]}" = 0 ]; then
+    if [[ "${#pending[@]}" = "0" ]]; then
       actual="$(printf '' | sha256sum | cut -d' ' -f1)"
     else
       actual="$(printf '%s\n' "${pending[@]}" | sort | sha256sum | cut -d' ' -f1)"
     fi
-    [ "$actual" = "$plan_hash" ] || refuse migration_plan_mismatch
+    [[ "$actual" = "$plan_hash" ]] || refuse migration_plan_mismatch
   fi
   gate migration_plan pass
 
-  if [ "${#pending[@]}" != 0 ]; then
+  if [[ "${#pending[@]}" != "0" ]]; then
     say "KAWALYS_RESTORE_POINT time=$RP_TIME lsn=$RP_LSN"
     GATE=migrate
     MIGRATION_RAN=yes
@@ -406,8 +406,8 @@ run_deploy() {
   # Time budget (RT's MAX_SECONDS_BEFORE_START): the 15-minute revert must fire, and finish, inside the document's
   # 1500 s execution timeout, so it is armed no later than EXEC_TIMEOUT - REVERT - margin seconds after the start.
   GATE=start
-  if [ "$MIGRATION_RAN" = no ]; then
-    [ "$SECONDS" -le "$MAX_SECONDS_BEFORE_START" ] || refuse too_little_time_left
+  if [[ "$MIGRATION_RAN" = "no" ]]; then
+    [[ "$SECONDS" -le "$MAX_SECONDS_BEFORE_START" ]] || refuse too_little_time_left
     arm_revert
   fi
   # From here the start is under way: any failure goes through fail_after_start (owner decision or rollback).
@@ -419,7 +419,7 @@ run_deploy() {
   GATE=ready
   wait_ready || fail_after_start not_ready
   say "KAWALYS_READY seconds=$READY_SECONDS"
-  if [ "$REVERT_ARMED" = yes ]; then
+  if [[ "$REVERT_ARMED" = "yes" ]]; then
     if ! claim cancel; then
       gate ready fail
       say "KAWALYS_FAIL reason=auto_revert_fired"

@@ -14,7 +14,7 @@ SCRIPT="$HERE/../host/kawalys-deploy.sh"
 TERM_LINE=KAWALYS_DEPLOY_SCRIPT_EOF
 MAX_BYTES=61440
 CHECK=no
-[ "${1:-}" = --check ] && CHECK=yes
+[[ "${1:-}" = "--check" ]] && CHECK=yes
 
 die() { echo "build-documents: $*" >&2; exit 1; }
 grep -qF '{{' "$SCRIPT" && die "kawalys-deploy.sh contains '{{' (SSM would treat it as a parameter)"
@@ -87,8 +87,8 @@ document deploy kawalysDeploy \
 rc=0
 for doc in KawalysDeployPlan.yaml KawalysDeploy.yaml; do
   size="$(wc -c < "$OUT/$doc")"
-  [ "$size" -le "$MAX_BYTES" ] || die "$doc is $size bytes (limit $MAX_BYTES)"
-  if [ "$CHECK" = yes ]; then
+  [[ "$size" -le "$MAX_BYTES" ]] || die "$doc is $size bytes (limit $MAX_BYTES)"
+  if [[ "$CHECK" = "yes" ]]; then
     cmp -s "$OUT/$doc" "$HERE/$doc" || { echo "build-documents: $doc is out of date; run bash deploy/pilot/ssm/build-documents.sh" >&2; rc=1; }
   else
     cp "$OUT/$doc" "$HERE/$doc"
