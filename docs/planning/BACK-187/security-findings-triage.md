@@ -72,6 +72,8 @@ Reachability: **developer workstations and CI only, not the deployed runtime.** 
 
 Recommended single remediation (candidate C-1): one dev-toolchain upgrade PR covering vite 6.4.4+ and vitest 3.2.6+ in `app/` (this also clears tinypool, @vitest/mocker and esbuild), plus a BrowserStack SDK bump or npm overrides at the root. Because vite is a major-version bump, the app's unit, e2e and live e2e suites gate the PR.
 
+**Resolution (BACK-205, 2026-11-29).** `app/`: vite 6.4.6, vitest and coverage-v8 4.1.12 (vitest 3.x still pulled the vulnerable tinypool and @vitest/mocker, so 4.1.12 was needed). Root: npm overrides for simple-git 4.1.0, basic-ftp 6.2.4, parse5 8.1.1, glob 14.0.6 and minimatch 11.0.1. `npm audit` before and after: `app/` 10 to 0, root 16 to 0. **Risk acceptance, `server/`:** glob and minimatch (23 moderate, `npm audit`, in jest and archiver-utils) stay as they are. With glob 14.0.6 and minimatch 11.0.1 overrides in `server/`, `test/db/managed-admin.spec.ts` and `test/governance/governance-parity.spec.ts` failed intermittently with an unhandled "terminating connection due to administrator command" Postgres error (2 of 2 suites in one full run, 1 of 3 isolated runs), while the same suites passed 5 of 5 runs on the unmodified base and 4 of 4 without the overrides. They are dev-only, moderate, and not in either deployed image. Revisit when jest upgrades its own glob.
+
 ## 4. KICS IaC (R1)
 
 | Finding | Locations (on main) | Assessment | Normalized | Disposition |
