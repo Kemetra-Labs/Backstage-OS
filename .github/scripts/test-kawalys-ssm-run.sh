@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Tests for kawalys-ssm-run.sh (BACK-174 S3) with a fake `aws` first on PATH: no AWS call is made.
+# Covers node lookup, the send, the poll, the strict output filter (non-contract and secret-looking lines never reach
+# the log) and the completion rule (KAWALYS_DONE last, this release, the outcome the job expects).
+# Usage: bash .github/scripts/test-kawalys-ssm-run.sh   (exit 0 = all cases pass)
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUN="$HERE/kawalys-ssm-run.sh"
+PASS=0
+FAIL=0
+ok() { PASS=$((PASS + 1)); }
+bad() { FAIL=$((FAIL + 1)); echo "FAIL: $*" >&2; }
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/bin"
+# The fake aws answers from files in $FAKE: node, status, stdout. It records every call in $FAKE/calls.
+cat >"$TMP/bin/aws" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$FAKE/calls"
+case "$*" in
+  *describe-instance-information*)
+    if [ -f "$FAKE/describe_fail" ]; then echo "LEAKED-ERR arn:aws:iam::123456789012:role/x" >&2; exit 254; fi
+    cat "$FAKE/node" ;;
+  *send-command*)
+    if [ -f "$FAKE/send_fail" ]; then echo "LEAKED-ERR AccessDenied arn:aws:ssm:eu-central-1:123456789012:x" >&2; exit 254; fi
+    echo 0123abcd-0123-4567-89ab-0123456789ab ;;
+  *"--query Status"*) cat "$FAKE/status" ;;
+  *StandardOutputContent*) cat "$FAKE/stdout" ;;
+  *) exit 9 ;;
+esac
+EOF
+chmod +x "$TMP/bin/aws"
+
+SHA=0123456789abcdef0123456789abcdef01234567
+OTHER=89abcdef0123456789abcdef0123456789abcdef
+BFF="ghcr.io/kemetra-labs/kawalys-bff@sha256:$(printf 'a%.0s' {1..64})"
+WEB="ghcr.io/kemetra-labs/kawalys-web@sha256:$(printf 'b%.0s' {1..64})"
+GOOD_PLAN="KAWALYS_GATE name=checkout result=pass
+KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0
+KAWALYS_APPLIED name=0001_init.sql
+KAWALYS_APPLIED name=0007_evidence_access_log.sql
+KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00Z lsn=0/16B3748
+KAWALYS_DONE release=$SHA outcome=planned"
+NOISE="docker compose pull: Pulling bff ... done
+KAWALYS_FAIL reason=postgresql://kawalys_migrator:hunter2@db.example/kawalys
+KAWALYS_GATE name=checkout result=pass password=hunter2
+KAWALYS_PLAN bff=ghcr.io/evil/x@sha256:00 web=$WEB ready=true agent=3.3.2746.0
+KAWALYS_SECRET value=abc
+KAWALYS_APPLIED name=../../etc/shadow
+  KAWALYS_READY seconds=3
+KAWALYS_READY seconds=3 token=ghp_abc
+::add-mask::x
+KAWALYS_DONE release=$SHA outcome=planned extra=1"
+
+# run_case <want: ok|fail> <case> <status> <stdout> [VAR=value ...]   sets $OUT (combined output) and $LIVE
+run_case() {
+  local want="$1" name="$2" status="$3" stdout="$4" code; shift 4
+  export FAKE="$TMP/fake-$PASS-$FAIL"; rm -rf "$FAKE"; mkdir -p "$FAKE"
+  LIVE="$FAKE/live"
+  echo "mi-0123456789abcdef0" >"$FAKE/node"
+  echo "$status" >"$FAKE/status"
+  printf '%s\n' "$stdout" >"$FAKE/stdout"
+  echo '{"ReleaseSha":["'"$SHA"'"]}' >"$FAKE/params.json"
+  OUT="$(env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot PARAMS="$FAKE/params.json" \
+    RELEASE_SHA="$SHA" EXPECT_OUTCOME=planned LIMIT=5 INTERVAL=0 LIVE="$LIVE" RUN_ID=42 "$@" bash "$RUN" 2>&1)"
+  code=$?
+  if [[ "$want" == ok ]]; then
+    [[ "$code" -eq 0 && -f "$LIVE/ok" ]] && ok || bad "$name: want success, got exit $code: $OUT"
+  else
+    [[ "$code" -ne 0 && ! -f "$LIVE/ok" && -s "$LIVE/failure.txt" ]] && ok || bad "$name: want failure with failure.txt, got exit $code: $OUT"
+  fi
+}
+no_secret() { # the output and the kept lines never carry what the filter must drop
+  local name="$1" f
+  for f in hunter2 ghp_abc evil 'etc/shadow' 'KAWALYS_SECRET' 'docker compose' 'add-mask' 'extra=1'; do
+    if grep -qF -- "$f" <<<"$OUT" || grep -qF -- "$f" "$LIVE/lines" 2>/dev/null; then bad "$name: '$f' reached the log or the kept lines"; return; fi
+  done
+  ok
+}
+
+# --- success, with noise interleaved -------------------------------------------------------------------------------
+MIXED="$(paste -d'\n' <(printf '%s\n' "$GOOD_PLAN" | head -5) <(printf '%s\n' "$NOISE" | head -5))
+$(printf '%s\n' "$NOISE" | tail -n +6)
+KAWALYS_DONE release=$SHA outcome=planned"
+run_case ok "plan success with noise" Success "$MIXED"
+no_secret "plan success with noise"
+[[ "$(cat "$LIVE/lines")" == "$GOOD_PLAN" ]] && ok || bad "kept lines: want exactly the six contract lines, got: $(cat "$LIVE/lines")"
+grep -q 'send-command.*--document-name KawalysDeployPlan' "$FAKE/calls" && ok || bad "send-command did not name KawalysDeployPlan"
+grep -q 'describe-instance-information.*Key=tag:Role,Values=kawalys-pilot' "$FAKE/calls" && ok || bad "node not looked up by the configured tag"
+[[ "$(cat "$LIVE/status")" == Success ]] && ok || bad "status file: want Success"
+
+run_case ok "deploy success" Success "KAWALYS_GATE name=preflight result=pass
+KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00.123Z lsn=1A/FF00
+KAWALYS_MIGRATED count=1
+KAWALYS_READY seconds=12
+KAWALYS_DONE release=$SHA outcome=deployed" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
+
+# --- completion rule -----------------------------------------------------------------------------------------------
+run_case fail "missing DONE" Success "$(printf '%s\n' "$GOOD_PLAN" | head -5)"
+no_secret "missing DONE"
+run_case fail "DONE not the last kept line" Success "KAWALYS_DONE release=$SHA outcome=planned
+KAWALYS_GATE name=ready result=pass"
+run_case fail "DONE for another release" Success "KAWALYS_DONE release=$OTHER outcome=planned"
+run_case fail "outcome deployed when planned expected" Success "KAWALYS_DONE release=$SHA outcome=deployed"
+run_case fail "rolled back" Failed "KAWALYS_FAIL reason=not_ready
+KAWALYS_ROLLED_BACK bff=$BFF web=$WEB
+KAWALYS_DONE release=$SHA outcome=rolled_back" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
+grep -q '^KAWALYS_ROLLED_BACK ' "$LIVE/lines" && ok || bad "rolled back: the contract lines must still be kept for the ledger"
+[[ "$(cat "$LIVE/status")" == Failed ]] && ok || bad "rolled back: status file must say Failed"
+run_case fail "DONE but the document did not end Success" Failed "KAWALYS_DONE release=$SHA outcome=planned"
+run_case fail "still running at the deadline" InProgress "KAWALYS_GATE name=checkout result=pass" LIMIT=0
+grep -q 'in_doubt' "$LIVE/failure.txt" && ok || bad "still running: failure.txt must say in_doubt"
+
+# --- inputs and node lookup (no command is sent) -------------------------------------------------------------------
+run_case fail "unknown document" Success "$GOOD_PLAN" DOCUMENT=AWS-RunShellScript
+grep -q send-command "$FAKE/calls" 2>/dev/null && bad "unknown document: a command was sent" || ok
+run_case fail "malformed node tag" Success "$GOOD_PLAN" NODE_TAG='Role=x,Values=y'
+run_case fail "malformed release sha" Success "$GOOD_PLAN" RELEASE_SHA=HEAD
+run_case fail "unknown expected outcome" Success "$GOOD_PLAN" EXPECT_OUTCOME=rolled_back
+export FAKE="$TMP/two"; rm -rf "$FAKE"; mkdir -p "$FAKE"; printf 'mi-0123456789abcdef0\tmi-0123456789abcdef1\n' >"$FAKE/node"
+echo Success >"$FAKE/status"; printf '%s\n' "$GOOD_PLAN" >"$FAKE/stdout"; echo '{}' >"$FAKE/params.json"
+env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot PARAMS="$FAKE/params.json" RELEASE_SHA="$SHA" \
+  EXPECT_OUTCOME=planned LIMIT=5 INTERVAL=0 LIVE="$FAKE/live" RUN_ID=42 bash "$RUN" >/dev/null 2>&1 \
+  && bad "two Online nodes: want failure" || ok
+grep -q send-command "$FAKE/calls" && bad "two Online nodes: a command was sent" || ok
+: >"$FAKE/node"; rm -f "$FAKE/calls"
+env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot PARAMS="$FAKE/params.json" RELEASE_SHA="$SHA" \
+  EXPECT_OUTCOME=planned LIMIT=5 INTERVAL=0 LIVE="$FAKE/live" RUN_ID=42 bash "$RUN" >/dev/null 2>&1 \
+  && bad "no Online node: want failure" || ok
+
+# --- agreed token allowlist (contract S1-S3): other gate names and fail reasons are dropped --------------------------
+run_case ok "unknown gate name and fail reason dropped" Success "KAWALYS_GATE name=checkout result=pass
+KAWALYS_GATE name=made_up result=pass
+KAWALYS_FAIL reason=something_else
+KAWALYS_DONE release=$SHA outcome=planned"
+[[ "$(cat "$LIVE/lines")" == "KAWALYS_GATE name=checkout result=pass
+KAWALYS_DONE release=$SHA outcome=planned" ]] && ok || bad "allowlist: unknown tokens kept: $(cat "$LIVE/lines")"
+for G in lock params host checkout preflight pull migration_plan migrate start ready status; do
+  run_case ok "gate name $G kept" Success "KAWALYS_GATE name=$G result=pass
+KAWALYS_DONE release=$SHA outcome=planned"
+done
+for R in admin_credentials_present auto_revert_fired auto_revert_not_armed bff_image_invalid checkout_failed \
+  current_digests_invalid database_ahead_of_release earlier_auto_revert_armed fetch_failed head_mismatch \
+  host_contract_files_missing host_contract_invalid host_tool_missing lock_busy migrate_failed migration_file_name_invalid \
+  migration_plan_invalid migration_plan_mismatch migrator_env_invalid migrator_env_missing mode_invalid not_ready \
+  preflight_failed pull_failed release_env_write_failed release_not_on_main release_sha_invalid repo_dirty repo_unreadable \
+  revert_unit_query_failed rollback_failed rollback_not_ready site_address_invalid status_failed status_output_invalid \
+  too_little_time_left unexpected_error up_failed web_image_invalid; do
+  run_case fail "fail reason $R" Failed "KAWALYS_FAIL reason=$R
+KAWALYS_DONE release=$SHA outcome=refused"
+  grep -qx "KAWALYS_FAIL reason=$R" "$LIVE/lines" && ok || bad "fail reason $R was not kept"
+done
+
+# --- S2 failure sequences: kept for the ledger, never a successful deploy ------------------------------------------
+run_case fail "rollback that did not get ready" Failed "KAWALYS_ROLLED_BACK bff=$BFF web=$WEB
+KAWALYS_FAIL reason=rollback_not_ready
+KAWALYS_DONE release=$SHA outcome=rolled_back" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
+[[ "$(wc -l <"$LIVE/lines")" -eq 3 ]] && ok || bad "rollback_not_ready: all three lines must be kept"
+run_case fail "owner_decision without an OWNER_DECISION line" Failed "KAWALYS_FAIL reason=unexpected_error
+KAWALYS_DONE release=$SHA outcome=owner_decision" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
+grep -qx "KAWALYS_DONE release=$SHA outcome=owner_decision" "$LIVE/lines" && ok || bad "owner_decision: DONE line not kept"
+run_case ok "plan of a host without release.env" Success "KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0
+KAWALYS_DONE release=$SHA outcome=planned"
+grep -q '^KAWALYS_PLAN bff=none web=none' "$LIVE/lines" && ok || bad "bff=none web=none was not kept"
+
+# --- a failed gate fails the plan even when it ends planned ---------------------------------------------------------
+run_case fail "plan with a failed gate" Success "KAWALYS_GATE name=checkout result=pass
+KAWALYS_GATE name=host result=fail
+KAWALYS_DONE release=$SHA outcome=planned"
+
+# --- AWS CLI errors and the node id never reach the log ------------------------------------------------------------
+run_case ok "the node id is not printed" Success "$GOOD_PLAN"
+grep -qF mi-0123456789abcdef0 <<<"$OUT" && bad "the managed node id reached the log" || ok
+export FAKE="$TMP/err"
+for MODE in describe_fail send_fail; do
+  rm -rf "$FAKE"; mkdir -p "$FAKE"; echo mi-0123456789abcdef0 >"$FAKE/node"; echo Success >"$FAKE/status"
+  printf '%s\n' "$GOOD_PLAN" >"$FAKE/stdout"; echo '{}' >"$FAKE/params.json"; : >"$FAKE/$MODE"
+  OUT="$(env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot PARAMS="$FAKE/params.json" RELEASE_SHA="$SHA" \
+    EXPECT_OUTCOME=planned LIMIT=5 INTERVAL=0 LIVE="$FAKE/live" RUN_ID=42 bash "$RUN" 2>&1)" && bad "$MODE: want failure" || ok
+  grep -qF LEAKED-ERR <<<"$OUT" && bad "$MODE: the AWS CLI error reached the log: $OUT" || ok
+  grep -qF LEAKED-ERR "$FAKE/live/failure.txt" && bad "$MODE: the AWS CLI error reached failure.txt" || ok
+done
+
+echo "test-kawalys-ssm-run: $PASS passed, $FAIL failed"
+[[ "$FAIL" -eq 0 ]]

@@ -1,0 +1,531 @@
+# Deploy Kawalys (BACK-174 S3): one-click, approval-gated deploy of one release SHA to the single Kawalys pilot host.
+# Owner setup (environments, variables, IAM roles, hybrid activation): docs/DEPLOY-KAWALYS.md. Until the owner does it
+# (S5, after Release 7 and BACK-128) every run stops at the first step that needs a variable: it fails closed.
+#
+# preflight (GitHub only, no AWS, no id-token): the SHA is on main; the required check `Playwright (chromium + webkit)`
+#   passed on that exact SHA in a ci.yml push/workflow_dispatch run (kawalys-ci-check-gate.cjs); an Images run built it;
+#   both image digests are resolved; the release's migration list and a planned ledger are recorded.
+# plan (environment kawalys-plan, no reviewer): assumes the read-only plan role through GitHub OIDC (no stored keys)
+#   and runs the owner-uploaded SSM document KawalysDeployPlan; admits migrations (deploy-admission.mjs).
+# deploy (mode=deploy only; environment kawalys-pilot, owner approval): assumes the deploy role and runs KawalysDeploy.
+#
+# The SSM documents are the security boundary on the host (S2). This public log and the ledgers carry only the strict
+# KAWALYS_* contract lines (kawalys-ssm-run.sh). Every input reaches scripts through env:, never inline in run:.
+# Provenance: ADAPTED from Kemetra-Labs/Retail-Tower-Erp .github/workflows/deploy-console-lab.yml and deploy-lab.yml
+# (origin/main): two-stage shape, main-only guard, fail-closed variables, environment read-back, ledgers. No Retail
+# Tower name, role or ARN. One file name from day one: the IAM trust policies pin job_workflow_ref to this file (RT #173).
+name: Deploy Kawalys
+
+"on":
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Release commit on main (40 lowercase hex) whose CI passed and whose images were built by Images
+        required: true
+        type: string
+      mode:
+        description: dry-run (preflight and plan only) or deploy (plan, then deploy after the owner approves kawalys-pilot)
+        required: true
+        type: choice
+        options:
+          - dry-run
+          - deploy
+        default: dry-run
+
+permissions: {}
+
+concurrency:
+  group: deploy-kawalys
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: preflight (CI on the exact SHA, images, digests, planned ledger)
+    # No job-level `if`: a dispatch from any other ref must FAIL in the first step, not skip green.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      bff_image: ${{ steps.digests.outputs.bff_image }}
+      web_image: ${{ steps.digests.outputs.web_image }}
+      environment_gate: ${{ steps.ledger.outputs.environment_gate }}
+      pr: ${{ steps.ancestry.outputs.pr }}
+    steps:
+      - name: Guard (main only, validated inputs)
+        env:
+          RUN_REF: ${{ github.ref }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "release_sha must be 40 lowercase hex"
+          case "$MODE" in dry-run | deploy) ;; *) fail "mode must be dry-run or deploy" ;; esac
+
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The release SHA is on main
+        id: ancestry
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          git cat-file -e "${RELEASE_SHA}^{commit}" 2>/dev/null || fail "$RELEASE_SHA is not a commit of this repository"
+          git merge-base --is-ancestor "$RELEASE_SHA" HEAD || fail "$RELEASE_SHA is not on main"
+          # Squash merges end their subject with (#N); used only to label the ledger and the Jira comment.
+          PR="$(git log -1 --format=%s "$RELEASE_SHA" | sed -nE 's/.*\(#([0-9]{1,6})\)$/\1/p')"
+          echo "pr=${PR:-none}" >> "$GITHUB_OUTPUT"
+
+      - name: Required check passed on the exact SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          E="$RUNNER_TEMP/ci-evidence"
+          mkdir -p "$E"
+          gh api --paginate "repos/$REPO/commits/$RELEASE_SHA/check-runs?filter=all&per_page=100" \
+            --jq '.check_runs[] | {id, name, status, conclusion, slug: .app.slug, started_at, head_sha, details_url}' \
+            | jq -s . > "$E/checks.json" || fail "cannot read the check runs of $RELEASE_SHA"
+          gh api --paginate "repos/$REPO/actions/runs?head_sha=$RELEASE_SHA&per_page=100" \
+            --jq '.workflow_runs[] | {id, path, event, head_branch, head_sha, repository: .repository.full_name, head_repository: .head_repository.full_name}' \
+            | jq -s . > "$E/runs.json" || fail "cannot read the workflow runs of $RELEASE_SHA"
+          : > "$E/jobs.ndjson"
+          for ID in $(jq -r '.[] | select(.path == ".github/workflows/ci.yml") | .id' "$E/runs.json"); do
+            [[ "$ID" =~ ^[0-9]+$ ]] || fail "unexpected run id"
+            gh api --paginate "repos/$REPO/actions/runs/$ID/jobs?filter=all&per_page=100" \
+              --jq '.jobs[] | {id, run_id, name, status, conclusion, head_sha, check_run_url}' >> "$E/jobs.ndjson" \
+              || fail "cannot read the jobs of run $ID"
+          done
+          jq -s . "$E/jobs.ndjson" > "$E/jobs.json"
+          node .github/scripts/kawalys-ci-check-gate.cjs --checks "$E/checks.json" --runs "$E/runs.json" \
+            --jobs "$E/jobs.json" --sha "$RELEASE_SHA" --repo "$REPO"
+
+      - name: Images built this SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          RUNS="$(gh api "repos/$REPO/actions/workflows/images.yml/runs?head_sha=$RELEASE_SHA&branch=main&event=workflow_dispatch&status=success&per_page=100")" \
+            || fail "cannot read the Images runs of $RELEASE_SHA"
+          N="$(jq --arg sha "$RELEASE_SHA" --arg repo "$REPO" '[.workflow_runs[] | select(.path == ".github/workflows/images.yml"
+            and .head_sha == $sha and .head_branch == "main" and .event == "workflow_dispatch" and .conclusion == "success"
+            and .repository.full_name == $repo and .head_repository.full_name == $repo)] | length' <<<"$RUNS")"
+          [ "$N" -ge 1 ] || fail "no successful Images run on main for $RELEASE_SHA: dispatch Images on that commit first"
+
+      # The :<sha> tag is mutable; the digest captured here is what plan and deploy use. Images carry provenance and an
+      # SBOM, so the tag names an index: its digest (not a per-platform one) is the reference. The digest is the sha256
+      # of the manifest bytes the registry returns, and must equal the registry's Docker-Content-Digest header.
+      - name: Resolve the image digests (anonymous GHCR read)
+        id: digests
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          ACCEPT='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
+          for NAME in bff web; do
+            REPO_PATH="kemetra-labs/kawalys-$NAME"
+            TOKEN="$(curl -sSf --max-time 20 "https://ghcr.io/token?scope=repository:$REPO_PATH:pull" | jq -er .token)" \
+              || fail "no anonymous GHCR token for $REPO_PATH (is the package public?)"
+            echo "::add-mask::$TOKEN"
+            curl -sSf --max-time 30 -D "$RUNNER_TEMP/$NAME.headers" -o "$RUNNER_TEMP/$NAME.manifest" \
+              -H "Authorization: Bearer $TOKEN" -H "Accept: $ACCEPT" \
+              "https://ghcr.io/v2/$REPO_PATH/manifests/$RELEASE_SHA" || fail "ghcr.io/$REPO_PATH:$RELEASE_SHA not found"
+            DIGEST="sha256:$(sha256sum "$RUNNER_TEMP/$NAME.manifest" | cut -d' ' -f1)"
+            HEADER="$(tr -d '\r' < "$RUNNER_TEMP/$NAME.headers" | sed -nE 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p' | tail -n 1)"
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$HEADER" == "$DIGEST" ]] \
+              || fail "ghcr.io/$REPO_PATH:$RELEASE_SHA: the manifest digest does not match the registry's"
+            echo "${NAME}_image=ghcr.io/$REPO_PATH@$DIGEST" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Read back the kawalys-pilot environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if OUT="$(gh api "repos/$REPO/environments/kawalys-pilot" 2>&1)"; then
+            jq '{status: "present", reviewers: ([.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length)}' \
+              <<<"$OUT" > "$RUNNER_TEMP/environment.json"
+          else
+            echo '{"status":"not-visible","reviewers":0}' > "$RUNNER_TEMP/environment.json"
+          fi
+
+      - name: Write the planned ledger
+        id: ledger
+        env:
+          MODE: ${{ inputs.mode }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          PR: ${{ steps.ancestry.outputs.pr }}
+          BFF_IMAGE: ${{ steps.digests.outputs.bff_image }}
+          WEB_IMAGE: ${{ steps.digests.outputs.web_image }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          GATE="$(jq -r 'if .status == "present" and .reviewers >= 1 then "reviewed" else "unverified" end' \
+            "$RUNNER_TEMP/environment.json" 2>/dev/null || echo unverified)"
+          git ls-tree --name-only "$RELEASE_SHA" server/migrations/ | sed 's#.*/##' | grep -E '\.sql$' | LC_ALL=C sort \
+            > "$RUNNER_TEMP/migrations.txt" || true
+          mkdir -p "$RUNNER_TEMP/plan"
+          jq -n --arg mode "$MODE" --arg sha "$RELEASE_SHA" --arg pr "$PR" --arg bff "$BFF_IMAGE" --arg web "$WEB_IMAGE" \
+            --arg actor "$ACTOR" --arg run "$RUN_URL" --arg gate "$GATE" --rawfile mig "$RUNNER_TEMP/migrations.txt" '{
+              schemaVersion: 1, kind: "kawalys-deploy-planned-ledger", mode: $mode, outcome: "planned",
+              releaseSha: $sha, pr: $pr, actor: $actor, runUrl: $run, generatedAt: (now | todate),
+              images: {bff: $bff, web: $web}, requiredCheck: "pass", imagesRun: "pass", environmentGate: $gate,
+              releaseMigrations: ($mig | split("\n") | map(select(length > 0)))
+            }' > "$RUNNER_TEMP/plan/planned-ledger.json"
+          {
+            echo "## Deploy Kawalys preflight ($MODE)"
+            echo
+            echo "Release $RELEASE_SHA (PR $PR). Required check: pass. Images run: pass. kawalys-pilot gate: $GATE."
+            echo
+            echo '```'
+            echo "$BFF_IMAGE"
+            echo "$WEB_IMAGE"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "environment_gate=$GATE" >> "$GITHUB_OUTPUT"
+          if [ "$MODE" = deploy ] && [ "$GATE" != reviewed ]; then
+            echo "::error::deploy refused: kawalys-pilot was not read back with a required reviewer"
+            exit 1
+          fi
+
+      - name: Upload the planned ledger
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: deploy-kawalys-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan/
+          if-no-files-found: warn
+          retention-days: 90
+
+  plan:
+    name: plan (kawalys-plan, OIDC, SSM KawalysDeployPlan, migration admission)
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kawalys-plan
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      migration_plan: ${{ steps.admission.outputs.migration_plan }}
+    steps:
+      - name: Guard (main only, verified preflight)
+        env:
+          RUN_REF: ${{ github.ref }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          BFF_IMAGE: ${{ needs.preflight.outputs.bff_image }}
+          WEB_IMAGE: ${{ needs.preflight.outputs.web_image }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "release_sha must be 40 lowercase hex"
+          [[ "$BFF_IMAGE" =~ ^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$ ]] || fail "preflight did not resolve the bff digest"
+          [[ "$WEB_IMAGE" =~ ^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$ ]] || fail "preflight did not resolve the web digest"
+
+      # Fails closed until the owner sets the non-secret variables. Runs before any token is requested.
+      - name: Check the plan variables (fail closed when unset)
+        env:
+          ROLE_ARN: ${{ vars.KAWALYS_PLAN_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          NODE_TAG: ${{ vars.KAWALYS_SSM_NODE_TAG }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [[ "${ROLE_ARN:-}" =~ ^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$ ]] \
+            || fail "KAWALYS_PLAN_ROLE_ARN is unset or not an IAM role ARN: the plan stays off (docs/DEPLOY-KAWALYS.md)"
+          [[ "${REGION:-}" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || fail "AWS_REGION is unset or not a region name"
+          [[ "${NODE_TAG:-}" =~ ^[A-Za-z0-9_.:/-]{1,64}=[A-Za-z0-9_.:/-]{1,64}$ ]] || fail "KAWALYS_SSM_NODE_TAG is unset or not Key=Value"
+
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Checkout the release migrations
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.release_sha }}
+          path: release
+          sparse-checkout: server/migrations
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Print the OIDC claims (non-secret, informational)
+        run: |
+          set -euo pipefail
+          [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] \
+            || { echo "::error::no OIDC request variables: the job needs id-token: write"; exit 1; }
+          echo "::add-mask::$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          RESPONSE="$(curl --silent --show-error --fail --max-time 20 \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")" || { echo "::error::the OIDC token request failed"; exit 1; }
+          TOKEN="$(jq -er .value <<<"$RESPONSE" 2>/dev/null)" || { echo "::error::the OIDC response held no token"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          printf '%s' "$TOKEN" | node .github/scripts/kawalys-oidc-claims.cjs --environment kawalys-plan --summary "$GITHUB_STEP_SUMMARY" \
+            || echo "::warning::a claim differs from the trust design; see the step summary (AWS STS still decides)"
+
+      - name: Assume the plan role (GitHub OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.KAWALYS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: kawalys-plan-${{ github.run_id }}
+          role-duration-seconds: 1800
+
+      - name: Run KawalysDeployPlan
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          NODE_TAG: ${{ vars.KAWALYS_SSM_NODE_TAG }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          export LIVE="$RUNNER_TEMP/plan-live" DOCUMENT=KawalysDeployPlan EXPECT_OUTCOME=planned LIMIT=600 INTERVAL=10
+          mkdir -p "$LIVE"
+          jq -n --arg s "$RELEASE_SHA" '{ReleaseSha: [$s]}' > "$LIVE/params.json"
+          PARAMS="$LIVE/params.json" bash .github/scripts/kawalys-ssm-run.sh
+
+      - name: Admit the pending migrations
+        id: admission
+        run: |
+          set -euo pipefail
+          LIVE="$RUNNER_TEMP/plan-live"
+          sed -n 's/^KAWALYS_APPLIED name=//p' "$LIVE/lines" > "$LIVE/applied.txt"
+          PLAN="$(node .github/scripts/deploy-admission.mjs --classifier server/src/db/migration-risk.ts \
+            --applied "$LIVE/applied.txt" --migrations-dir release/server/migrations)"
+          [[ "$PLAN" =~ ^(none|additive:[0-9a-f]{64})$ ]] || { echo "::error::admission gave no plan"; exit 1; }
+          echo "$PLAN" > "$LIVE/migration-plan.txt"
+          echo "migration_plan=$PLAN" >> "$GITHUB_OUTPUT"
+
+      - name: Write the plan ledger
+        if: always()
+        env:
+          MODE: ${{ inputs.mode }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          BFF_IMAGE: ${{ needs.preflight.outputs.bff_image }}
+          WEB_IMAGE: ${{ needs.preflight.outputs.web_image }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          LIVE="$RUNNER_TEMP/plan-live"
+          OUT="$RUNNER_TEMP/plan-ledger"
+          mkdir -p "$LIVE" "$OUT"
+          touch "$LIVE/lines" "$LIVE/failure.txt" "$LIVE/migration-plan.txt"
+          jq -n --arg mode "$MODE" --arg sha "$RELEASE_SHA" --arg bff "$BFF_IMAGE" --arg web "$WEB_IMAGE" --arg run "$RUN_URL" \
+            --rawfile lines "$LIVE/lines" --rawfile failure "$LIVE/failure.txt" --rawfile plan "$LIVE/migration-plan.txt" '
+            def kv: split(" ")[1:] | map(capture("^(?<key>[^=]+)=(?<value>.*)$")) | from_entries;
+            ($lines | split("\n") | map(select(length > 0))) as $all
+            | {
+                schemaVersion: 1, kind: "kawalys-deploy-plan-ledger", mode: $mode, releaseSha: $sha, runUrl: $run,
+                generatedAt: (now | todate), candidate: {bff: $bff, web: $web},
+                current: ([$all[] | select(startswith("KAWALYS_PLAN ")) | kv] | first),
+                applied: [$all[] | select(startswith("KAWALYS_APPLIED ")) | kv | .name],
+                restorePointInfo: ([$all[] | select(startswith("KAWALYS_RESTORE_POINT ")) | kv] | first),
+                gates: [$all[] | select(startswith("KAWALYS_GATE ")) | kv],
+                migrationPlan: ($plan | rtrimstr("\n") | if . == "" then null else . end),
+                failure: ($failure | rtrimstr("\n") | if . == "" then null else . end)
+              }
+            | .imagesChange = {bff: (.current.bff != $bff), web: (.current.web != $web)}' > "$OUT/plan-ledger.json"
+          {
+            echo "## Deploy Kawalys plan"
+            echo
+            echo '```'
+            cat "$LIVE/lines"
+            echo '```'
+            echo "Migration plan: $(cat "$LIVE/migration-plan.txt" 2>/dev/null || true)"
+            if [ -s "$LIVE/failure.txt" ]; then echo; echo "Failure: $(cat "$LIVE/failure.txt")"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the plan ledger
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: deploy-kawalys-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan-ledger/
+          if-no-files-found: warn
+          retention-days: 90
+
+  deploy:
+    name: deploy (kawalys-pilot approval, OIDC, SSM KawalysDeploy)
+    needs: [preflight, plan]
+    if: inputs.mode == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: kawalys-pilot
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Guard (main only, deploy mode, verified plan)
+        env:
+          RUN_REF: ${{ github.ref }}
+          MODE: ${{ inputs.mode }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          BFF_IMAGE: ${{ needs.preflight.outputs.bff_image }}
+          WEB_IMAGE: ${{ needs.preflight.outputs.web_image }}
+          ENVIRONMENT_GATE: ${{ needs.preflight.outputs.environment_gate }}
+          MIGRATION_PLAN: ${{ needs.plan.outputs.migration_plan }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [ "$RUN_REF" = "refs/heads/main" ] || fail "must be dispatched from refs/heads/main"
+          [ "$MODE" = deploy ] || fail "the deploy job runs only when mode=deploy"
+          [ "$ENVIRONMENT_GATE" = reviewed ] || fail "preflight did not read back kawalys-pilot with a required reviewer"
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "release_sha must be 40 lowercase hex"
+          [[ "$BFF_IMAGE" =~ ^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$ ]] || fail "no verified bff digest"
+          [[ "$WEB_IMAGE" =~ ^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$ ]] || fail "no verified web digest"
+          [[ "$MIGRATION_PLAN" =~ ^(none|additive:[0-9a-f]{64})$ ]] || fail "no admitted migration plan"
+
+      - name: Check the deploy variables (fail closed when unset)
+        env:
+          ROLE_ARN: ${{ vars.KAWALYS_DEPLOY_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          NODE_TAG: ${{ vars.KAWALYS_SSM_NODE_TAG }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [[ "${ROLE_ARN:-}" =~ ^arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,128}$ ]] \
+            || fail "KAWALYS_DEPLOY_ROLE_ARN is unset or not an IAM role ARN: the deploy stays off (docs/DEPLOY-KAWALYS.md)"
+          [[ "${REGION:-}" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || fail "AWS_REGION is unset or not a region name"
+          [[ "${NODE_TAG:-}" =~ ^[A-Za-z0-9_.:/-]{1,64}=[A-Za-z0-9_.:/-]{1,64}$ ]] || fail "KAWALYS_SSM_NODE_TAG is unset or not Key=Value"
+
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Print the OIDC claims (non-secret, informational)
+        run: |
+          set -euo pipefail
+          [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] \
+            || { echo "::error::no OIDC request variables: the job needs id-token: write"; exit 1; }
+          echo "::add-mask::$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          RESPONSE="$(curl --silent --show-error --fail --max-time 20 \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")" || { echo "::error::the OIDC token request failed"; exit 1; }
+          TOKEN="$(jq -er .value <<<"$RESPONSE" 2>/dev/null)" || { echo "::error::the OIDC response held no token"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          printf '%s' "$TOKEN" | node .github/scripts/kawalys-oidc-claims.cjs --environment kawalys-pilot --summary "$GITHUB_STEP_SUMMARY" \
+            || echo "::warning::a claim differs from the trust design; see the step summary (AWS STS still decides)"
+
+      - name: Assume the deploy role (GitHub OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.KAWALYS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: kawalys-deploy-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      # Polls for 30 minutes: KawalysDeploy's executionTimeout (S2) must stay below that, or the run ends in_doubt.
+      - name: Run KawalysDeploy
+        id: ssm
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          BFF_IMAGE: ${{ needs.preflight.outputs.bff_image }}
+          WEB_IMAGE: ${{ needs.preflight.outputs.web_image }}
+          MIGRATION_PLAN: ${{ needs.plan.outputs.migration_plan }}
+          NODE_TAG: ${{ vars.KAWALYS_SSM_NODE_TAG }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          export LIVE="$RUNNER_TEMP/deploy-live" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed LIMIT=1800 INTERVAL=15
+          mkdir -p "$LIVE"
+          jq -n --arg s "$RELEASE_SHA" --arg b "$BFF_IMAGE" --arg w "$WEB_IMAGE" --arg m "$MIGRATION_PLAN" \
+            '{ReleaseSha: [$s], BffImage: [$b], WebImage: [$w], MigrationPlan: [$m]}' > "$LIVE/params.json"
+          PARAMS="$LIVE/params.json" bash .github/scripts/kawalys-ssm-run.sh
+
+      # Built only from the strict KAWALYS_* lines. No secrets; no Jira token in CI: the comment is pasted by hand.
+      - name: Write the live ledger and the Jira comment
+        if: always()
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          PR: ${{ needs.preflight.outputs.pr }}
+          BFF_IMAGE: ${{ needs.preflight.outputs.bff_image }}
+          WEB_IMAGE: ${{ needs.preflight.outputs.web_image }}
+          MIGRATION_PLAN: ${{ needs.plan.outputs.migration_plan }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SSM_OUTCOME: ${{ steps.ssm.outcome }}
+        run: |
+          set -euo pipefail
+          LIVE="$RUNNER_TEMP/deploy-live"
+          OUT="$RUNNER_TEMP/deploy-ledger"
+          mkdir -p "$LIVE" "$OUT"
+          touch "$LIVE/lines" "$LIVE/failure.txt"
+          if [ ! -s "$LIVE/failure.txt" ] && [ "$SSM_OUTCOME" != success ]; then
+            echo "the job stopped before or during the SSM run (step outcome: ${SSM_OUTCOME:-not-run})" > "$LIVE/failure.txt"
+          fi
+          jq -n --arg sha "$RELEASE_SHA" --arg pr "$PR" --arg bff "$BFF_IMAGE" --arg web "$WEB_IMAGE" --arg mig "$MIGRATION_PLAN" \
+            --arg actor "$ACTOR" --arg run "$RUN_URL" --rawfile lines "$LIVE/lines" --rawfile failure "$LIVE/failure.txt" '
+            def kv: split(" ")[1:] | map(capture("^(?<key>[^=]+)=(?<value>.*)$")) | from_entries;
+            ($lines | split("\n") | map(select(length > 0))) as $all
+            | def one($p): [$all[] | select(startswith($p + " ")) | kv] | first;
+            ($failure | rtrimstr("\n")) as $f
+            | (one("KAWALYS_DONE")) as $done
+            | {
+                schemaVersion: 1, kind: "kawalys-deploy-live-ledger", mode: "deploy", releaseSha: $sha, pr: $pr,
+                actor: $actor, runUrl: $run, generatedAt: (now | todate), images: {bff: $bff, web: $web},
+                migrationPlan: $mig,
+                outcome: (if $f == "" and $done.outcome == "deployed" then "deployed"
+                          elif $done.outcome != null then $done.outcome
+                          elif ($f | startswith("KawalysDeploy: in_doubt")) then "in_doubt" else "failed" end),
+                gates: [$all[] | select(startswith("KAWALYS_GATE ")) | kv],
+                restorePoint: one("KAWALYS_RESTORE_POINT"), migrated: one("KAWALYS_MIGRATED"), ready: one("KAWALYS_READY"),
+                rolledBack: one("KAWALYS_ROLLED_BACK"), ownerDecision: one("KAWALYS_OWNER_DECISION"), fail: one("KAWALYS_FAIL"),
+                failure: (if $f == "" then null else $f end)
+              }' > "$OUT/ledger.json"
+          OUTCOME="$(jq -r .outcome "$OUT/ledger.json")"
+          RESTORE="$(jq -r 'if .restorePoint then "time=\(.restorePoint.time) lsn=\(.restorePoint.lsn)" else "none taken" end' "$OUT/ledger.json")"
+          MIGRATED="$(jq -r '.migrated.count // "0"' "$OUT/ledger.json")"
+          {
+            echo "## Deploy Kawalys: $(tr '[:lower:]' '[:upper:]' <<<"$OUTCOME")"
+            echo
+            echo '```'
+            cat "$LIVE/lines"
+            echo '```'
+            if [ -s "$LIVE/failure.txt" ]; then echo; echo "Failure: $(cat "$LIVE/failure.txt")"; fi
+            echo
+            echo "### Jira comment (paste into the release ticket)"
+            echo
+            echo '```'
+            echo "Kawalys deploy $OUTCOME"
+            echo "PR: #$PR"
+            echo "Release SHA: $RELEASE_SHA"
+            echo "BFF: $BFF_IMAGE"
+            echo "Web: $WEB_IMAGE"
+            echo "Migrations: plan $MIGRATION_PLAN, applied $MIGRATED"
+            echo "Restore point: $RESTORE"
+            echo "Outcome: $OUTCOME"
+            echo "Run: $RUN_URL"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the live ledger
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: deploy-kawalys-live-${{ github.run_id }}
+          path: ${{ runner.temp }}/deploy-ledger/
+          if-no-files-found: warn
+          retention-days: 90

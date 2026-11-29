@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Runs ONE owner-uploaded Kawalys SSM document on the single Online Kawalys node (BACK-174 S3).
+# Provenance: ADAPTED from Kemetra-Labs/Retail-Tower-Erp .github/release/ssm-run.sh (origin/main, RT-1031): the same
+# send, poll and strict-output logic, with Kawalys names and a stricter filter. No Retail Tower name, role or ARN.
+#
+# Inputs (environment, set by the workflow step; none is a secret):
+#   DOCUMENT        KawalysDeployPlan | KawalysDeploy
+#   NODE_TAG        Key=Value of the owner-set tag that finds the node (vars.KAWALYS_SSM_NODE_TAG)
+#   PARAMS          a file holding the document parameters as JSON
+#   RELEASE_SHA     the 40-hex release; EXPECT_OUTCOME planned | deployed (the only successful outcomes)
+#   LIMIT, INTERVAL seconds to poll and between polls; LIVE the result directory; RUN_ID for the command comment
+#
+# The raw SSM output never reaches the public log. A line is kept only when it is one of the contract lines
+# (deploy-contract S1-S3, "Output contract") AND every value has that key's exact shape, so a value such as a database
+# URL can never pass. Writes $LIVE/status, $LIVE/lines (kept lines) and, only when the document ended Success and its
+# last kept line is `KAWALYS_DONE release=<RELEASE_SHA> outcome=<EXPECT_OUTCOME>`, $LIVE/ok. Any failure is recorded
+# in $LIVE/failure.txt and exits 1. A poll that ends while the command still runs is recorded as in_doubt: the host may
+# still be deploying.
+set -euo pipefail
+
+: "${DOCUMENT:?}" "${NODE_TAG:?}" "${PARAMS:?}" "${RELEASE_SHA:?}" "${EXPECT_OUTCOME:?}" "${LIMIT:?}" "${INTERVAL:?}" "${LIVE:?}" "${RUN_ID:?}"
+mkdir -p "$LIVE"
+rm -f "$LIVE/ok" "$LIVE/failure.txt"
+fail() { echo "::error::$DOCUMENT: $*"; echo "$DOCUMENT: $*" >"$LIVE/failure.txt"; exit 1; }
+
+[[ "$DOCUMENT" =~ ^(KawalysDeployPlan|KawalysDeploy)$ ]] || fail "unknown document"
+[[ "$NODE_TAG" =~ ^[A-Za-z0-9_.:/-]{1,64}=[A-Za-z0-9_.:/-]{1,64}$ ]] || fail "NODE_TAG must be Key=Value"
+[[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "RELEASE_SHA must be 40 lowercase hex"
+[[ "$EXPECT_OUTCOME" =~ ^(planned|deployed)$ ]] || fail "EXPECT_OUTCOME must be planned or deployed"
+[[ "$LIMIT" =~ ^[0-9]+$ && "$INTERVAL" =~ ^[0-9]+$ ]] || fail "LIMIT and INTERVAL must be whole seconds"
+[[ "$RUN_ID" =~ ^[0-9]+$ ]] || fail "RUN_ID must be a number"
+[ -f "$PARAMS" ] || fail "no parameters file"
+
+# --- the strict output filter --------------------------------------------------------------------------------------
+DIGEST_BFF='ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}'
+DIGEST_WEB='ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}'
+ISO='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z'
+LSN='[0-9A-F]{1,8}/[0-9A-F]{1,8}'
+# Gate names and fail reasons are the tokens the host scripts (S2, the trust boundary) define; any other is dropped.
+GATES='(lock|params|host|checkout|preflight|pull|migration_plan|migrate|start|ready|status)'
+REASONS='(admin_credentials_present|auto_revert_fired|auto_revert_not_armed|bff_image_invalid|checkout_failed'
+REASONS+='|current_digests_invalid|database_ahead_of_release|earlier_auto_revert_armed|fetch_failed|head_mismatch'
+REASONS+='|host_contract_files_missing|host_contract_invalid|host_tool_missing|lock_busy|migrate_failed'
+REASONS+='|migration_file_name_invalid|migration_plan_invalid|migration_plan_mismatch|migrator_env_invalid'
+REASONS+='|migrator_env_missing|mode_invalid|not_ready|preflight_failed|pull_failed|release_env_write_failed'
+REASONS+='|release_not_on_main|release_sha_invalid|repo_dirty|repo_unreadable|revert_unit_query_failed|rollback_failed'
+REASONS+='|rollback_not_ready|site_address_invalid|status_failed|status_output_invalid|too_little_time_left'
+REASONS+='|unexpected_error|up_failed|web_image_invalid)'
+CONTRACT='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
+ALLOWED=(
+  "^KAWALYS_GATE name=$GATES result=(pass|fail)\$"
+  "^KAWALYS_PLAN bff=($DIGEST_BFF|none) web=($DIGEST_WEB|none) ready=(true|false) agent=[0-9]{1,6}(\.[0-9]{1,6}){1,3}\$"
+  "^KAWALYS_APPLIED name=[0-9]{4}_[a-z0-9_]{1,80}\.sql\$"
+  "^KAWALYS_RESTORE_POINT time=$ISO lsn=$LSN\$"
+  "^KAWALYS_MIGRATED count=[0-9]{1,4}\$"
+  "^KAWALYS_READY seconds=[0-9]{1,5}\$"
+  "^KAWALYS_ROLLED_BACK bff=$DIGEST_BFF web=$DIGEST_WEB\$"
+  "^KAWALYS_OWNER_DECISION restore_time=$ISO restore_lsn=$LSN\$"
+  "^KAWALYS_FAIL reason=$REASONS\$"
+  "^KAWALYS_DONE release=[0-9a-f]{40} outcome=(planned|deployed|rolled_back|refused|owner_decision)\$"
+)
+keep_line() {
+  local line="$1" re
+  [ "${#line}" -le 300 ] && [[ "$line" =~ $CONTRACT ]] || return 1
+  for re in "${ALLOWED[@]}"; do [[ "$line" =~ $re ]] && return 0; done
+  return 1
+}
+filter_output() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    if keep_line "$line"; then printf '%s\n' "$line"; fi
+  done
+}
+
+# --- one Online node, found by its owner-set tag ------------------------------------------------------------------
+# DescribeInstanceInformation refuses a tag filter mixed with another filter key, so Online is a client-side query.
+# AWS CLI errors (account ids, ARNs) go to /dev/null: the public log gets a fixed message, and the node id is not printed.
+NODE="$(aws ssm describe-instance-information --filters "Key=tag:${NODE_TAG%%=*},Values=${NODE_TAG#*=}" \
+  --query "InstanceInformationList[?PingStatus=='Online'].InstanceId" --output text 2>/dev/null)" \
+  || fail "describe-instance-information failed (AWS error not shown; see CloudTrail)"
+[[ "$NODE" =~ ^mi-[0-9a-f]{17}$ ]] || fail "no single Online SSM node tagged $NODE_TAG"
+
+CMD="$(aws ssm send-command --instance-ids "$NODE" --document-name "$DOCUMENT" --document-version '$DEFAULT' \
+  --parameters "file://$PARAMS" --timeout-seconds 600 --comment "deploy-kawalys run $RUN_ID" \
+  --query Command.CommandId --output text 2>/dev/null)" || fail "send-command was refused (AWS error not shown; see CloudTrail)"
+[[ "$CMD" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "no command ID"
+echo "$DOCUMENT: command $CMD sent to the tagged node"
+
+# --- poll until a terminal status or the deadline ------------------------------------------------------------------
+DEADLINE=$(($(date +%s) + LIMIT))
+while :; do
+  STATUS="$(aws ssm get-command-invocation --command-id "$CMD" --instance-id "$NODE" \
+    --query Status --output text 2>/dev/null || echo Pending)"
+  case "$STATUS" in Success | Failed | Cancelled | TimedOut | Undeliverable | Terminated) break ;; *) ;; esac
+  [ "$(date +%s)" -lt "$DEADLINE" ] || break
+  sleep "$INTERVAL"
+done
+[[ "$STATUS" =~ ^[A-Za-z]{1,20}$ ]] || STATUS=Unknown
+echo "$STATUS" >"$LIVE/status"
+
+aws ssm get-command-invocation --command-id "$CMD" --instance-id "$NODE" \
+  --query StandardOutputContent --output text 2>/dev/null | filter_output >"$LIVE/lines" || true
+cat "$LIVE/lines"
+
+case "$STATUS" in
+  Success) ;;
+  Failed | Cancelled | TimedOut | Undeliverable | Terminated) fail "the document ended $STATUS" ;;
+  *) fail "in_doubt: the command was still $STATUS when polling stopped; the host may still be changing (check the node log)" ;;
+esac
+LAST="$(tail -n 1 "$LIVE/lines")"
+[ "$LAST" = "KAWALYS_DONE release=$RELEASE_SHA outcome=$EXPECT_OUTCOME" ] \
+  || fail "the document did not end with KAWALYS_DONE release=$RELEASE_SHA outcome=$EXPECT_OUTCOME"
+# A failed gate fails the run even when the document still ends planned (the plan job is the read-only check).
+! grep -qE '^KAWALYS_GATE name=[a-z_]+ result=fail$' "$LIVE/lines" || fail "a host gate failed"
+: >"$LIVE/ok"
