@@ -354,9 +354,9 @@ check "/: no Content-Security-Policy-Report-Only header is left (enforcing only)
 check "index.html has no inline script (every <script> has src), so script-src 'self' fits" bash -c 'h="$(curl -sk --max-time 10 "$0/")"; [ "$(echo "$h" | grep -oE "<script[^>]*>" | wc -l)" -ge 1 ] && ! echo "$h" | grep -oE "<script[^>]*>" | grep -qv "src="' "$BASE"
 check "bundled stack: the running web container has KAWALYS_TRUSTED_PROXIES" bash -c '[ "$(docker exec "$0" printenv KAWALYS_TRUSTED_PROXIES | tr -d "\r")" = "127.0.0.1/32" ]' "$(dc ps -q web)"
 published() { docker ps --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1" --format '{{.Ports}}' | grep -c -- '->'; }
-check "bff publishes no host port (docker compose port bff 8787 empty)" bash -c '[ -z "$(docker compose -p "$2" -f "$0" --env-file "$1" port bff 8787 2>/dev/null | grep -v "^:0$")" ]' "$COMPOSE_FILE_NATIVE" "$ENVF" "$PROJECT"
+check "bff publishes no host port (docker compose port bff 8787 names no host port)" bash -c '[ -z "$(docker compose -p "$2" -f "$0" --env-file "$1" port bff 8787 2>/dev/null | grep -E ":[1-9][0-9]*$")" ]' "$COMPOSE_FILE_NATIVE" "$ENVF" "$PROJECT"
 check "bff has no host port mapping in docker ps" test "$(published bff)" = 0
-check "postgres publishes no host port (docker compose port postgres 5432 empty)" bash -c '[ -z "$(docker compose -p "$2" -f "$0" --env-file "$1" port postgres 5432 2>/dev/null | grep -v "^:0$")" ]' "$COMPOSE_FILE_NATIVE" "$ENVF" "$PROJECT"
+check "postgres publishes no host port (docker compose port postgres 5432 names no host port)" bash -c '[ -z "$(docker compose -p "$2" -f "$0" --env-file "$1" port postgres 5432 2>/dev/null | grep -E ":[1-9][0-9]*$")" ]' "$COMPOSE_FILE_NATIVE" "$ENVF" "$PROJECT"
 check "postgres has no host port mapping in docker ps" test "$(published postgres)" = 0
 check "only web publishes ports (80/443)" bash -c "docker ps --filter label=com.docker.compose.project=$PROJECT --format '{{.Names}} {{.Ports}}' | awk '/->/ {print \$1}' | grep -v -- '-web-' | wc -l | grep -qx 0"
 
