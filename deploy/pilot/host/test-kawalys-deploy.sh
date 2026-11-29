@@ -1,0 +1,553 @@
+#!/usr/bin/env bash
+# Tests for kawalys-deploy.sh (BACK-174 S2): pure bash, no Docker, no network, no root.
+# Usage: bash deploy/pilot/host/test-kawalys-deploy.sh
+# Every external tool the script calls (docker, git, curl, flock, systemd-run, systemctl) is a fake on PATH that
+# records its argv, and whether it saw the migrator URL in its environment, in calls.log. Each case runs the
+# script against a temp host tree and checks the stdout contract, the files it leaves behind and the recorded calls.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT="$HERE/kawalys-deploy.sh"
+PREFLIGHT="$HERE/../preflight-deploy.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+SHA=0123456789abcdef0123456789abcdef01234567
+OLD_SHA=fedcba9876543210fedcba9876543210fedcba98
+OLD_BFF="ghcr.io/kemetra-labs/kawalys-bff@sha256:$(printf '1%.0s' {1..64})"
+OLD_WEB="ghcr.io/kemetra-labs/kawalys-web@sha256:$(printf '2%.0s' {1..64})"
+NEW_BFF="ghcr.io/kemetra-labs/kawalys-bff@sha256:$(printf 'a%.0s' {1..64})"
+NEW_WEB="ghcr.io/kemetra-labs/kawalys-web@sha256:$(printf 'b%.0s' {1..64})"
+PILOT_SECRET=PilotSecretValue7f3a
+MIGRATOR_SECRET=MigratorSecretValue9c1d
+CONTRACT_RE='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
+# The declared token sets live once, in deploy/pilot/ssm/README.md; S3's filter uses the same lists.
+README="$HERE/../ssm/README.md"
+GATE_SET=" $(grep -E '^- Gate names: `' "$README" | sed -e 's/^- Gate names: `//' -e 's/`$//') "
+REASON_SET=" $(grep -E '^- Fail reasons: `' "$README" | sed -e 's/^- Fail reasons: `//' -e 's/`$//') "
+[[ "${#GATE_SET}" -gt 10 ]] && [[ "${#REASON_SET}" -gt 10 ]] || { echo "token sets not found in $README"; exit 1; }
+tokens_declared() {
+  local t
+  for t in $(printf '%s\n' "$OUT" | sed -nE 's/^KAWALYS_GATE name=([^ ]*) .*/\1/p'); do
+    [[ "$GATE_SET" == *" $t "* ]] || { echo "undeclared gate name: $t"; return 1; }
+  done
+  for t in $(printf '%s\n' "$OUT" | sed -nE 's/^KAWALYS_FAIL reason=([^ ]*)$/\1/p'); do
+    [[ "$REASON_SET" == *" $t "* ]] || { echo "undeclared fail reason: $t"; return 1; }
+  done
+}
+
+PASSED=0
+FAILED=0
+CASE=""
+fail() { echo "  FAIL [$CASE]: $*"; FAILED=$((FAILED + 1)); }
+ok() { PASSED=$((PASSED + 1)); }
+check() { if eval "$1"; then ok; else fail "${2:-$1}"; fi; }
+
+hash_of() { if [[ "$#" = "0" ]]; then printf '' | sha256sum | cut -d' ' -f1; else printf '%s\n' "$@" | sha256sum | cut -d' ' -f1; fi; }
+
+# ------------------------------------------------------------------ fakes
+make_fakes() {
+  local bin="$1/bin"
+  mkdir -p "$bin"
+  # Shared prologue: record argv and whether the migrator URL reached this process (never its value).
+  cat > "$1/record.sh" <<'EOF'
+rec() {
+  local name="$1"; shift
+  printf '%s %s\n' "$name" "$*" >> "$FAKE/calls.log"
+  if [[ -n "${KAWALYS_MIGRATOR_DATABASE_URL:-}" ]]; then printf 'ENV %s saw-migrator-url %s\n' "$name" "$*" >> "$FAKE/calls.log"; fi
+}
+EOF
+  cat > "$bin/docker" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec docker "$@"
+args=" $* "
+relenv=""
+prev=""
+for a in "$@"; do [[ "$prev" = "--env-file" ]] && relenv="$a"; prev="$a"; done
+digests() { grep -E '^KAWALYS_(BFF|WEB)_IMAGE=' "$relenv" | tr '\n' ' '; }
+case "$args" in
+  *" ops status "*)
+    [[ -f "$FAKE/status_fail" ]] && exit 1
+    [[ -f "$FAKE/applied" ]] && sed 's/^/applied=/' "$FAKE/applied"
+    echo "lsn=${FAKE_LSN:-0/16B3748}"
+    echo "time=2026-11-29T10:00:00.123Z" ;;
+  *" ops migrate --apply "*)
+    echo "migrate using $(digests)" >> "$FAKE/calls.log"
+    [[ -f "$FAKE/migrate_fail" ]] && exit 1 ;;
+  *" pull "*)
+    echo "pull using $(digests)" >> "$FAKE/calls.log"
+    [[ -f "$FAKE/pull_fail" ]] && exit 1 ;;
+  *" up "*)
+    echo "up using $(digests)" >> "$FAKE/calls.log" ;;
+esac
+exit 0
+EOF
+  cat > "$bin/git" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec git "$@"
+while [[ "${1:-}" = "-C" ]] || [[ "${1:-}" = "-c" ]]; do shift 2; done
+case "$1" in
+  status) [[ -f "$FAKE/dirty" ]] && echo " M deploy/pilot/compose.yml"; exit 0 ;;
+  fetch) exit 0 ;;
+  merge-base) [[ -f "$FAKE/not_on_main" ]] && exit 1; exit 0 ;;
+  rev-parse) cat "$FAKE/head"; exit 0 ;;
+  checkout) for a in "$@"; do last="$a"; done; echo "$last" > "$FAKE/head"; exit 0 ;;
+esac
+exit 0
+EOF
+  cat > "$bin/curl" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec curl "$@"
+mode="$(cat "$FAKE/ready_mode")"
+case "$mode" in
+  always) echo '{"ready":true}'; exit 0 ;;
+  never) exit 22 ;;
+  old_only)
+    if grep -qx "KAWALYS_BFF_IMAGE=$OLD_BFF" "$ROOT/release.env" 2>/dev/null; then echo '{"ready":true}'; exit 0; fi
+    exit 22 ;;
+  term_once)
+    # The SSM agent stops the script (timeout) while it waits for readiness; the rollback probe then succeeds.
+    if [[ ! -f "$FAKE/termed" ]]; then
+      touch "$FAKE/termed"
+      for d in "$STATE"/runs/*; do kill -TERM "${d##*-}"; done
+      exit 22
+    fi
+    grep -qx "KAWALYS_BFF_IMAGE=$OLD_BFF" "$ROOT/release.env" && { echo '{"ready":true}'; exit 0; }
+    exit 22 ;;
+  revert_fires)
+    for d in "$STATE"/runs/*/; do mkdir -p "$d/outcome"; echo revert > "$d/outcome/by"; done
+    echo '{"ready":true}'; exit 0 ;;
+esac
+exit 22
+EOF
+  # mv fails only for release.env when asked to; otherwise the real mv.
+  printf '#!/usr/bin/env bash\nREAL_MV=%q\n' "$(command -v mv)" > "$bin/mv"
+  cat >> "$bin/mv" <<'EOF'
+for a in "$@"; do last="$a"; done
+if [[ -f "$FAKE/release_env_write_fail" ]] && [[ "${last##*/}" = "release.env" ]]; then exit 1; fi
+exec "$REAL_MV" "$@"
+EOF
+  cat > "$bin/flock" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec flock "$@"
+[[ -f "$FAKE/lock_held" ]] && exit 1
+exit 0
+EOF
+  cat > "$bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec systemd-run "$@"
+exit 0
+EOF
+  cat > "$bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec systemctl "$@"
+case "$1" in
+  list-units) [[ -f "$FAKE/earlier_revert" ]] && echo "kawalys-deploy-revert-20261128T000000Z-1.timer loaded active waiting"; exit 0 ;;
+  is-active) exit 3 ;;
+esac
+exit 0
+EOF
+  chmod +x "$bin"/*
+}
+
+# ------------------------------------------------------------------ one host tree per case
+setup() {
+  CASE="$1"
+  T="$WORK/$CASE"
+  ROOT="$T/opt"
+  STATE="$T/state"
+  LOGD="$T/log"
+  RUND="$T/run"
+  FAKE="$T/fake"
+  mkdir -p "$ROOT/repo/server/migrations" "$ROOT/repo/deploy/pilot" "$RUND" "$FAKE"
+  make_fakes "$FAKE"
+  cp "$PREFLIGHT" "$ROOT/repo/deploy/pilot/preflight-deploy.sh"
+  for m in 0001_foundation.sql 0002_identity.sql 0003_evidence.sql; do echo "-- $m" > "$ROOT/repo/server/migrations/$m"; done
+  echo "# not a migration" > "$ROOT/repo/server/migrations/README.md"
+  printf '0001_foundation.sql\n0002_identity.sql\n0003_evidence.sql\n' > "$FAKE/applied"
+  cat > "$ROOT/.env.pilot" <<EOF
+KAWALYS_SITE_ADDRESS=kawalys.example.test
+KAWALYS_ALLOWED_HOSTS=kawalys.example.test,localhost,127.0.0.1
+KAWALYS_DATABASE_URL_APP=postgresql://kawalys_app:$PILOT_SECRET@ep-x-pooler.example.test/kawalys?sslmode=verify-full
+KAWALYS_BFF_IMAGE=$OLD_BFF
+KAWALYS_WEB_IMAGE=$OLD_WEB
+EOF
+  printf 'KAWALYS_MIGRATOR_DATABASE_URL=postgresql://kawalys_migrator:%s@ep-x.example.test/kawalys?sslmode=verify-full\n' "$MIGRATOR_SECRET" > "$ROOT/.env.migrator"
+  printf 'KAWALYS_BFF_IMAGE=%s\nKAWALYS_WEB_IMAGE=%s\n' "$OLD_BFF" "$OLD_WEB" > "$ROOT/release.env"
+  chmod 0644 "$ROOT/release.env"
+  echo "$OLD_SHA" > "$FAKE/head"
+  echo always > "$FAKE/ready_mode"
+  : > "$FAKE/calls.log"
+  P_SHA="$SHA" P_BFF="$NEW_BFF" P_WEB="$NEW_WEB" P_PLAN=none
+}
+
+# Runs the script; sets OUT (stdout), RC, LAST (last stdout line).
+run() {
+  local mode="$1"
+  cp -p "$ROOT/release.env" "$T/release.env.before" 2>/dev/null || true
+  OUT="$(env PATH="$FAKE/bin:$PATH" FAKE="$FAKE" ROOT="$ROOT" STATE="$STATE" OLD_BFF="$OLD_BFF" \
+    KAWALYS_DEPLOY_ROOT="$ROOT" KAWALYS_DEPLOY_STATE_DIR="$STATE" KAWALYS_DEPLOY_LOG_DIR="$LOGD" \
+    KAWALYS_DEPLOY_RUN_DIR="$RUND" KAWALYS_DEPLOY_READY_ATTEMPTS=2 KAWALYS_DEPLOY_READY_INTERVAL=0 \
+    SSM_ReleaseSha="$P_SHA" SSM_BffImage="$P_BFF" SSM_WebImage="$P_WEB" SSM_MigrationPlan="$P_PLAN" \
+    bash "$SCRIPT" "$mode" 2>"$T/stderr")"
+  RC=$?
+  LAST="$(printf '%s\n' "$OUT" | tail -n 1)"
+}
+
+has() { printf '%s\n' "$OUT" | grep -qxF -- "$1"; }
+has_re() { printf '%s\n' "$OUT" | grep -qE -- "$1"; }
+called() { grep -qE -- "$1" "$FAKE/calls.log"; }
+line_no() { printf '%s\n' "$OUT" | grep -nE -- "$1" | head -n 1 | cut -d: -f1; }
+
+# Invariants every case must hold.
+common() {
+  local expect="$1"
+  check '[[ -n "$OUT" ]]' "stdout is empty"
+  check '! printf "%s\n" "$OUT" | grep -vqE "$CONTRACT_RE"' "stdout has a non-contract line: $(printf '%s\n' "$OUT" | grep -vE "$CONTRACT_RE" | head -n 2)"
+  check '[[ "$(printf "%s\n" "$OUT" | grep -c "^KAWALYS_DONE ")" = "1" ]]' "KAWALYS_DONE must appear exactly once"
+  check '[[ "$LAST" =~ ^KAWALYS_DONE\ release=[^\ ]+\ outcome=$expect$ ]]' "last line is not DONE outcome=$expect (got: $LAST)"
+  check 'tokens_declared >/dev/null' "emitted token not in the README sets: $(tokens_declared)"
+  if [[ "$expect" = "planned" ]] || [[ "$expect" = "deployed" ]]; then
+    check '! has_re "result=fail$"' "outcome=$expect after a failed gate"
+    check '[[ "$RC" = "0" ]]' "exit code must be 0 (got $RC)"
+  else
+    check '[[ "$RC" != "0" ]]' "exit code must be non-zero"
+  fi
+  # Secrets: never on stdout or stderr, in any recorded argv, or in the run log.
+  check '! grep -qF -e "$PILOT_SECRET" -e "$MIGRATOR_SECRET" <<<"$OUT"' "a secret reached stdout"
+  check '! grep -qF -e "$PILOT_SECRET" -e "$MIGRATOR_SECRET" "$T/stderr" "$FAKE/calls.log"' "a secret reached stderr or a recorded argv"
+  check '! { [[ -d "$LOGD" ]] && grep -rqF -e "$PILOT_SECRET" -e "$MIGRATOR_SECRET" "$LOGD"; }' "a secret reached the run log"
+  # Only the docker ops call may see the migrator URL.
+  check '! grep "^ENV " "$FAKE/calls.log" | grep -vqE "^ENV docker saw-migrator-url .* --profile ops run --rm -e KAWALYS_MIGRATOR_DATABASE_URL ops (status|migrate --apply)$"' \
+    "the migrator URL reached a process other than the ops container: $(grep '^ENV ' "$FAKE/calls.log" | grep -v ' ops ' | head -n 1)"
+  # The root-only preflight concatenation never outlives the run.
+  check '[[ -z "$(ls -A "$RUND")" ]]' "a temp file was left in the run dir: $(ls -A "$RUND" | tr '\n' ' ')"
+  # .env.pilot is never touched.
+  check 'grep -qx "KAWALYS_BFF_IMAGE=$OLD_BFF" "$ROOT/.env.pilot"' ".env.pilot changed"
+}
+
+release_env_is() { grep -qx "KAWALYS_BFF_IMAGE=$1" "$ROOT/release.env" && grep -qx "KAWALYS_WEB_IMAGE=$2" "$ROOT/release.env" \
+  && [[ "$(wc -l < "$ROOT/release.env")" = "2" ]]; }
+release_env_unchanged() { cmp -s "$T/release.env.before" "$ROOT/release.env"; }
+
+# ------------------------------------------------------------------ cases
+setup good_deploy_no_migration
+run deploy
+common deployed
+check 'has "KAWALYS_GATE name=preflight result=pass"' "preflight gate pass line"
+check 'has_re "^KAWALYS_READY seconds=[0-9]+$"' "READY line"
+check 'release_env_is "$NEW_BFF" "$NEW_WEB"' "release.env holds the new digests"
+check '[[ "$(cat "$FAKE/head")" = "$SHA" ]]' "repo checked out at ReleaseSha"
+check 'called "^git -c safe.directory=$ROOT/repo -C $ROOT/repo checkout --quiet --detach $SHA$"' "detached checkout"
+check 'called "^git -c safe.directory=$ROOT/repo -C $ROOT/repo merge-base --is-ancestor $SHA origin/main$"' "release must be on origin/main"
+check '! grep "^git " "$FAKE/calls.log" | grep -vq "^git -c safe.directory=$ROOT/repo -C $ROOT/repo "' \
+  "every git call trusts only the checkout via -c safe.directory"
+check 'grep -qF "git -c safe.directory=" "$STATE"/runs/*/revert.sh' "the auto-revert's git call uses -c safe.directory too"
+check 'called "^pull using KAWALYS_BFF_IMAGE=$NEW_BFF"' "pull used the candidate digests"
+check 'called "^up using KAWALYS_BFF_IMAGE=$NEW_BFF"' "up used the new digests"
+check 'called "^docker .* --env-file [^ ]*candidate.release.env --profile ops run --rm -e KAWALYS_MIGRATOR_DATABASE_URL ops status$"' \
+  "status checked with the candidate image even when MigrationPlan=none"
+check '! called "migrate --apply"' "no migrate without a migration plan"
+check '! has_re "^KAWALYS_(RESTORE_POINT|MIGRATED)"' "no restore point or MIGRATED line when nothing is pending"
+check 'called "^systemd-run --unit=kawalys-deploy-revert-"' "auto-revert armed before up"
+check 'called "^systemctl stop kawalys-deploy-revert-.*\.timer$"' "auto-revert timer stopped after readiness"
+check '[[ "$(cat "$STATE"/runs/*/outcome/by)" = "cancel" ]]' "the deploy claimed the outcome (cancel)"
+check 'grep -qx "KAWALYS_BFF_IMAGE=$OLD_BFF" "$STATE/previous.release.env"' "previous digests saved in the state dir"
+if [[ "$(uname -s)" = "Linux" ]]; then check '[[ "$(stat -c %a "$ROOT/release.env")" = "644" ]]' "release.env mode 0644"; fi
+
+setup good_deploy_without_previous_release_env
+rm -f "$ROOT/release.env"
+run deploy
+common deployed
+check 'release_env_is "$NEW_BFF" "$NEW_WEB"' "release.env created with the new digests"
+
+setup invalid_parameter_tag_instead_of_digest
+P_BFF="ghcr.io/kemetra-labs/kawalys-bff:latest"
+run deploy
+common refused
+check 'has "KAWALYS_GATE name=params result=fail"' "params gate fails"
+check 'has_re "^KAWALYS_FAIL reason=[a-z_]+$"' "FAIL line"
+check '! called "pull"' "refused before pull"
+check '! called "checkout"' "refused before checkout"
+check 'release_env_unchanged' "release.env untouched"
+
+setup preflight_failure
+sed -i '/^KAWALYS_ALLOWED_HOSTS=/d' "$ROOT/.env.pilot"
+run deploy
+common refused
+check 'has "KAWALYS_GATE name=preflight result=fail"' "preflight gate fails"
+check 'has "KAWALYS_FAIL reason=preflight_failed"' "FAIL reason=preflight_failed"
+check '! called "pull"' "refused before pull"
+check 'release_env_unchanged' "release.env untouched"
+check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "previous checkout restored"
+
+setup release_not_on_main
+touch "$FAKE/not_on_main"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=release_not_on_main"' "refuses a commit that is not on origin/main"
+check '! called "checkout"' "no checkout"
+
+setup dirty_checkout
+touch "$FAKE/dirty"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=repo_dirty"' "refuses a modified checkout"
+
+setup migration_plan_mismatch
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0002_identity.sql 0003_evidence.sql)"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=migration_plan_mismatch"' "FAIL reason=migration_plan_mismatch"
+check 'has "KAWALYS_GATE name=migration_plan result=fail"' "migration_plan gate fails"
+check '! called "migrate --apply"' "refused before migrate"
+check '! called "^up "' "no up"
+check '! has_re "^KAWALYS_RESTORE_POINT"' "no restore point before refusal"
+check 'release_env_unchanged' "release.env untouched"
+check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "previous checkout restored"
+
+setup plan_none_but_migration_pending
+# The plan said none, but a migration became pending before the approval: refuse, never start without it.
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=migration_plan_mismatch"' "MigrationPlan=none with a pending migration is a mismatch"
+check '! called "migrate --apply"' "no migrate"
+check '! called "^up "' "no up"
+check 'release_env_unchanged' "release.env untouched"
+
+setup pending_names_hash_in_c_order
+# Two pending names created out of order: the plan hash is over the LC_ALL=C sorted names, each plus "\n".
+echo "-- x" > "$ROOT/repo/server/migrations/0004_b.sql"
+echo "-- x" > "$ROOT/repo/server/migrations/0004_a.sql"
+P_PLAN="additive:$(printf '0004_a.sql\n0004_b.sql\n' | LC_ALL=C sort | sha256sum | cut -d' ' -f1)"
+run deploy
+common deployed
+check 'has "KAWALYS_MIGRATED count=2"' "both pending migrations applied"
+
+setup too_little_time_left_before_start
+export KAWALYS_DEPLOY_MAX_SECONDS_BEFORE_START=-1
+run deploy
+unset KAWALYS_DEPLOY_MAX_SECONDS_BEFORE_START
+common refused
+check 'has "KAWALYS_FAIL reason=too_little_time_left"' "refuses to start when the revert window no longer fits"
+check '! called "^systemd-run"' "no revert armed"
+check '! called "^up "' "no up"
+check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "previous checkout restored"
+
+setup database_ahead_of_release
+printf '0001_foundation.sql\n0002_identity.sql\n0003_evidence.sql\n0004_future.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of)"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=database_ahead_of_release"' "refuses when the database has a migration the release lacks"
+
+setup invalid_status_output
+FAKE_LSN='0/16B3748 injected=1'
+export FAKE_LSN
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+unset FAKE_LSN
+common refused
+check 'has "KAWALYS_FAIL reason=status_output_invalid"' "refuses an lsn that is not X/Y"
+check '! called "migrate --apply"' "no migrate"
+
+setup additive_migration_deploys
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+common deployed
+check 'has "KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00.123Z lsn=0/16B3748"' "RESTORE_POINT from status"
+check 'has "KAWALYS_MIGRATED count=1"' "MIGRATED count=1"
+check '[[ "$(line_no "^KAWALYS_RESTORE_POINT")" -lt "$(line_no "^KAWALYS_MIGRATED")" ]]' "RESTORE_POINT before MIGRATED"
+check '[[ "$(line_no "^KAWALYS_MIGRATED")" -lt "$(line_no "^KAWALYS_READY")" ]]' "MIGRATED before READY"
+check 'called "^migrate using KAWALYS_BFF_IMAGE=$NEW_BFF"' "migrate ran with the candidate image"
+check '! called "^systemd-run"' "no auto-revert once a migration ran"
+check 'release_env_is "$NEW_BFF" "$NEW_WEB"' "release.env holds the new digests"
+
+setup release_env_write_fails_without_migration
+touch "$FAKE/release_env_write_fail"
+run deploy
+common rolled_back
+check 'has "KAWALYS_FAIL reason=release_env_write_failed"' "the write failure is reported"
+check '[[ "$(cat "$STATE"/runs/*/outcome/by)" = "rollback" ]]' "the armed revert was claimed by the rollback"
+check 'called "^systemctl stop kawalys-deploy-revert-.*\.timer$"' "the armed revert timer was stopped"
+check '! called "^up using KAWALYS_BFF_IMAGE=$NEW_BFF"' "the new digests never started"
+check 'release_env_unchanged' "release.env untouched"
+
+setup release_env_write_fails_after_migration
+touch "$FAKE/release_env_write_fail"
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+common owner_decision
+check 'has "KAWALYS_FAIL reason=release_env_write_failed"' "the write failure is reported"
+check 'has "KAWALYS_OWNER_DECISION restore_time=2026-11-29T10:00:00.123Z restore_lsn=0/16B3748"' "the restore point is kept for the owner"
+check '[[ "$(cat "$FAKE/head")" = "$SHA" ]]' "checkout NOT reverted after a migration"
+
+setup terminated_while_waiting_rolls_back
+echo term_once > "$FAKE/ready_mode"
+run deploy
+common rolled_back
+check 'has "KAWALYS_FAIL reason=unexpected_error"' "the stop is reported"
+check 'has "KAWALYS_ROLLED_BACK bff=$OLD_BFF web=$OLD_WEB"' "an unexpected exit after start rolls back instead of leaving the revert armed"
+check '[[ "$(cat "$STATE"/runs/*/outcome/by)" = "rollback" ]]' "the rollback claimed the outcome"
+check 'called "^systemctl stop kawalys-deploy-revert-.*\.timer$"' "the armed revert timer was stopped"
+check 'release_env_is "$OLD_BFF" "$OLD_WEB"' "previous digests restored"
+
+setup log_dir_unusable_still_ends_with_done
+LOGD="$ROOT/.env.pilot/log"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=unexpected_error"' "a log dir failure still prints FAIL and DONE"
+
+setup readiness_timeout_rolls_back
+echo old_only > "$FAKE/ready_mode"
+run deploy
+common rolled_back
+check 'has "KAWALYS_GATE name=ready result=fail"' "ready gate fails"
+check 'has "KAWALYS_ROLLED_BACK bff=$OLD_BFF web=$OLD_WEB"' "ROLLED_BACK line with the previous digests"
+check 'release_env_is "$OLD_BFF" "$OLD_WEB"' "previous digests restored in release.env"
+check '[[ "$(grep -c "^up using" "$FAKE/calls.log")" = "2" ]]' "up twice (deploy, then rollback)"
+check 'called "^up using KAWALYS_BFF_IMAGE=$OLD_BFF"' "rollback up used the previous digests"
+check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "previous checkout restored"
+check '[[ "$(cat "$STATE"/runs/*/outcome/by)" = "rollback" ]]' "the in-script rollback claimed the outcome first"
+check 'called "^systemctl stop kawalys-deploy-revert-.*\.timer$"' "auto-revert timer stopped by the rollback"
+check '! has_re "^KAWALYS_FAIL reason=rollback_not_ready$"' "rollback was ready"
+
+setup rollback_not_ready_either
+echo never > "$FAKE/ready_mode"
+run deploy
+common rolled_back
+check 'has "KAWALYS_ROLLED_BACK bff=$OLD_BFF web=$OLD_WEB"' "ROLLED_BACK printed"
+check 'has "KAWALYS_FAIL reason=rollback_not_ready"' "rollback readiness failure reported"
+check '[[ "$(line_no "^KAWALYS_ROLLED_BACK")" -lt "$(line_no "reason=rollback_not_ready")" ]]' "ROLLED_BACK before its FAIL"
+
+setup readiness_timeout_after_migration_owner_decision
+echo never > "$FAKE/ready_mode"
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+common owner_decision
+check 'has "KAWALYS_OWNER_DECISION restore_time=2026-11-29T10:00:00.123Z restore_lsn=0/16B3748"' "OWNER_DECISION line"
+check '! has_re "^KAWALYS_ROLLED_BACK"' "no rollback"
+check '[[ "$(grep -c "^up using" "$FAKE/calls.log")" = "1" ]]' "no second up"
+check 'release_env_is "$NEW_BFF" "$NEW_WEB"' "release.env NOT reverted"
+check '[[ "$(cat "$FAKE/head")" = "$SHA" ]]' "checkout NOT reverted"
+
+setup migrate_failure_owner_decision
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+touch "$FAKE/migrate_fail"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+common owner_decision
+check 'has "KAWALYS_FAIL reason=migrate_failed"' "FAIL reason=migrate_failed"
+check 'has_re "^KAWALYS_OWNER_DECISION "' "OWNER_DECISION line"
+check '! called "^up "' "no up after a failed migration"
+
+setup auto_revert_fired_first
+echo revert_fires > "$FAKE/ready_mode"
+run deploy
+common rolled_back
+check 'has "KAWALYS_FAIL reason=auto_revert_fired"' "a fired auto-revert wins the claim"
+
+setup earlier_revert_armed
+touch "$FAKE/earlier_revert"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=earlier_auto_revert_armed"' "refuses while an earlier auto-revert is armed"
+check '! called "checkout"' "no checkout"
+
+setup concurrent_run_blocked_by_lock
+touch "$FAKE/lock_held"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=lock_busy"' "FAIL reason=lock_busy"
+check '[[ "$(grep -vc "^flock " "$FAKE/calls.log")" = "0" ]]' "nothing but flock ran"
+check 'release_env_unchanged' "release.env untouched"
+
+setup plan_mode_read_only
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_BFF="" P_WEB="" P_PLAN=""
+find "$ROOT" -type f -exec sha256sum {} + | sort > "$T/tree.before"
+run plan
+common planned
+check 'has "KAWALYS_PLAN bff=$OLD_BFF web=$OLD_WEB ready=true agent=unknown"' "PLAN line with the current digests"
+check 'has "KAWALYS_APPLIED name=0001_foundation.sql"' "APPLIED line 1"
+check 'has "KAWALYS_APPLIED name=0002_identity.sql"' "APPLIED line 2"
+check 'has "KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00.123Z lsn=0/16B3748"' "RESTORE_POINT (information only)"
+check '[[ "$(line_no "^KAWALYS_DONE")" -gt "$(line_no "^KAWALYS_APPLIED")" ]]' "DONE after APPLIED"
+find "$ROOT" -type f -exec sha256sum {} + | sort > "$T/tree.after"
+check 'cmp -s "$T/tree.before" "$T/tree.after"' "plan changed a file under the host root"
+check '[[ ! -e "$STATE" ]]' "plan wrote to the state dir"
+check '! called "^(git .* (fetch|checkout)|flock|systemd-run|docker .* (pull|up|migrate))"' "plan ran a writing command"
+
+setup plan_mode_not_ready_still_plans
+echo never > "$FAKE/ready_mode"
+printf '#!/usr/bin/env bash\necho "SSM Agent version: 3.3.2746.0"\n' > "$FAKE/bin/amazon-ssm-agent"
+chmod +x "$FAKE/bin/amazon-ssm-agent"
+run plan
+common planned
+check 'has_re "^KAWALYS_PLAN .* ready=false agent=3\.3\.2746\.0$"' "PLAN reports ready=false and the parsed agent version"
+
+setup admin_credentials_present_refuses_before_status
+# compose.managed.yml passes these from .env.pilot into ops; S1 refuses both forms at once, so the host fails closed first.
+printf 'KAWALYS_ROLE_PASSWORD_APP=%s\n' "$PILOT_SECRET" >> "$ROOT/.env.pilot"
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=admin_credentials_present"' "refuses when an admin variable is set in .env.pilot"
+check '! called " ops "' "no ops call"
+check '! called "^up "' "no up"
+check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "previous checkout restored"
+
+setup admin_variable_empty_is_fine
+printf 'KAWALYS_ADMIN_DATABASE_URL=\n' >> "$ROOT/.env.pilot"
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="additive:$(hash_of 0003_evidence.sql)"
+run deploy
+common deployed
+
+setup plan_refuses_admin_credentials
+printf 'KAWALYS_ADMIN_DATABASE_URL="postgresql://neondb_owner:%s@ep-x.example.test/kawalys"\n' "$PILOT_SECRET" >> "$ROOT/.env.pilot"
+run plan
+common refused
+check 'has "KAWALYS_FAIL reason=admin_credentials_present"' "plan refuses when an admin variable is set"
+check '! called " ops "' "no ops call"
+
+setup migrator_url_without_verify_full
+printf 'KAWALYS_MIGRATOR_DATABASE_URL=postgresql://kawalys_migrator:%s@ep-x.example.test/kawalys?sslmode=require\n' "$MIGRATOR_SECRET" > "$ROOT/.env.migrator"
+run plan
+common refused
+check 'has "KAWALYS_FAIL reason=migrator_env_invalid"' "refuses a migrator URL without sslmode=verify-full"
+
+setup plan_without_release_env_reports_none
+rm -f "$ROOT/release.env"
+run plan
+common planned
+check 'has "KAWALYS_PLAN bff=none web=none ready=true agent=unknown"' "PLAN reports none before the first one-click deploy"
+
+setup plan_without_migrator_env
+rm -f "$ROOT/.env.migrator"
+run plan
+common refused
+check 'has "KAWALYS_FAIL reason=migrator_env_missing"' "plan refuses without .env.migrator"
+
+setup bad_mode_argument
+run nonsense
+common refused
+
+# ------------------------------------------------------------------ SSM documents
+CASE=ssm_documents_match_the_script
+if bash "$HERE/../ssm/build-documents.sh" --check >"$WORK/build.out" 2>&1; then ok; else fail "SSM documents drifted from kawalys-deploy.sh: $(cat "$WORK/build.out")"; fi
+
+echo "test-kawalys-deploy: $PASSED passed, $FAILED failed"
+[[ "$FAILED" = "0" ]]
