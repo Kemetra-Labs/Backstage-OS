@@ -6,7 +6,9 @@
 #   passed on that exact SHA in a ci.yml push/workflow_dispatch run (kawalys-ci-check-gate.cjs); an Images run built it;
 #   both image digests are resolved; the release's migration list and a planned ledger are recorded.
 # plan (environment kawalys-plan, no reviewer): assumes the read-only plan role through GitHub OIDC (no stored keys)
-#   and runs the owner-uploaded SSM document KawalysDeployPlan; admits migrations (deploy-admission.mjs).
+#   and runs the owner-uploaded SSM document KawalysDeployPlan (status with the deployed image, or the candidate bff
+#   image only at bootstrap); admits migrations (deploy-admission.mjs, policy v2: additive or risky, never destructive) and
+#   shows each pending file's class and risk note in the plan summary, BEFORE the single kawalys-pilot approval.
 # deploy (mode=deploy only; environment kawalys-pilot, owner approval): assumes the deploy role and runs KawalysDeploy.
 #
 # The SSM documents are the security boundary on the host (S2). This public log and the ledgers carry only the strict
@@ -219,7 +221,7 @@ jobs:
     name: plan (kawalys-plan, OIDC, SSM KawalysDeployPlan, migration admission)
     needs: preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment: kawalys-plan
     permissions:
       id-token: write
@@ -297,15 +299,19 @@ jobs:
       - name: Run KawalysDeployPlan
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
+          BFF_IMAGE: ${{ needs.preflight.outputs.bff_image }}
           NODE_TAG: ${{ vars.KAWALYS_SSM_NODE_TAG }}
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          export LIVE="$RUNNER_TEMP/plan-live" DOCUMENT=KawalysDeployPlan EXPECT_OUTCOME=planned LIMIT=600 INTERVAL=10
+          # Polls a minute past KawalysDeployPlan's 900 s document timeout (one readiness probe, a bootstrap pull, status).
+          export LIVE="$RUNNER_TEMP/plan-live" DOCUMENT=KawalysDeployPlan EXPECT_OUTCOME=planned LIMIT=960 INTERVAL=10
           mkdir -p "$LIVE"
-          jq -n --arg s "$RELEASE_SHA" '{ReleaseSha: [$s]}' > "$LIVE/params.json"
+          jq -n --arg s "$RELEASE_SHA" --arg b "$BFF_IMAGE" '{ReleaseSha: [$s], BffImage: [$b]}' > "$LIVE/params.json"
           PARAMS="$LIVE/params.json" bash .github/scripts/kawalys-ssm-run.sh
 
+      # The per-file summary (name, class, sanitized risk note) goes only to the job summary and the ledger (next
+      # step), never to this log: a note is author text, and workflow commands are parsed from the log.
       - name: Admit the pending migrations
         id: admission
         run: |
@@ -313,8 +319,8 @@ jobs:
           LIVE="$RUNNER_TEMP/plan-live"
           sed -n 's/^KAWALYS_APPLIED name=//p' "$LIVE/lines" > "$LIVE/applied.txt"
           PLAN="$(node .github/scripts/deploy-admission.mjs --classifier server/src/db/migration-risk.ts \
-            --applied "$LIVE/applied.txt" --migrations-dir release/server/migrations)"
-          [[ "$PLAN" =~ ^(none|additive:[0-9a-f]{64})$ ]] || { echo "::error::admission gave no plan"; exit 1; }
+            --applied "$LIVE/applied.txt" --migrations-dir release/server/migrations --summary "$LIVE/migration-summary.json")"
+          [[ "$PLAN" =~ ^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$ ]] || { echo "::error::admission gave no plan"; exit 1; }
           echo "$PLAN" > "$LIVE/migration-plan.txt"
           echo "migration_plan=$PLAN" >> "$GITHUB_OUTPUT"
 
@@ -332,8 +338,11 @@ jobs:
           OUT="$RUNNER_TEMP/plan-ledger"
           mkdir -p "$LIVE" "$OUT"
           touch "$LIVE/lines" "$LIVE/failure.txt" "$LIVE/migration-plan.txt"
+          # Written by admission only when it admitted; anything unreadable counts as no summary.
+          jq -e 'type == "array"' "$LIVE/migration-summary.json" > /dev/null 2>&1 || echo '[]' > "$LIVE/migration-summary.json"
           jq -n --arg mode "$MODE" --arg sha "$RELEASE_SHA" --arg bff "$BFF_IMAGE" --arg web "$WEB_IMAGE" --arg run "$RUN_URL" \
-            --rawfile lines "$LIVE/lines" --rawfile failure "$LIVE/failure.txt" --rawfile plan "$LIVE/migration-plan.txt" '
+            --rawfile lines "$LIVE/lines" --rawfile failure "$LIVE/failure.txt" --rawfile plan "$LIVE/migration-plan.txt" \
+            --slurpfile migrations "$LIVE/migration-summary.json" '
             def kv: split(" ")[1:] | map(capture("^(?<key>[^=]+)=(?<value>.*)$")) | from_entries;
             ($lines | split("\n") | map(select(length > 0))) as $all
             | {
@@ -344,6 +353,7 @@ jobs:
                 restorePointInfo: ([$all[] | select(startswith("KAWALYS_RESTORE_POINT ")) | kv] | first),
                 gates: [$all[] | select(startswith("KAWALYS_GATE ")) | kv],
                 migrationPlan: ($plan | rtrimstr("\n") | if . == "" then null else . end),
+                pendingMigrations: $migrations[0],
                 failure: ($failure | rtrimstr("\n") | if . == "" then null else . end)
               }
             | .imagesChange = {bff: (.current.bff != $bff), web: (.current.web != $web)}' > "$OUT/plan-ledger.json"
@@ -354,6 +364,17 @@ jobs:
             cat "$LIVE/lines"
             echo '```'
             echo "Migration plan: $(cat "$LIVE/migration-plan.txt" 2>/dev/null || true)"
+            if [ "$(jq 'length' "$LIVE/migration-summary.json")" -gt 0 ]; then
+              echo
+              echo "### Pending migrations (the kawalys-pilot approval covers these)"
+              echo
+              echo "Each runs after a restore point, with lock_timeout 5s and statement_timeout 5min; a failure or timeout stops for the owner (never reversed)."
+              echo
+              echo "| File | Class | Risk note |"
+              echo "| --- | --- | --- |"
+              # The note cell is code-formatted: the sanitizer allows no backtick, and code spans are never autolinked.
+              jq -r '.[] | "| \(.name) | \(.class) | `\(.note // "-")` |"' "$LIVE/migration-summary.json"
+            fi
             if [ -s "$LIVE/failure.txt" ]; then echo; echo "Failure: $(cat "$LIVE/failure.txt")"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -395,7 +416,7 @@ jobs:
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "release_sha must be 40 lowercase hex"
           [[ "$BFF_IMAGE" =~ ^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$ ]] || fail "no verified bff digest"
           [[ "$WEB_IMAGE" =~ ^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$ ]] || fail "no verified web digest"
-          [[ "$MIGRATION_PLAN" =~ ^(none|additive:[0-9a-f]{64})$ ]] || fail "no admitted migration plan"
+          [[ "$MIGRATION_PLAN" =~ ^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$ ]] || fail "no admitted migration plan"
 
       - name: Check the deploy variables (fail closed when unset)
         env:

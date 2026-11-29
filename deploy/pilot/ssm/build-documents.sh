@@ -43,9 +43,9 @@ EOF
   for name in "$@"; do
     case "$name" in
       ReleaseSha) param ReleaseSha "Commit to deploy, on main, 40 lowercase hex." '^[0-9a-f]{40}$' ;;
-      BffImage) param BffImage "BFF image by digest." '^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$' ;;
+      BffImage) param BffImage "BFF image by digest (plan: used for status only at bootstrap, when no release.env exists)." '^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$' ;;
       WebImage) param WebImage "Web image by digest." '^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$' ;;
-      MigrationPlan) param MigrationPlan "none, or additive:<sha256 of the pending migration names, each followed by a newline, sorted>." '^(none|additive:[0-9a-f]{64})$' ;;
+      MigrationPlan) param MigrationPlan "none, or additive:<hash> or risky:<hash>, hash = sha256 of the pending migration names, each followed by a newline, sorted." '^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$' ;;
     esac
   done
   cat <<EOF
@@ -78,8 +78,8 @@ EOF
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 document plan kawalysDeployPlan \
-  "Kawalys pilot: read-only deploy plan (current digests, readiness, applied migrations, restore point). BACK-174." \
-  600 ReleaseSha > "$OUT/KawalysDeployPlan.yaml"
+  "Kawalys pilot: read-only deploy plan (current digests, readiness, applied migrations via the candidate image, restore point). BACK-174." \
+  900 ReleaseSha BffImage > "$OUT/KawalysDeployPlan.yaml"
 document deploy kawalysDeploy \
   "Kawalys pilot: deploy one release by digest (checkout, preflight, pull, planned migration, up, readiness, rollback). BACK-174." \
   1500 ReleaseSha BffImage WebImage MigrationPlan > "$OUT/KawalysDeploy.yaml"

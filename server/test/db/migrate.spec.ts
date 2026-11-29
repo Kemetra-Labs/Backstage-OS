@@ -74,6 +74,50 @@ describe('runMigrations', () => {
     expect(await runMigrations(env!.admin, dir)).toEqual([]);
   });
 
+  // BACK-174 S6: an automated deploy must never wait on a production lock indefinitely.
+  it('gives up within about 5 s when another session holds a lock, and records nothing', async () => {
+    write('0001_a.sql', 'CREATE TABLE a (id int PRIMARY KEY);');
+    await runMigrations(env!.admin, dir);
+    write('0002_wait.sql', 'CREATE TABLE side (id int); ALTER TABLE a ADD COLUMN note text;');
+    const blocker = await env!.admin.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('LOCK TABLE kawalys.a IN ACCESS SHARE MODE');
+      const started = Date.now();
+      const err = (await runMigrations(env!.admin, dir).then(
+        () => undefined,
+        (e: unknown) => e,
+      )) as Error & { cause?: { code?: string } };
+      const elapsed = Date.now() - started;
+      expect(err?.message).toMatch(/0002_wait\.sql/);
+      expect(err?.cause?.code).toBe('55P03'); // lock_not_available (lock_timeout)
+      expect(elapsed).toBeGreaterThanOrEqual(4_000);
+      expect(elapsed).toBeLessThan(15_000);
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      blocker.release();
+    }
+    expect(await tableExists('side')).toBe(false);
+    const { rows } = await env!.admin.query('SELECT name FROM kawalys.schema_migrations ORDER BY name');
+    expect(rows.map((r) => r.name)).toEqual(['0001_a.sql']);
+  }, 30_000);
+
+  // Review of f030367: defence in depth behind the classifier's guard-override and txn-control rules.
+  it('refuses a file that lifts the statement timeout and records nothing', async () => {
+    write('0001_a.sql', 'CREATE TABLE lifted (id int); SET statement_timeout = 0;');
+    await expect(runMigrations(env!.admin, dir)).rejects.toThrow(/0001_a\.sql/);
+    expect(await tableExists('lifted')).toBe(false);
+    const { rows } = await env!.admin.query('SELECT name FROM kawalys.schema_migrations');
+    expect(rows).toEqual([]);
+  });
+
+  it('refuses a file that commits its own transaction and does not record it', async () => {
+    write('0001_a.sql', 'CREATE TABLE early (id int); COMMIT; CREATE TABLE late (id int);');
+    await expect(runMigrations(env!.admin, dir)).rejects.toThrow(/0001_a\.sql/);
+    const { rows } = await env!.admin.query('SELECT name FROM kawalys.schema_migrations');
+    expect(rows).toEqual([]);
+  });
+
   it('refuses a .sql file whose name does not follow NNNN_name.sql', async () => {
     write('add-table.sql', 'CREATE TABLE x (id int);');
     await expect(runMigrations(env!.admin, dir)).rejects.toThrow(/add-table\.sql/);

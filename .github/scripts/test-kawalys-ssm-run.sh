@@ -37,7 +37,7 @@ OTHER=89abcdef0123456789abcdef0123456789abcdef
 BFF="ghcr.io/kemetra-labs/kawalys-bff@sha256:$(printf 'a%.0s' {1..64})"
 WEB="ghcr.io/kemetra-labs/kawalys-web@sha256:$(printf 'b%.0s' {1..64})"
 GOOD_PLAN="KAWALYS_GATE name=checkout result=pass
-KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0
+KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0 status_image=current
 KAWALYS_APPLIED name=0001_init.sql
 KAWALYS_APPLIED name=0007_evidence_access_log.sql
 KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00Z lsn=0/16B3748
@@ -45,7 +45,8 @@ KAWALYS_DONE release=$SHA outcome=planned"
 NOISE="docker compose pull: Pulling bff ... done
 KAWALYS_FAIL reason=postgresql://kawalys_migrator:hunter2@db.example/kawalys
 KAWALYS_GATE name=checkout result=pass password=hunter2
-KAWALYS_PLAN bff=ghcr.io/evil/x@sha256:00 web=$WEB ready=true agent=3.3.2746.0
+KAWALYS_PLAN bff=ghcr.io/evil/x@sha256:00 web=$WEB ready=true agent=3.3.2746.0 status_image=current
+KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0 status_image=other
 KAWALYS_SECRET value=abc
 KAWALYS_APPLIED name=../../etc/shadow
   KAWALYS_READY seconds=3
@@ -160,9 +161,9 @@ KAWALYS_DONE release=$SHA outcome=rolled_back" DOCUMENT=KawalysDeploy EXPECT_OUT
 run_case fail "owner_decision without an OWNER_DECISION line" Failed "KAWALYS_FAIL reason=unexpected_error
 KAWALYS_DONE release=$SHA outcome=owner_decision" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
 grep -qx "KAWALYS_DONE release=$SHA outcome=owner_decision" "$LIVE/lines" && ok || bad "owner_decision: DONE line not kept"
-run_case ok "plan of a host without release.env" Success "KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0
+run_case ok "plan of a host without release.env" Success "KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0 status_image=candidate
 KAWALYS_DONE release=$SHA outcome=planned"
-grep -q '^KAWALYS_PLAN bff=none web=none' "$LIVE/lines" && ok || bad "bff=none web=none was not kept"
+grep -q '^KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0 status_image=candidate$' "$LIVE/lines" && ok || bad "bff=none web=none status_image=candidate was not kept"
 
 # --- a failed gate fails the plan even when it ends planned ---------------------------------------------------------
 run_case fail "plan with a failed gate" Success "KAWALYS_GATE name=checkout result=pass

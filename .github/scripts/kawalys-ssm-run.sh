@@ -49,7 +49,7 @@ REASONS+='|unexpected_error|up_failed|web_image_invalid)'
 CONTRACT='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
 ALLOWED=(
   "^KAWALYS_GATE name=$GATES result=(pass|fail)\$"
-  "^KAWALYS_PLAN bff=($DIGEST_BFF|none) web=($DIGEST_WEB|none) ready=(true|false) agent=[0-9]{1,6}(\.[0-9]{1,6}){1,3}\$"
+  "^KAWALYS_PLAN bff=($DIGEST_BFF|none) web=($DIGEST_WEB|none) ready=(true|false) agent=[0-9]{1,6}(\.[0-9]{1,6}){1,3} status_image=(current|candidate)\$"
   "^KAWALYS_APPLIED name=[0-9]{4}_[a-z0-9_]{1,80}\.sql\$"
   "^KAWALYS_RESTORE_POINT time=$ISO lsn=$LSN\$"
   "^KAWALYS_MIGRATED count=[0-9]{1,4}\$"
