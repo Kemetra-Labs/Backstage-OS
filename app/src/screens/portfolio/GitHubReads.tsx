@@ -46,6 +46,7 @@ export function GitHubReads() {
       title={<Text s={g.title} />}
       tone="raised"
       testId="portfolio-github"
+      live={LIVE}
       aside={LIVE ? <LiveMark testId="github-live" /> : v?.demo ? <span className="demo" data-testid="github-demo">{g.demo}</span> : undefined}
     >
       <p className="pf-gh-lede">{g.lede}</p>

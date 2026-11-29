@@ -9,6 +9,7 @@ import { EvidenceList } from '../components/EvidenceList';
 import { Ledger } from '../components/Ledger';
 import { StageMap } from '../components/StageMap';
 import { Breadcrumbs } from '../components/Breadcrumbs';
+import { DemoNote } from '../components/DemoMark';
 import { Text } from '../components/Text';
 import { hrefFor } from '../nav/routes';
 import { crumbTrail } from '../view/investigationView';
@@ -79,6 +80,7 @@ export function InvestigationRoom({ persona, lang, copy }: Props) {
     <>
       <Breadcrumbs items={crumbTrail(copy.crumbs, crumbHrefs)} />
       <h1>{copy.h1}</h1>
+      <DemoNote kind="room" />
       <div className="case">
         <p className="case-title"><Text s={copy.caseTitle[persona]} /></p>
         <ul className="meta">

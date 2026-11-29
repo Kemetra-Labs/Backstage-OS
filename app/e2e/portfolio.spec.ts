@@ -213,3 +213,13 @@ for (const lang of LANGS) {
     });
   }
 }
+
+// BACK-49: the live-mode demo markers and the live source strip exist only in a live build; the default build is unchanged.
+test('default build: no live-mode demo marker or live strip, the fixture strip and demo badge are as before', async ({ page }) => {
+  await load(page);
+  for (const id of ['demo-mark', 'demo-note', 'live-source-strip']) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.locator('.topbar .brand-row .demo')).toHaveCount(1);
+  await expect(page.locator('.topbar .sources li')).toHaveCount(5);
+  await expect(page.locator('.topbar .sources')).toContainText('Retail Tower OS');
+  await expect(page.locator('.side-group')).toHaveText('Projects');
+});
