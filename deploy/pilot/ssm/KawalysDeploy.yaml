@@ -13,7 +13,7 @@ parameters:
     interpolationType: ENV_VAR
   BffImage:
     type: String
-    description: "BFF image by digest."
+    description: "BFF image by digest (plan: used for status only at bootstrap, when no release.env exists)."
     allowedPattern: '^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$'
     interpolationType: ENV_VAR
   WebImage:
@@ -23,8 +23,8 @@ parameters:
     interpolationType: ENV_VAR
   MigrationPlan:
     type: String
-    description: "none, or additive:<sha256 of the pending migration names, each followed by a newline, sorted>."
-    allowedPattern: '^(none|additive:[0-9a-f]{64})$'
+    description: "none, or additive:<hash> or risky:<hash>, hash = sha256 of the pending migration names, each followed by a newline, sorted."
+    allowedPattern: '^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$'
     interpolationType: ENV_VAR
 mainSteps:
   - action: aws:runShellScript
@@ -87,12 +87,19 @@ mainSteps:
           EXEC_TIMEOUT_SECONDS=1500
           REVERT_RUN_MARGIN_SECONDS=120
           MAX_SECONDS_BEFORE_START="${KAWALYS_DEPLOY_MAX_SECONDS_BEFORE_START:-$((EXEC_TIMEOUT_SECONDS - REVERT_SECONDS - REVERT_RUN_MARGIN_SECONDS))}"
+          # Budget with a migration (no auto-revert once one ran): params, checkout, preflight and pull (typically under 120 s),
+          # status and the restore point (seconds), migrate (each statement at most 300 s: the runner's statement_timeout, each
+          # lock wait at most 5 s), up (seconds), readiness (at most 320 s, typically under 120 s). A one-statement migration
+          # fits 1500 s: 120 + 300 + 30 + 320 = 770 s. A file with several long statements, or several files, can exceed it;
+          # then SSM stops the script, on_exit sees the migration ran and the run ends owner_decision (never reversed).
           ADMIN_VARS=(KAWALYS_ADMIN_DATABASE_URL KAWALYS_ROLE_PASSWORD_MIGRATOR KAWALYS_ROLE_PASSWORD_APP KAWALYS_ROLE_PASSWORD_AUTH)
 
           SHA_RE='^[0-9a-f]{40}$'
           BFF_RE='^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$'
           WEB_RE='^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$'
-          PLAN_RE='^(none|additive:([0-9a-f]{64}))$'
+          # MigrationPlan (S6 policy v2): additive and risky run the same way here (restore point, migrate, never reversed); the
+          # class is decided and shown before the approval in CI. destructive never reaches the host.
+          PLAN_RE='^(none|(additive|risky):([0-9a-f]{64}))$'
           REF_RE='^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$'
           SITE_RE='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
           MIG_RE='^[0-9]{4}_[a-z0-9_]+\.sql$'
@@ -116,6 +123,7 @@ mainSteps:
           UNIT=""
           RUN_DIR=""
           PREFLIGHT_TMP=""
+          PLAN_RELENV=""
           RP_TIME=""
           RP_LSN=""
           MIGRATOR_URL=""
@@ -147,6 +155,7 @@ mainSteps:
           on_exit() {
             local rc=$?
             [[ -z "$PREFLIGHT_TMP" ]] || rm -f "$PREFLIGHT_TMP"
+            [[ -z "$PLAN_RELENV" ]] || rm -f "$PLAN_RELENV"
             if [[ "$DONE_SENT" = "no" ]]; then
               echo "unexpected exit (status $rc) at gate $GATE"
               trap - TERM INT HUP
@@ -223,16 +232,17 @@ mainSteps:
             [[ -n "$RP_LSN" ]] && [[ -n "$RP_TIME" ]] || refuse status_output_invalid
           }
           # One readiness probe per attempt, as the runbook gate does: https://<site>/api/health must answer "ready":true.
+          # wait_ready [attempts]: the plan probes once (its 900 s document budget); deploy uses READY_ATTEMPTS.
           wait_ready() {
-            local i=0 start=$SECONDS body
-            while [[ "$i" -lt "$READY_ATTEMPTS" ]]; do
+            local i=0 start=$SECONDS body attempts="${1:-$READY_ATTEMPTS}"
+            while [[ "$i" -lt "$attempts" ]]; do
               i=$((i + 1))
               body="$(curl -fsS --proto '=https' --max-time 5 "https://$SITE/api/health" </dev/null)" || body=""
               if [[ "$body" == *'"ready":true'* ]]; then
                 READY_SECONDS=$((SECONDS - start))
                 return 0
               fi
-              [[ "$i" -ge "$READY_ATTEMPTS" ]] || sleep "$READY_INTERVAL"
+              [[ "$i" -ge "$attempts" ]] || sleep "$READY_INTERVAL"
             done
             return 1
           }
@@ -272,23 +282,40 @@ mainSteps:
           }
 
           # ------------------------------------------------------------------------------------------------ plan (read-only)
+          # Status runs with the CURRENTLY deployed image when release.env exists: a one-click deploy ran, so that image has
+          # `db-admin status`, and no candidate code runs before the approval. Only at bootstrap (no release.env; the running
+          # image may predate #228) is the CANDIDATE bff image (BffImage) pulled and used; its digests live only in a temp file
+          # under /run (deleted on exit). release.env and the state dir are never written. KAWALYS_PLAN says which
+          # (status_image=current|candidate). Readiness is a single probe here (900 s document budget).
           run_plan() {
             GATE=params
             [[ "${SSM_ReleaseSha:-}" =~ $SHA_RE ]] || refuse release_sha_invalid
+            local bff="${SSM_BffImage:-}"
+            [[ "$bff" =~ $BFF_RE ]] || refuse bff_image_invalid
             gate params pass
             GATE=host
             common_setup
             gate host pass
-            local ready=false agent name
-            wait_ready && ready=true
+            local ready=false agent name status_image=candidate
+            [[ -z "$CUR_RELENV" ]] || status_image=current
+            wait_ready 1 && ready=true
             agent="$({ amazon-ssm-agent --version 2>/dev/null || true; } | grep -Eo '[0-9]+(\.[0-9]+)+' | head -n 1 || true)"
             [[ -n "$agent" ]] || agent=unknown
             # No release.env yet: no one-click deploy has run, so there is no recorded release to report.
             local plan_bff=none plan_web=none
             if [[ -n "$CUR_RELENV" ]]; then plan_bff="$CUR_BFF"; plan_web="$CUR_WEB"; fi
-            say "KAWALYS_PLAN bff=$plan_bff web=$plan_web ready=$ready agent=$agent"
+            say "KAWALYS_PLAN bff=$plan_bff web=$plan_web ready=$ready agent=$agent status_image=$status_image"
+            local status_env="$CUR_RELENV"
+            if [[ "$status_image" = "candidate" ]]; then
+              GATE=pull
+              PLAN_RELENV="$(mktemp "$TMP_DIR/kawalys-plan.XXXXXX")" || refuse pull_failed
+              printf 'KAWALYS_BFF_IMAGE=%s\nKAWALYS_WEB_IMAGE=%s\n' "$bff" "$CUR_WEB" > "$PLAN_RELENV"
+              compose "$PLAN_RELENV" pull bff || refuse pull_failed
+              gate pull pass
+              status_env="$PLAN_RELENV"
+            fi
             GATE=status
-            read_status "$CUR_RELENV"
+            read_status "$status_env"
             for name in "${APPLIED[@]}"; do say "KAWALYS_APPLIED name=$name"; done
             say "KAWALYS_RESTORE_POINT time=$RP_TIME lsn=$RP_LSN"
             gate status pass
@@ -356,7 +383,7 @@ mainSteps:
             [[ "$bff" =~ $BFF_RE ]] || refuse bff_image_invalid
             [[ "$web" =~ $WEB_RE ]] || refuse web_image_invalid
             [[ "$plan" =~ $PLAN_RE ]] || refuse migration_plan_invalid
-            local plan_hash="${BASH_REMATCH[2]}"
+            local plan_hash="${BASH_REMATCH[3]}"
             echo "deploy $sha bff=$bff web=$web plan=$plan"
             gate params pass
 

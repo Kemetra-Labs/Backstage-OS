@@ -67,6 +67,7 @@ for a in "$@"; do [[ "$prev" = "--env-file" ]] && relenv="$a"; prev="$a"; done
 digests() { grep -E '^KAWALYS_(BFF|WEB)_IMAGE=' "$relenv" | tr '\n' ' '; }
 case "$args" in
   *" ops status "*)
+    echo "status using $(digests)" >> "$FAKE/calls.log"
     [[ -f "$FAKE/status_fail" ]] && exit 1
     [[ -f "$FAKE/applied" ]] && sed 's/^/applied=/' "$FAKE/applied"
     echo "lsn=${FAKE_LSN:-0/16B3748}"
@@ -372,6 +373,52 @@ check 'called "^migrate using KAWALYS_BFF_IMAGE=$NEW_BFF"' "migrate ran with the
 check '! called "^systemd-run"' "no auto-revert once a migration ran"
 check 'release_env_is "$NEW_BFF" "$NEW_WEB"' "release.env holds the new digests"
 
+setup risky_migration_deploys_like_additive
+# Policy v2 (S6): a risky plan runs exactly like an additive one: restore point, migrate, no auto-revert.
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="risky:$(hash_of 0003_evidence.sql)"
+run deploy
+common deployed
+check 'has "KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00.123Z lsn=0/16B3748"' "RESTORE_POINT before a risky migration"
+check 'has "KAWALYS_MIGRATED count=1"' "MIGRATED count=1"
+check '[[ "$(line_no "^KAWALYS_RESTORE_POINT")" -lt "$(line_no "^KAWALYS_MIGRATED")" ]]' "RESTORE_POINT before MIGRATED"
+check 'called "^migrate using KAWALYS_BFF_IMAGE=$NEW_BFF"' "migrate ran with the candidate image"
+check '! called "^systemd-run"' "no auto-revert once a migration ran"
+
+setup risky_migration_failure_owner_decision
+# A failure or a lock/statement timeout (the runner rolls the file back) ends with the owner: never auto-reversed.
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+touch "$FAKE/migrate_fail"
+P_PLAN="risky:$(hash_of 0003_evidence.sql)"
+run deploy
+common owner_decision
+check 'has "KAWALYS_FAIL reason=migrate_failed"' "FAIL reason=migrate_failed"
+check 'has "KAWALYS_OWNER_DECISION restore_time=2026-11-29T10:00:00.123Z restore_lsn=0/16B3748"' "OWNER_DECISION with the restore point"
+check '! called "^up "' "no up after a failed risky migration"
+check '! has_re "^KAWALYS_ROLLED_BACK"' "no rollback"
+
+setup risky_plan_hash_mismatch
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="risky:$(hash_of 0002_identity.sql 0003_evidence.sql)"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=migration_plan_mismatch"' "a risky plan with the wrong hash is a mismatch"
+check '! called "migrate --apply"' "no migrate"
+
+setup destructive_plan_is_invalid
+printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
+P_PLAN="destructive:$(hash_of 0003_evidence.sql)"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=migration_plan_invalid"' "a destructive plan is never accepted"
+check '! called "checkout"' "refused before checkout"
+
+setup risky_plan_without_hash_is_invalid
+P_PLAN="risky:"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=migration_plan_invalid"' "risky: without a hash is invalid"
+
 setup release_env_write_fails_without_migration
 touch "$FAKE/release_env_write_fail"
 run deploy
@@ -475,11 +522,11 @@ check 'release_env_unchanged' "release.env untouched"
 
 setup plan_mode_read_only
 printf '0001_foundation.sql\n0002_identity.sql\n' > "$FAKE/applied"
-P_BFF="" P_WEB="" P_PLAN=""
+P_WEB="" P_PLAN=""
 find "$ROOT" -type f -exec sha256sum {} + | sort > "$T/tree.before"
 run plan
 common planned
-check 'has "KAWALYS_PLAN bff=$OLD_BFF web=$OLD_WEB ready=true agent=unknown"' "PLAN line with the current digests"
+check 'has "KAWALYS_PLAN bff=$OLD_BFF web=$OLD_WEB ready=true agent=unknown status_image=current"' "PLAN line with the current digests and status_image=current"
 check 'has "KAWALYS_APPLIED name=0001_foundation.sql"' "APPLIED line 1"
 check 'has "KAWALYS_APPLIED name=0002_identity.sql"' "APPLIED line 2"
 check 'has "KAWALYS_RESTORE_POINT time=2026-11-29T10:00:00.123Z lsn=0/16B3748"' "RESTORE_POINT (information only)"
@@ -487,7 +534,15 @@ check '[[ "$(line_no "^KAWALYS_DONE")" -gt "$(line_no "^KAWALYS_APPLIED")" ]]' "
 find "$ROOT" -type f -exec sha256sum {} + | sort > "$T/tree.after"
 check 'cmp -s "$T/tree.before" "$T/tree.after"' "plan changed a file under the host root"
 check '[[ ! -e "$STATE" ]]' "plan wrote to the state dir"
-check '! called "^(git .* (fetch|checkout)|flock|systemd-run|docker .* (pull|up|migrate))"' "plan ran a writing command"
+check '! called "^(git .* (fetch|checkout)|flock|systemd-run|docker .* (up|migrate))"' "plan ran a writing command"
+# A one-click deploy already ran (release.env exists): status runs with the CURRENTLY deployed image, which has
+# db-admin status; no candidate code runs before the approval, and nothing is pulled.
+check 'called "^status using KAWALYS_BFF_IMAGE=$OLD_BFF KAWALYS_WEB_IMAGE=$OLD_WEB"' "plan ran status with the current image"
+check '! called "^docker .* pull"' "plan pulls nothing when release.env exists"
+check '! called "NEW_BFF|$NEW_BFF"' "the candidate image is never named to docker"
+check '! has_re "name=pull "' "no pull gate when release.env exists"
+# Readiness is one probe in plan mode (time budget), not the deploy loop.
+check '[[ "$(grep -c "^curl " "$FAKE/calls.log")" = "1" ]]' "plan probes readiness exactly once"
 
 setup plan_mode_not_ready_still_plans
 echo never > "$FAKE/ready_mode"
@@ -495,7 +550,8 @@ printf '#!/usr/bin/env bash\necho "SSM Agent version: 3.3.2746.0"\n' > "$FAKE/bi
 chmod +x "$FAKE/bin/amazon-ssm-agent"
 run plan
 common planned
-check 'has_re "^KAWALYS_PLAN .* ready=false agent=3\.3\.2746\.0$"' "PLAN reports ready=false and the parsed agent version"
+check 'has_re "^KAWALYS_PLAN .* ready=false agent=3\.3\.2746\.0 status_image=current$"' "PLAN reports ready=false and the parsed agent version"
+check '[[ "$(grep -c "^curl " "$FAKE/calls.log")" = "1" ]]' "a not-ready host is probed once, not in a loop"
 
 setup admin_credentials_present_refuses_before_status
 # compose.managed.yml passes these from .env.pilot into ops; S1 refuses both forms at once, so the host fails closed first.
@@ -533,7 +589,36 @@ setup plan_without_release_env_reports_none
 rm -f "$ROOT/release.env"
 run plan
 common planned
-check 'has "KAWALYS_PLAN bff=none web=none ready=true agent=unknown"' "PLAN reports none before the first one-click deploy"
+check 'has "KAWALYS_PLAN bff=none web=none ready=true agent=unknown status_image=candidate"' "PLAN reports none and status_image=candidate before the first one-click deploy"
+
+setup plan_bootstrap_without_release_env_uses_candidate
+rm -f "$ROOT/release.env"
+run plan
+common planned
+# Bootstrap: no one-click deploy yet, so the running image may predate db-admin status (#228): pull the CANDIDATE bff
+# image and run status with it; the web digest stays the current one. Only bff is pulled.
+check 'called "^pull using KAWALYS_BFF_IMAGE=$NEW_BFF KAWALYS_WEB_IMAGE=$OLD_WEB"' "bootstrap plan pulled the candidate bff image"
+check 'called "^docker .* pull bff$"' "plan pulls bff only"
+check 'called "^status using KAWALYS_BFF_IMAGE=$NEW_BFF KAWALYS_WEB_IMAGE=$OLD_WEB"' "first plan (no release.env) runs status with the candidate image"
+check '[[ "$(grep -n "^pull using" "$FAKE/calls.log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n "^status using" "$FAKE/calls.log" | head -n 1 | cut -d: -f1)" ]]' "pull before status"
+check 'has "KAWALYS_GATE name=pull result=pass"' "plan reports the pull gate"
+check '[[ ! -e "$ROOT/release.env" ]] && [[ ! -e "$STATE" ]]' "bootstrap plan wrote neither release.env nor the state dir"
+
+setup plan_invalid_bff_image
+P_BFF="ghcr.io/kemetra-labs/kawalys-bff:latest"
+run plan
+common refused
+check 'has "KAWALYS_FAIL reason=bff_image_invalid"' "plan refuses a BffImage that is not a digest"
+check '! called "^docker "' "no docker call"
+
+setup plan_pull_failure
+rm -f "$ROOT/release.env"
+touch "$FAKE/pull_fail"
+run plan
+common refused
+check 'has "KAWALYS_GATE name=pull result=fail"' "plan pull gate fails"
+check 'has "KAWALYS_FAIL reason=pull_failed"' "FAIL reason=pull_failed"
+check '! called " ops "' "no status after a failed pull"
 
 setup plan_without_migrator_env
 rm -f "$ROOT/.env.migrator"
@@ -546,6 +631,10 @@ run nonsense
 common refused
 
 # ------------------------------------------------------------------ SSM documents
+CASE=ssm_document_timeouts
+# Plan: one readiness probe, maybe a pull, status: 900 s. Deploy: 1500 s (the budget in kawalys-deploy.sh).
+if grep -q 'timeoutSeconds: "900"' "$HERE/../ssm/KawalysDeployPlan.yaml" && grep -q 'timeoutSeconds: "1500"' "$HERE/../ssm/KawalysDeploy.yaml"; then ok; else fail "document timeouts are not plan 900 s and deploy 1500 s"; fi
+
 CASE=ssm_documents_match_the_script
 if bash "$HERE/../ssm/build-documents.sh" --check >"$WORK/build.out" 2>&1; then ok; else fail "SSM documents drifted from kawalys-deploy.sh: $(cat "$WORK/build.out")"; fi
 

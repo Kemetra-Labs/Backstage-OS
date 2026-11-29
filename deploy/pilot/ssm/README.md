@@ -8,19 +8,19 @@ Each document embeds `deploy/pilot/host/kawalys-deploy.sh` verbatim. The embeddi
 
 | Document | Mode | Effect |
 |---|---|---|
-| `KawalysDeployPlan` | `plan` | Read-only. Reports the current digests, readiness, applied migrations and a restore point. Writes only its log. |
+| `KawalysDeployPlan` | `plan` | Read-only. Reports the current digests and readiness (one probe), then runs `db-admin status` for the applied migrations and a restore point: with the currently deployed image when `release.env` exists, otherwise (bootstrap) with the pulled candidate bff image (`BffImage`). Writes only its log and, at bootstrap, a temp digests file under `/run` (deleted on exit). 900 s timeout. |
 | `KawalysDeploy` | `deploy` | Runs these steps in order: flock, validate, `git fetch` and a detached checkout of `ReleaseSha` (which must be on `origin/main`), preflight, `pull`, the planned migration (if any), then `up -d bff web` and the readiness gate. On failure it rolls back, or stops for the owner. |
 
 **Parameters.** Each one is `String`, has a strict `allowedPattern`, and uses `interpolationType: ENV_VAR`, so it reaches the script as `SSM_<name>`; the script re-validates it. ENV_VAR needs SSM Agent 3.3.2746.0 or newer.
 - `ReleaseSha` (both documents): `^[0-9a-f]{40}$`
-- `BffImage`: `^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$`
+- `BffImage` (both documents, S6): `^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$`
 - `WebImage`: `^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$`
-- `MigrationPlan`: `^(none|additive:[0-9a-f]{64})$`. The hex is the sha256 of the pending migration names, each followed by `\n`, sorted.
+- `MigrationPlan`: `^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$`. The hex is the sha256 of the pending migration names, each followed by `\n`, sorted. The host runs additive and risky the same way (restore point, migrate, never reversed); the class is shown before the approval in CI (policy v2, `server/migrations/README.md`). There is no destructive value.
 
 **Output.** Stdout carries only the contract lines below; everything else goes to the root-only `/var/log/kawalys-deploy/`. `KAWALYS_DONE` is always last, and the exit code is 0 only for `planned` or `deployed`.
 ```
 KAWALYS_GATE name=<token> result=pass|fail        KAWALYS_FAIL reason=<token>
-KAWALYS_PLAN bff=<ref> web=<ref> ready=true|false agent=<version>
+KAWALYS_PLAN bff=<ref> web=<ref> ready=true|false agent=<version> status_image=current|candidate
 KAWALYS_APPLIED name=<NNNN_name.sql>              KAWALYS_RESTORE_POINT time=<ISO8601Z> lsn=<X/Y>
 KAWALYS_MIGRATED count=<n>                        KAWALYS_READY seconds=<n>
 KAWALYS_ROLLED_BACK bff=<ref> web=<ref>           KAWALYS_OWNER_DECISION restore_time=<ISO8601Z> restore_lsn=<X/Y>
@@ -48,8 +48,9 @@ Plan mode never ends `planned` after a failed gate: any failed check ends `refus
   - Root's `fetch` and `checkout` leave root-owned objects behind. On a checkout owned by another user, that user's later git commands would then fail.
   - To make the checkout root-owned: `sudo chown -R root:root /opt/kawalys/repo`.
 - **`.env.migrator` is needed by every run.** `deploy` always runs `status` with the candidate image and refuses `migration_plan_mismatch` when the pending set (repo migrations at the SHA minus applied, `LC_ALL=C` sorted) differs from the plan. `none` means nothing is pending.
-- **Bootstrap:** `plan` runs `status` with the image currently running, which must include `db-admin status` (PR #228 or later). Until then `plan` ends `refused` with `status_failed`. Before any one-click deploy has run there is no `release.env`, and `plan` prints `bff=none web=none`.
-- **Time budget:** `KawalysDeploy` has a 1500 s execution timeout, below the 1800 s that S3 polls. The auto-revert is armed only within 480 s of the start (1500 − 900 − 120 margin); later than that, the run refuses with `too_little_time_left`. Readiness waits up to 40 probes, 3 s apart.
+- **Bootstrap (S6):** when `release.env` exists (a one-click deploy ran, so the deployed image has `db-admin status`), `plan` runs `status` with that image and runs no candidate code before the approval (`status_image=current`). Only when there is no `release.env` does it pull the candidate bff image (`BffImage`) and run `status` with it (`status_image=candidate`), so the first plan works on a host still running an image without `db-admin status` (before PR #228). The candidate digests (candidate bff, current web) live only in a 0600 temp file under `/run`, deleted on exit; `release.env` and the state directory are never written. Before any one-click deploy has run there is no `release.env`, and `plan` prints `bff=none web=none`.
+- **Re-upload after S6:** the S6 change adds `BffImage` to `KawalysDeployPlan` and `risky:` to `KawalysDeploy`'s `MigrationPlan` pattern. S5 (the first upload) is not done yet; whenever the owner uploads, upload both regenerated documents. A workflow that sends `BffImage` to an older `KawalysDeployPlan` version fails at SSM parameter validation (fail closed).
+- **Time budget:** `KawalysDeployPlan` has a 900 s timeout (S3 polls 900 s) and probes readiness once. `KawalysDeploy` has a 1500 s execution timeout, below the 1800 s that S3 polls. With a migration: pull and checks, the restore point, migrate (each statement at most 300 s, each lock wait 5 s), `up` and readiness fit for a one-statement migration (about 770 s); a longer run that SSM stops ends `owner_decision`, never reversed (arithmetic in `kawalys-deploy.sh`). The auto-revert is armed only within 480 s of the start (1500 − 900 − 120 margin); later than that, the run refuses with `too_little_time_left`. Readiness waits up to 40 probes, 3 s apart.
   - An unexpected stop after the start of `up` claims the armed revert, stops its timer and rolls back at once. After a migration it ends `owner_decision` instead.
 - **`agent=` reads `unknown`** when `amazon-ssm-agent` is not on the clean `PATH` (a snap install lives in `/snap/bin`). Only that report field is affected.
 - **`/opt/kawalys/release.env`** (0644, digests only) is written by the deploy. Compose reads it as a second `--env-file`.

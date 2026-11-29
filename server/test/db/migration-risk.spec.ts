@@ -129,6 +129,80 @@ describe('classifyMigration: statement rules', () => {
   });
 });
 
+describe('classifyMigration: guard overrides (BACK-174 S6)', () => {
+  // The runner sets lock_timeout and statement_timeout per file; a migration that changes them could block production
+  // without bound, so it is destructive: never automated.
+  const guard = (sql: string) => classifyMigration(sql);
+  test.each([
+    'SET statement_timeout = 0;',
+    "SET LOCAL lock_timeout = '0';",
+    'SET SESSION idle_in_transaction_session_timeout TO 0;',
+    'set Local Statement_Timeout to 0;',
+    'RESET statement_timeout;',
+    'reset lock_timeout;',
+    'RESET ALL;',
+    "SELECT set_config('statement_timeout', '0', true);",
+    "select SET_CONFIG( 'lock_timeout' , '0', false);",
+    "DO $$ BEGIN SET LOCAL statement_timeout = 0; END $$;",
+    'ALTER ROLE kawalys_migrator SET statement_timeout = 0;',
+    // Review of f030367: fail closed on the words, wherever they appear outside comments.
+    'SET "statement_timeout" = 0;',
+    'ALTER ROLE x SET "lock_timeout"=0;',
+    "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $fn$ BEGIN SET LOCAL statement_timeout = 0; END $fn$;",
+    "SELECT set_config('statement_' || 'timeout', '0', true);",
+    "SELECT set_config(lower('STATEMENT_TIMEOUT'), '0', true);",
+    "SELECT set_config(E'lock\\x5ftimeout', '0', true);",
+    "COMMENT ON TABLE t IS 'RESET ALL';",
+    "COMMENT ON TABLE t IS 'mentions lock_timeout';",
+  ])('%s is destructive (guard-override)', (sql) => {
+    const c = guard(sql);
+    expect(c.class).toBe('destructive');
+    expect(c.findings.map((f) => f.rule)).toContain('guard-override');
+  });
+
+  test('other SET statements and mentions in comments are not guard overrides', () => {
+    expect(guard("SET search_path TO kawalys;").findings.map((f) => f.rule)).not.toContain('guard-override');
+    expect(guard("-- SET statement_timeout = 0\nCREATE TABLE t (id int);").class).toBe('additive');
+    expect(guard("/* RESET ALL; set_config */ CREATE TABLE t (id int);").class).toBe('additive');
+  });
+
+  test.each([
+    'BEGIN;', 'begin transaction;', 'START TRANSACTION;', 'COMMIT;', 'commit work;', 'END;', 'ROLLBACK;', 'ABORT;',
+    'SAVEPOINT s;', 'RELEASE SAVEPOINT s;', 'release s;', "PREPARE TRANSACTION 'x';",
+  ])('top-level %s is destructive (txn-control)', (sql) => {
+    const c = guard(`CREATE TABLE t (id int);\n${sql}\nCREATE TABLE u (id int);`);
+    expect(c.class).toBe('destructive');
+    expect(c.findings.map((f) => f.rule)).toContain('txn-control');
+  });
+
+  test('BEGIN and END inside a function body are not transaction control', () => {
+    const sql = 'CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$;';
+    expect(guard(sql).findings.map((f) => f.rule)).not.toContain('txn-control');
+  });
+
+  test.each([
+    "DO $$ BEGIN EXECUTE 'SET LOCAL ' || 'statement' || '_time' || 'out = 0'; END $$;",
+    "DO $do$ BEGIN execute format('CREATE TABLE %I (id int)', 'x'); END $do$;",
+    "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'SELECT 1'; END $$;",
+    "CREATE OR REPLACE PROCEDURE p() LANGUAGE plpgsql AS 'BEGIN EXECUTE ''SELECT 1''; END';",
+  ])('EXECUTE in a DO block or function body is destructive (dynamic-sql): %s', (sql) => {
+    const c = guard(sql);
+    expect(c.class).toBe('destructive');
+    expect(c.findings.map((f) => f.rule)).toContain('dynamic-sql');
+  });
+
+  test('a trigger EXECUTE FUNCTION and GRANT EXECUTE are not dynamic SQL', () => {
+    const sql = 'CREATE TABLE t (id int);\nCREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();\nGRANT EXECUTE ON FUNCTION f() TO kawalys_app;';
+    expect(guard(sql).findings.map((f) => f.rule)).not.toContain('dynamic-sql');
+  });
+
+  test('an override declared destructive still passes the header check but is never additive or risky', () => {
+    const c = checkMigration('0008_x.sql', '-- migration-class: risky\n-- migration-risk: x\nSET statement_timeout = 0;\n');
+    expect(c.detected.class).toBe('destructive');
+    expect(c.problems.join(' ')).toMatch(/declared risky but detected destructive.*guard-override/);
+  });
+});
+
 describe('checkMigration: header for files after the baseline', () => {
   const RISKY_SQL = 'CREATE INDEX a ON audit_events (id);\n';
 
@@ -182,6 +256,14 @@ describe('checkMigration: header for files after the baseline', () => {
   test('declaring higher than detected passes', () => {
     const sql = '-- migration-class: destructive\n-- migration-risk: cautious\nCREATE TABLE t (id int);\n';
     expect(checkMigration('0008_x.sql', sql).problems).toEqual([]);
+  });
+
+  test('the migration-risk note is returned, trimmed, for the deploy approval summary (BACK-174 S6)', () => {
+    const sql = '-- migration-class: risky\n-- migration-risk:  blocks audit writes  \n' + RISKY_SQL;
+    expect(checkMigration('0008_x.sql', sql).note).toBe('blocks audit writes');
+    expect(checkMigration('0008_x.sql', '-- migration-class: additive\nCREATE TABLE t (id int);\n').note).toBeUndefined();
+    const inBody = '-- migration-class: additive\nCREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$\n-- migration-risk: x\nSELECT 1 $$;\n';
+    expect(checkMigration('0008_x.sql', inBody).note).toBeUndefined();
   });
 
   test('additive declared on an additive file passes without a note', () => {

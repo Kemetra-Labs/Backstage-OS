@@ -10,7 +10,8 @@ import { join } from 'node:path';
 export type MigrationClass = 'additive' | 'risky' | 'destructive';
 export interface RiskFinding { rule: string; class: MigrationClass; line: number; excerpt: string }
 export interface MigrationClassification { class: MigrationClass; findings: RiskFinding[] }
-export interface MigrationCheck { file: string; detected: MigrationClassification; declared?: MigrationClass; problems: string[] }
+// note: the trimmed `-- migration-risk:` value (real comments only), shown at the deploy approval (BACK-174 S6).
+export interface MigrationCheck { file: string; detected: MigrationClassification; declared?: MigrationClass; note?: string; problems: string[] }
 
 /** The last migration written before the header rule. 0001-0007 are applied or pinned and never edited. */
 export const MIGRATION_BASELINE = '0007';
@@ -29,7 +30,9 @@ export function classifyMigration(sql: string): MigrationClassification {
   const { statements, openLine } = splitStatements(sql);
   for (const st of statements) {
     const excerpt = st.code.replace(/\s+/g, ' ').trim().slice(0, 160);
-    for (const [rule, cls] of judge(st.masked.replace(/\s+/g, ' ').trim(), st.code, newTables, newFunctions)) {
+    const guard = guardVerdicts(st);
+    const verdicts = guard.length > 0 ? guard : judge(st.masked.replace(/\s+/g, ' ').trim(), st.code, newTables, newFunctions);
+    for (const [rule, cls] of verdicts) {
       findings.push({ rule, class: cls, line: st.line, excerpt });
     }
   }
@@ -46,7 +49,8 @@ export function checkMigration(file: string, sql: string): MigrationCheck {
   const comments = splitStatements(sql).comments.join('\n').split('\n');
   const header = headerValue(comments, 'migration-class');
   const declared = header !== undefined && (CLASSES as string[]).includes(header) ? (header as MigrationClass) : undefined;
-  if (file.slice(0, 4) <= MIGRATION_BASELINE) return { file, detected, declared, problems };
+  const note = headerValue(comments, 'migration-risk') || undefined;
+  if (file.slice(0, 4) <= MIGRATION_BASELINE) return { file, detected, declared, note, problems };
   if (header === undefined) problems.push(`${file}: missing header line "-- migration-class: additive|risky|destructive"`);
   else if (!declared) problems.push(`${file}: migration-class must be additive, risky or destructive (got "${header}")`);
   else {
@@ -54,10 +58,9 @@ export function checkMigration(file: string, sql: string): MigrationCheck {
       const why = detected.findings.filter((f) => RANK[f.class] > RANK[declared]).map((f) => `L${f.line} ${f.rule}`);
       problems.push(`${file}: declared ${declared} but detected ${detected.class} (${why.join(', ')})`);
     }
-    const note = headerValue(comments, 'migration-risk');
     if (declared !== 'additive' && !note) problems.push(`${file}: a ${declared} migration needs a "-- migration-risk: <operator note>" line`);
   }
-  return { file, detected, declared, problems };
+  return { file, detected, declared, note, problems };
 }
 
 /** The value of the first `-- key: value` comment line, trimmed (linear: no regex backtracking). */
@@ -80,6 +83,35 @@ export function checkMigrationDir(dir: string): MigrationCheck[] {
 }
 
 // --- statement rules -------------------------------------------------------------------------
+
+// BACK-174 S6: the runner bounds each file with lock_timeout and statement_timeout inside one transaction (and
+// re-checks both, and the transaction id, before recording the file). Anything that could lift that bound is
+// DESTRUCTIVE, so it is never automated. Fail closed on words, not syntax: these rules read the unmasked statement
+// (comments removed, string literals and dollar bodies INCLUDED), case-insensitively.
+//   guard-override  the words statement_timeout, lock_timeout, idle_in_transaction_session_timeout or set_config, or
+//                   RESET ALL, anywhere (a quoted name, a function body, a COMMENT string: all count)
+//   txn-control     a top-level BEGIN / START TRANSACTION / COMMIT / END / ROLLBACK / ABORT / SAVEPOINT / RELEASE /
+//                   PREPARE TRANSACTION (the file must stay one transaction)
+//   dynamic-sql     EXECUTE inside a DO block or a function/procedure body (dynamic SQL cannot be analysed)
+const GUARD_WORDS_RE = /\b(?:statement_timeout|lock_timeout|idle_in_transaction_session_timeout|set_config)\b|\bRESET\s+ALL\b/i;
+const TXN_CONTROL_RE = /^(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE|PREPARE\s+TRANSACTION)\b/i;
+const BODY_STATEMENT_RE = /^(?:DO|CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE))\b/i;
+
+function guardVerdicts(st: Statement): Verdict[] {
+  const verdicts: Verdict[] = [];
+  const top = st.masked.trim();
+  if (GUARD_WORDS_RE.test(st.code)) verdicts.push(['guard-override', 'destructive']);
+  if (TXN_CONTROL_RE.test(top)) verdicts.push(['txn-control', 'destructive']);
+  if (BODY_STATEMENT_RE.test(top) && /\bEXECUTE\b/i.test(literalText(st))) verdicts.push(['dynamic-sql', 'destructive']);
+  return verdicts;
+}
+
+/** The text of the statement's string literals and dollar bodies: what masking blanked (same length as the code). */
+function literalText(st: Statement): string {
+  let out = '';
+  for (let i = 0; i < st.code.length; i += 1) out += st.masked[i] === ' ' && st.code[i] !== ' ' ? st.code[i] : ' ';
+  return out;
+}
 
 function judge(s: string, code: string, newTables: Set<string>, newFunctions: Set<string>): Verdict[] {
   let m: RegExpExecArray | null;
@@ -117,7 +149,6 @@ function judge(s: string, code: string, newTables: Set<string>, newFunctions: Se
   }
   if (/^CREATE (?:TYPE|DOMAIN|SEQUENCE|VIEW|SCHEMA)\b/i.test(s)) return [];
   if (/^COMMENT ON\b/i.test(s)) return [];
-  if (/^SET (?:LOCAL )?(?:lock_timeout|statement_timeout)\b/i.test(s)) return [];
   if (/^GRANT\b/i.test(s)) return grantIsNew(s, newTables, newFunctions) ? [] : [['grant-revoke', 'risky']];
   if (/^REVOKE\b/i.test(s)) return [['grant-revoke', 'risky']];
   if (/^DROP\b/i.test(s)) return [['drop', 'destructive']];

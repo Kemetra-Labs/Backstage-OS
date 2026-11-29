@@ -72,6 +72,26 @@ for name in ("preflight", "plan", "deploy"):
 for name, var in (("plan", "KAWALYS_PLAN_ROLE_ARN"), ("deploy", "KAWALYS_DEPLOY_ROLE_ARN")):
     roles = [s for s in jobs.get(name, {}).get("steps", []) if str(s.get("uses", "")).startswith("aws-actions/configure-aws-credentials@")]
     need(len(roles) == 1 and roles[0].get("with", {}).get("role-to-assume") == "${{ vars.%s }}" % var, f"{name}: assumes vars.{var} exactly once")
+# BACK-174 S6: the plan runs status with the candidate bff image; admission policy v2 admits additive or risky only.
+def step(job, name):
+    found = [s for s in jobs.get(job, {}).get("steps", []) if s.get("name") == name]
+    return found[0] if len(found) == 1 else {}
+plan_run = step("plan", "Run KawalysDeployPlan")
+need("LIMIT=960 " in str(plan_run.get("run", "")), "plan: polls KawalysDeployPlan beyond its 900 s document timeout (960 s)")
+need(int(jobs.get("plan", {}).get("timeout-minutes", 0)) * 60 > 960 + 300, "plan: job timeout leaves room beyond the 960 s poll")
+need(plan_run.get("env", {}).get("BFF_IMAGE") == "${{ needs.preflight.outputs.bff_image }}"
+     and "BffImage: [$b]" in str(plan_run.get("run", "")), "plan: KawalysDeployPlan gets BffImage (the preflight digest)")
+admission = str(step("plan", "Admit the pending migrations").get("run", ""))
+PLAN_RE = "^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$"
+need(PLAN_RE in admission and "--summary" in admission, "plan: admission accepts none|additive|risky and writes the summary")
+deploy_guard = str(jobs.get("deploy", {}).get("steps", [{}])[0].get("run", ""))
+need(PLAN_RE in deploy_guard, "deploy: the guard accepts exactly none|additive|risky plans")
+need("destructive:" not in admission + deploy_guard, "no destructive plan is ever accepted")
+ledger = str(step("plan", "Write the plan ledger").get("run", ""))
+need("migration-summary.json" in ledger, "plan: the ledger and job summary show the per-file migration summary")
+need("`\\(.note" in ledger, "plan: the risk note cell is wrapped in backticks (no autolinking)")
+need("migration-summary.json" not in admission.replace('--summary "$LIVE/migration-summary.json"', ""),
+     "plan: the admission step never prints the summary to the public log")
 need("secrets." not in text.replace("secrets.GITHUB_TOKEN", ""), "no secret other than the job token is referenced")
 need("AWS-RunShellScript" not in text, "AWS-RunShellScript is never sent")
 

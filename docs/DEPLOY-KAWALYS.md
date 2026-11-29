@@ -70,10 +70,12 @@ There is no `iam:*` deny. The policy grants no IAM action, so it would be redund
 - A successful Images run exists for that SHA.
 - Both image digests (`name@sha256:...`) resolve anonymously from GHCR.
 
-**Migrations.** The plan job reads the applied list from the host and runs `deploy-admission.mjs` with the B6 classifier (`server/src/db/migration-risk.ts`):
-- It admits only `none`, or pending files that are all declared and detected additive.
-- Anything else refuses.
-- A classifier that is missing or does not load refuses too (fail closed).
-- Risky and destructive migrations stay a manual owner step (BACK-64 runbook).
+**Migrations (policy v2, BACK-174 S6).** The plan job runs `KawalysDeployPlan`, which runs `db-admin status` with the currently deployed image (or, only before the first one-click deploy, the candidate bff image; `status_image=` says which), reads the applied list from it and runs `deploy-admission.mjs` with the B6 classifier (`server/src/db/migration-risk.ts`):
+- It admits `none`, or pending files that are each additive or risky (declared and detected, no classifier problem). A risky file needs a non-empty `-- migration-risk:` note. The plan is `risky:<hash>` when any file is risky, else `additive:<hash>`.
+- The plan summary lists each pending file with its class and sanitized risk note **before** the `kawalys-pilot` approval; your one approval covers them. The plan ledger keeps the same list (`pendingMigrations`).
+- On the host, a restore point (time, LSN) is printed before migrating. Each file runs in one transaction with `lock_timeout` 5 s and `statement_timeout` 5 min (a migration that changes either is destructive). A failure or timeout ends `owner_decision`: nothing is reversed automatically. App-only rollback happens only when no migration ran.
+- **Accepted bootstrap risk.** Before the first one-click deploy there is no `release.env`, so the plan job (environment `kawalys-plan`, no reviewer) pulls the candidate bff image and runs its `db-admin status` with the migrator credential, once, before your approval. That image is the main-built one for a SHA that passed the required check, by its verified digest. `status` only reads. Afterwards the plan always uses the deployed image (`status_image=current`). The bootstrap temp file `/run/kawalys-plan.*` holds the two image digests only (no secret) and is deleted on exit.
+- A migration that names `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout` or `set_config` (even in a string), contains `RESET ALL`, controls the transaction (`BEGIN`, `COMMIT`, …) or runs `EXECUTE` in a DO block or function body is destructive. The runner also re-checks the timeouts and the transaction id before recording a file.
+- Destructive, undeclared or under-declared files refuse, and so does a classifier that is missing or does not load (fail closed). Destructive changes use expand/contract: the contract step stays manual (BACK-64 runbook, `server/migrations/README.md`).
 
 **Cost.** SSM Run Command is about $0.002 per invocation; a deploy makes two.
