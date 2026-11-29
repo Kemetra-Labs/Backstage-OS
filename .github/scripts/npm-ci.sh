@@ -16,3 +16,5 @@ if [[ -e "$CACHE" && -n "$(find "$CACHE" ! -writable -print -quit 2>/dev/null)" 
 fi
 
 exec npm ci --ignore-scripts
+
+Depot verification marker (rollout step 6): PR will be closed unmerged.
