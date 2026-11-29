@@ -172,6 +172,13 @@ describe('checkMigration: header for files after the baseline', () => {
     expect(checkMigration('0008_x.sql', sql).problems).toEqual([]);
   });
 
+  test('trailing spaces around the header values are ignored', () => {
+    const sql = '--   migration-class: risky   \n-- migration-risk:  blocks audit writes  \t\n' + RISKY_SQL;
+    const c = checkMigration('0008_x.sql', sql);
+    expect(c.declared).toBe('risky');
+    expect(c.problems).toEqual([]);
+  });
+
   test('declaring higher than detected passes', () => {
     const sql = '-- migration-class: destructive\n-- migration-risk: cautious\nCREATE TABLE t (id int);\n';
     expect(checkMigration('0008_x.sql', sql).problems).toEqual([]);

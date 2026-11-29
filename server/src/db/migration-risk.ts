@@ -43,21 +43,33 @@ export function checkMigration(file: string, sql: string): MigrationCheck {
   const detected = classifyMigration(sql);
   const problems: string[] = [];
   // Read the header from real `--` comments only, never from a string or a $$ body.
-  const comments = splitStatements(sql).comments.join('\n');
-  const header = /^--[ \t]*migration-class:[ \t]*(.*?)[ \t]*$/m.exec(comments);
-  const declared = header && (CLASSES as string[]).includes(header[1]) ? (header[1] as MigrationClass) : undefined;
+  const comments = splitStatements(sql).comments.join('\n').split('\n');
+  const header = headerValue(comments, 'migration-class');
+  const declared = header !== undefined && (CLASSES as string[]).includes(header) ? (header as MigrationClass) : undefined;
   if (file.slice(0, 4) <= MIGRATION_BASELINE) return { file, detected, declared, problems };
-  if (!header) problems.push(`${file}: missing header line "-- migration-class: additive|risky|destructive"`);
-  else if (!declared) problems.push(`${file}: migration-class must be additive, risky or destructive (got "${header[1]}")`);
+  if (header === undefined) problems.push(`${file}: missing header line "-- migration-class: additive|risky|destructive"`);
+  else if (!declared) problems.push(`${file}: migration-class must be additive, risky or destructive (got "${header}")`);
   else {
     if (RANK[declared] < RANK[detected.class]) {
       const why = detected.findings.filter((f) => RANK[f.class] > RANK[declared]).map((f) => `L${f.line} ${f.rule}`);
       problems.push(`${file}: declared ${declared} but detected ${detected.class} (${why.join(', ')})`);
     }
-    const note = /^--[ \t]*migration-risk:[ \t]*(.*?)[ \t]*$/m.exec(comments);
-    if (declared !== 'additive' && !note?.[1]) problems.push(`${file}: a ${declared} migration needs a "-- migration-risk: <operator note>" line`);
+    const note = headerValue(comments, 'migration-risk');
+    if (declared !== 'additive' && !note) problems.push(`${file}: a ${declared} migration needs a "-- migration-risk: <operator note>" line`);
   }
   return { file, detected, declared, problems };
+}
+
+/** The value of the first `-- key: value` comment line, trimmed (linear: no regex backtracking). */
+function headerValue(commentLines: string[], key: string): string | undefined {
+  const prefix = `${key}:`;
+  for (const raw of commentLines) {
+    const line = raw.trim();
+    if (!line.startsWith('--')) continue;
+    const body = line.slice(2).trimStart();
+    if (body.startsWith(prefix)) return body.slice(prefix.length).trim();
+  }
+  return undefined;
 }
 
 export function checkMigrationDir(dir: string): MigrationCheck[] {
