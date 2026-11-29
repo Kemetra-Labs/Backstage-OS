@@ -1,7 +1,6 @@
 // Test-only: the real Nest app on a disposable Kawalys database, with the configured owner signed in.
 // Shared by the route specs (portfolio, investigations) so each spec holds only its own cases.
 import type { INestApplication } from '@nestjs/common';
-import pg from 'pg';
 import request from 'supertest';
 import { WorkspaceResolver } from '../../src/auth/workspace-resolver';
 import { runWithWorkspaceContext } from '../../src/db/workspace-context';
@@ -9,6 +8,7 @@ import { createApp, type CreateAppOptions } from '../../src/create-app';
 import { EvidenceRepository } from '../../src/evidence/evidence.repository';
 import { FakeIdentityVerifier, OWNER, TOKENS } from '../auth/_helpers';
 import { startKawalysDb, stopKawalysDb, type KawalysDb } from './kawalys-db';
+import { testPool } from './pg-container';
 import { approveAll } from '../evidence/approve-all-policy';
 
 const ENV = { KAWALYS_DESCOPE_PROJECT_ID: 'PkawalysTest0001', KAWALYS_OWNER_SUBJECT: OWNER.subject };
@@ -32,8 +32,8 @@ export async function startOwnerApp(extra: Omit<CreateAppOptions, 'database'> = 
     process.env[k] = v;
   }
   const db = await startKawalysDb();
-  const appPool = new pg.Pool({ connectionString: db.appUrl, max: 4 });
-  const authPool = new pg.Pool({ connectionString: db.authUrl, max: 4 });
+  const appPool = testPool({ connectionString: db.appUrl, max: 4 });
+  const authPool = testPool({ connectionString: db.authUrl, max: 4 });
   const app = await createApp([], { verifier: new FakeIdentityVerifier() }, { ...extra, database: { appPool, authPool } });
   const res = await request(app.getHttpServer()).post('/auth/session').set('Authorization', `Bearer ${TOKENS.owner}`);
   expect(res.status).toBe(200);
