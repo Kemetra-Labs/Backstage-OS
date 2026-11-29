@@ -4,7 +4,7 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 import { EvidenceRepository } from '../../src/evidence/evidence.repository';
-import { evidenceCount, startOwnerApp, type OwnerApp } from '../db/owner-app';
+import { evidenceCount, seedOneObservation, startOwnerApp, type OwnerApp } from '../db/owner-app';
 
 let t: OwnerApp | undefined;
 let now = 1_000_000;
@@ -19,13 +19,7 @@ const note = () =>
 
 beforeAll(async () => {
   t = await startOwnerApp({ writeClock: () => now });
-  const { evidence, ws, owner } = t;
-  const projectId = await evidence.createProject(ws, owner, { key: 'rl', name: 'Rate limit' });
-  const sourceId = await evidence.connectSource(ws, owner, { projectId, provider: 'github', externalRef: 'kemetra-labs/rl' });
-  investigationId = await evidence.createInvestigation(ws, owner, { projectId, title: 'Limits' });
-  [observationId] = (await evidence.ingest(ws, [
-    { sourceId, investigationId, type: 'Observation', state: 'ok', sourceRef: 'github:kemetra-labs/rl#pull/1', observedAt: new Date(), payload: {} },
-  ])) as [string];
+  ({ investigationId, observationId } = await seedOneObservation(t));
 }, 180_000);
 
 afterAll(async () => {

@@ -1,11 +1,11 @@
 // BACK-183 residual (security M2): one per-user, per-workspace read budget shared by every route that writes the evidence
 // access log. Controller level with fake repositories and an injected clock: a refused request reaches no repository, so
 // nothing is read and no evidence.read row is written. The real-store version is test/http/read-limit-http.spec.ts.
-import { HttpException } from '@nestjs/common';
 import type { EvidenceReadLogger } from '../../src/audit/evidence-read-log';
 import { EVIDENCE_READS_PER_MINUTE, evidenceReadLimiter } from '../../src/audit/evidence-read-limit';
 import type { SignInRateLimiter } from '../../src/auth/sign-in-rate-limiter';
 import type { WorkspaceRequest } from '../../src/auth/workspace.guard';
+import { statusOf } from '../http/status-of';
 import { CognitionController } from '../../src/cognition/cognition.controller';
 import { ReadSlots } from '../../src/cognition/read-slots';
 import { EvidenceController } from '../../src/evidence/evidence.controller';
@@ -26,14 +26,6 @@ const RECORD = { id: ID, type: 'Observation', state: 'ok' };
 
 const reqOf = (workspaceId = WS, userId = USER) => ({ workspace: { workspaceId, userId }, requestId: 'req-00000001' }) as unknown as WorkspaceRequest;
 
-const statusOf = async (p: Promise<unknown>) => {
-  try {
-    await p;
-    return 200;
-  } catch (e) {
-    return e instanceof HttpException ? e.getStatus() : -1;
-  }
-};
 
 /** Every logged read route behind one shared limiter; `touched` counts each repository or logger call (a read or a log write). */
 function harness() {
@@ -65,16 +57,21 @@ function harness() {
   return { routes, touched: () => touched, tick: (ms: number) => { now += ms; } };
 }
 
+/** Spends the whole budget through `call`, each request admitted (200). */
+async function spend(call: (i: number) => Promise<unknown>): Promise<void> {
+  for (let i = 0; i < EVIDENCE_READS_PER_MINUTE; i++) expect(await statusOf(call(i))).toBe(200);
+}
+
 const ROUTES = Object.keys(harness().routes) as (keyof ReturnType<typeof harness>['routes'])[];
 
 describe('the shared evidence read budget (BACK-183 residual M2)', () => {
-  it('is a named default of 120 logged-read requests per minute', () => {
-    expect(EVIDENCE_READS_PER_MINUTE).toBe(120);
+  it('is a named default of 600 logged-read requests per minute', () => {
+    expect(EVIDENCE_READS_PER_MINUTE).toBe(600);
   });
 
   it.each(ROUTES)('%s: over the budget answers 429, reads nothing and logs nothing', async (route) => {
     const h = harness();
-    for (let i = 0; i < EVIDENCE_READS_PER_MINUTE; i++) expect(await statusOf(h.routes[route](reqOf()))).toBe(200);
+    await spend(() => h.routes[route](reqOf()));
     const before = h.touched();
     expect(await statusOf(h.routes[route](reqOf()))).toBe(429);
     expect(h.touched()).toBe(before);
@@ -82,13 +79,13 @@ describe('the shared evidence read budget (BACK-183 residual M2)', () => {
 
   it('is one budget across every logged route', async () => {
     const h = harness();
-    for (let i = 0; i < EVIDENCE_READS_PER_MINUTE; i++) expect(await statusOf(h.routes[ROUTES[i % ROUTES.length]!](reqOf()))).toBe(200);
+    await spend((i) => h.routes[ROUTES[i % ROUTES.length]!](reqOf()));
     for (const route of ROUTES) expect(await statusOf(h.routes[route](reqOf()))).toBe(429);
   });
 
   it('is per user and per workspace: another user, or the same user in another workspace, is unaffected', async () => {
     const h = harness();
-    for (let i = 0; i < EVIDENCE_READS_PER_MINUTE; i++) await h.routes['GET /evidence/:id'](reqOf());
+    await spend(() => h.routes['GET /evidence/:id'](reqOf()));
     expect(await statusOf(h.routes['GET /evidence/:id'](reqOf()))).toBe(429);
     expect(await statusOf(h.routes['GET /evidence/:id'](reqOf(WS, USER2)))).toBe(200);
     expect(await statusOf(h.routes['GET /evidence/:id'](reqOf(WS2, USER)))).toBe(200);
@@ -96,7 +93,7 @@ describe('the shared evidence read budget (BACK-183 residual M2)', () => {
 
   it('resets with the window', async () => {
     const h = harness();
-    for (let i = 0; i < EVIDENCE_READS_PER_MINUTE; i++) await h.routes['GET /evidence'](reqOf());
+    await spend(() => h.routes['GET /evidence'](reqOf()));
     h.tick(59_999);
     expect(await statusOf(h.routes['GET /evidence'](reqOf()))).toBe(429);
     h.tick(1);
@@ -120,6 +117,6 @@ describe('the shared evidence read budget (BACK-183 residual M2)', () => {
     const cognition = new CognitionController(memory, own, new ReadSlots(4), async () => undefined, shared);
     expect(await statusOf(cognition.search(reqOf(), ID, 'portfolio'))).toBe(429);
     const evidence = new EvidenceController({ get: async () => RECORD } as unknown as EvidenceRepository, new WriteRateLimiter(() => now), shared);
-    for (let i = 0; i < EVIDENCE_READS_PER_MINUTE; i++) expect(await statusOf(evidence.get(reqOf(), ID))).toBe(200);
+    await spend(() => evidence.get(reqOf(), ID));
   });
 });

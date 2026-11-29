@@ -116,18 +116,12 @@ ${body}
     ]);
   });
 
-  it('flags admitRead that runs only after a read', () => {
-    const body = `    const x = await this.repo.find(id);\n    admitRead(this.reads, p);\n    return this.repo.get(id, readLog(req.requestId, 'get'));`;
-    expect(handlersIn('x.controller.ts', route(body))[0]!.admitsFirst).toBe(false);
-  });
-
-  it('is not satisfied by a comment or a string', () => {
-    const body = `    // admitRead(this.reads, p)\n    const s = 'admitRead(this.reads, p)';\n    return await this.repo.get(id, readLog(req.requestId, 'get'));`;
-    expect(handlersIn('x.controller.ts', route(body))[0]!.admitsFirst).toBe(false);
-  });
-
-  it('accepts admitRead before the first await', () => {
-    const body = `    admitRead(this.reads, p);\n    return await this.repo.get(id, readLog(req.requestId, 'get'));`;
-    expect(handlersIn('x.controller.ts', route(body))[0]!.admitsFirst).toBe(true);
+  const LOG = "this.repo.get(id, readLog(req.requestId, 'get'))";
+  it.each([
+    ['flags admitRead that runs only after a read', `    const x = await this.repo.find(id);\n    admitRead(this.reads, p);\n    return ${LOG};`, false],
+    ['is not satisfied by a comment or a string', `    // admitRead(this.reads, p)\n    const s = 'admitRead(this.reads, p)';\n    return await ${LOG};`, false],
+    ['accepts admitRead before the first await', `    admitRead(this.reads, p);\n    return await ${LOG};`, true],
+  ])('%s', (_name, body, admitsFirst) => {
+    expect(handlersIn('x.controller.ts', route(body))[0]!.admitsFirst).toBe(admitsFirst);
   });
 });

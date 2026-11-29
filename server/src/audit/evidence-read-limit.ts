@@ -10,12 +10,16 @@ import type { WorkspacePrincipal } from '../auth/workspace-resolver';
 import { WriteRateLimiter, writeLimitKey } from '../http/write-rate-limiter';
 
 /**
- * Logged-read requests per minute per user and workspace. The heaviest screen, the live Investigation Room, makes at most 53
- * logged reads per load (GET /investigations/:id, GET /decisions, GET /evidence?projectId&type, and up to CITED_RESOLVE_MAX = 50
- * GET /evidence/:id in app/src/live/reads.ts); Portfolio makes none, the shadow search at most 5. 120 allows two worst-case room
- * loads in one minute (a load and the refresh after recording a decision) with room to spare, and caps a runaway client.
+ * Logged-read requests per minute per user and workspace: 600, i.e. 10 per second sustained.
+ * - The heaviest screen, the live Investigation Room, makes at most 53 logged reads per load (GET /investigations/:id,
+ *   GET /decisions, GET /evidence?projectId&type, and up to CITED_RESOLVE_MAX = 50 GET /evidence/:id in app/src/live/reads.ts);
+ *   Portfolio makes none, the shadow search at most 5. A fast human opening 6 cases in a minute: 6 x 53 = 318.
+ * - Measured: 120 tripped the live end-to-end suite (one owner, one fast browser): more than 120 logged reads within its
+ *   first 49 s (24 tests), so roughly 150 to 250 a minute.
+ * 600 is about 1.9x the fast-human worst case and well over twice the suite's rate, and still caps a runaway client at
+ * 10 requests a second (the remaining row bound is per request: up to 500 rows for a full GET /evidence).
  */
-export const EVIDENCE_READS_PER_MINUTE = 120;
+export const EVIDENCE_READS_PER_MINUTE = 600;
 
 export const EVIDENCE_READ_LIMITER = Symbol('KAWALYS_EVIDENCE_READ_LIMITER');
 

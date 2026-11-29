@@ -1,12 +1,12 @@
 // COG-07 live search: ordering pinned with a fake repository (security review, 2026-11-27). A refused request
 // (rate limit, a query of the wrong type, an empty or oversized query) never reaches the memory read.
-import { HttpException } from '@nestjs/common';
 import type { EvidenceReadLimiter } from '../../src/audit/evidence-read-limit';
 import type { EvidenceReadLogger } from '../../src/audit/evidence-read-log';
 import { CognitionController } from '../../src/cognition/cognition.controller';
 import { ReadSlots } from '../../src/cognition/read-slots';
 import type { SignInRateLimiter } from '../../src/auth/sign-in-rate-limiter';
 import type { WorkspaceRequest } from '../../src/auth/workspace.guard';
+import { statusOf } from '../http/status-of';
 import { MemoryReadBudgetExceeded, type MemoryRepository } from '../../src/memory/memory.repository';
 
 const PROJECT = '00000000-0000-4000-8000-000000000001';
@@ -23,14 +23,6 @@ function harness(allow: boolean) {
   return { controller: new CognitionController(memory, limiter, slots, noLog, openBudget), reads: () => reads, slots };
 }
 
-const statusOf = async (p: Promise<unknown>) => {
-  try {
-    await p;
-    return 200;
-  } catch (e) {
-    return e instanceof HttpException ? e.getStatus() : -1;
-  }
-};
 
 describe('nothing refused reaches the memory read', () => {
   it('the rate limit is checked before the read', async () => {
