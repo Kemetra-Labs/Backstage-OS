@@ -231,7 +231,7 @@ machine with direct registry access before the publish go (decision 9).
 | --- | --- | --- |
 | 1 | Run the BACK-128 rotation window **before** this release (its own go) | **Yes**, soon and separately; it is gate G0.1 and keeps one change at a time |
 | 2 | Release commit | `36d2550`, or the latest green `main` at publish time (state the SHA in the manifest) |
-| 3 | Who deploys and who types the four ops variables for migration 0007 | **Owner types them** in browser SSH (the admin URL and role passwords never pass the agent). The agent may do the rest over temporary SSH as in release 6 (root AWS identity, BACK-116 open), or the owner does all of it |
+| 3 | Who deploys and who types the four ops variables for migration 0007 | **Owner types them** in browser SSH (the admin URL and role passwords never pass the agent). The agent may do the rest over temporary SSH as in release 6 (root AWS identity, BACK-116 open; the preferred operator is the least-privilege one in `docs/planning/BACK-116/operator-policy.md`, for owner approval), or the owner does all of it |
 | 4 | Go for publish | Separate go, after 1 |
 | 5 | Go for deploy, **including the one-way migration 0007** | Separate go; additive, release 6 tolerates it (VERIFIED by source) |
 | 6 | Run Gate B including check 2 on a second network | **Yes**, right after readiness; the phone steps are in section 4 |
