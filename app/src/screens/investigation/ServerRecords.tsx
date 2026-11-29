@@ -72,7 +72,7 @@ export function ServerRecords() {
   if (!v) {
     return (
       <>
-      <Panel id="srv-records" title={LIVE ? s.liveTitle : s.title} tone="raised" testId="server-records" className="srv-records" aside={<LiveMark testId="server-records-live" />}>
+      <Panel id="srv-records" title={LIVE ? s.liveTitle : s.title} tone="raised" testId="server-records" className="srv-records" live={LIVE} aside={<LiveMark testId="server-records-live" />}>
         <p className="srv-lede"><Text s={LIVE ? s.liveLede : s.lede} /></p>
         <LiveState state={!live || live.status === 'loading' ? 'loading' : live.status === 'failed' ? live.failure : 'error'} />
       </Panel>
@@ -89,6 +89,7 @@ export function ServerRecords() {
       tone="raised"
       testId="server-records"
       className="srv-records"
+      live={LIVE}
       aside={LIVE ? <LiveMark testId="server-records-live" /> : v.demo ? <span className="demo-mark" data-testid="server-records-demo">{s.demo}</span> : undefined}
     >
       <p className="srv-lede"><Text s={LIVE ? s.liveLede : s.lede} /></p>

@@ -51,6 +51,13 @@ export interface ShellCopy {
    */
   readonly live: {
     readonly source: string;
+    /**
+     * BACK-49: live mode never lets a fixture read as real. `screen`/`room` are the sentences beside the demo marker (the screen is
+     * all fixture / the room is fixture except its server panel); `projects` labels the fixture project list in the sidebar.
+     */
+    readonly demo: { readonly screen: string; readonly room: string; readonly projects: string };
+    /** BACK-49: the top-bar source strip of a live build: only what the server has read, never a fixture state. */
+    readonly strip: { readonly label: string; readonly notConnected: string; readonly reading: string };
     /** The footer of a live build: says which panels read the server, never that nothing is live. */
     readonly footer: string;
     /** Shown when no case was named in the address and the newest visible one is open (owner decision 2026-11-26). */
@@ -150,6 +157,12 @@ const en: ShellCopy = {
   notFound: { title: 'Page not found', body: 'This address is not part of the demo.', home: 'Open Command Home' },
   live: {
     source: 'Live: read from the {Kawalys} server',
+    demo: {
+      screen: 'This screen shows the synthetic demo fixture. Nothing on it was read from a connected source or from the {Kawalys} server.',
+      room: 'The case, map, evidence, timeline and proposal on this screen are the synthetic demo fixture. Only the panel marked as read from the server is real.',
+      projects: 'Projects (demo data)',
+    },
+    strip: { label: 'Source connections', notConnected: 'Not connected', reading: 'Reading the server' },
     newest: 'Showing the newest investigation this session can see. To open another, add {?investigation=} and its id to the address.',
     footer: 'Kawalys review build, live mode. The GitHub reads and server records panels and the cognitive core search read the {Kawalys} server, and the Investigation Room can record a decision you write there; everything else is synthetic. Recording a decision runs nothing.',
     states: {
@@ -255,6 +268,12 @@ const ar: ShellCopy = {
   notFound: { title: 'الصفحة غير موجودة', body: 'هذا العنوان ليس جزءًا من العرض التجريبي.', home: 'فتح مركز القيادة' },
   live: {
     source: 'مباشر: مقروء من خادم {Kawalys}',
+    demo: {
+      screen: 'تعرض هذه الصفحة بيانات تجريبية اصطناعية. لم يُقرأ شيء منها من مصدر متصل أو من خادم {Kawalys}.',
+      room: 'القضية والخريطة والأدلة والجدول الزمني والمقترح في هذه الصفحة بيانات تجريبية اصطناعية. اللوحة المعلَّمة بأنها مقروءة من الخادم هي وحدها الحقيقية.',
+      projects: 'المشاريع (بيانات تجريبية)',
+    },
+    strip: { label: 'اتصالات المصادر', notConnected: 'غير متصل', reading: 'جارٍ قراءة الخادم' },
     newest: 'نعرض أحدث تحقيق تراه هذه الجلسة. لفتح تحقيق آخر، أضف {?investigation=} ومعرّفه إلى العنوان.',
     footer: 'نسخة مراجعة {Kawalys}، الوضع المباشر. لوحتا قراءات {GitHub} وسجلات الخادم وبحث النواة المعرفية تقرأ من خادم {Kawalys}، وتتيح غرفة التحقيق تسجيل قرار تكتبه فيها؛ وكل ما عداه مصطنع. تسجيل القرار لا ينفّذ شيئًا.',
     states: {

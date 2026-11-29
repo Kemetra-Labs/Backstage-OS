@@ -1,14 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../app/AppContext';
 import { Text } from '../components/Text';
+import { DemoNote, DemoScopeContext } from '../components/DemoMark';
 import { LIVE } from '../live/reads';
+import { demoScopeFor } from '../view/demoScope';
 import { SessionBar } from './SessionBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
 /** Skip link, top bar, navigation, the one <main> landmark and the footer. Screens render inside <main>. */
 export function AppShell({ children }: { readonly children: ReactNode }) {
-  const { copy, shell, route } = useApp();
+  const { copy, shell, route, investigation } = useApp();
+  const scope = demoScopeFor(route, investigation.id);
   const [menuOpen, setMenuOpen] = useState(false);
 
   // Close the narrow-screen menu after any navigation.
@@ -42,7 +45,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Sidebar open={menuOpen} />
         <main id="main" tabIndex={-1} data-route={route.name}>
           {LIVE && <SessionBar />}
-          {children}
+          {LIVE && scope === 'banner' && <DemoNote kind="screen" />}
+          <DemoScopeContext.Provider value={scope}>{children}</DemoScopeContext.Provider>
         </main>
       </div>
       <footer className="foot"><p className="note"><Text s={LIVE ? shell.live.footer : shell.footer} /></p></footer>

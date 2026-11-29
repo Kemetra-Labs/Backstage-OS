@@ -1,4 +1,5 @@
 import { useApp } from '../app/AppContext';
+import { LIVE } from '../live/reads';
 import type { NavKey } from '../i18n/shell';
 import { hrefFor, sectionOf, type Route } from '../nav/routes';
 
@@ -20,6 +21,8 @@ const DEMO: ReadonlyArray<{ key: NavKey; route: Route }> = [
 export function Sidebar({ open }: { readonly open: boolean }) {
   const { route, shell, world } = useApp();
   const section = sectionOf(route);
+  // BACK-49: the project list is the fixture world, so a live build labels it (the label is also the list's accessible name).
+  const projectsLabel = LIVE ? shell.live.demo.projects : shell.projectsLabel;
   const projectId = route.name === 'project' ? route.projectId : null;
 
   const link = (key: NavKey, r: Route) => (
@@ -33,8 +36,8 @@ export function Sidebar({ open }: { readonly open: boolean }) {
   return (
     <nav id="sidenav" className={`side${open ? ' open' : ''}`} aria-label={shell.navLabel}>
       <ul className="side-list">{MAIN.map((m) => link(m.key, m.route))}</ul>
-      <p className="side-group" aria-hidden="true">{shell.projectsLabel}</p>
-      <ul className="side-list" aria-label={shell.projectsLabel}>
+      <p className="side-group" aria-hidden="true">{projectsLabel}</p>
+      <ul className="side-list" aria-label={projectsLabel}>
         {world.projects.map((p) => (
           <li key={p.id}>
             <a href={hrefFor({ name: 'project', projectId: p.id })} aria-current={projectId === p.id ? 'page' : undefined} data-nav-project={p.id}>
