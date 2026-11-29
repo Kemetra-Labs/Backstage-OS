@@ -5,6 +5,7 @@ import { formatAge } from '../i18n/format';
 import type { Copy } from '../i18n/strings';
 import type { EvidenceView } from '../view/viewFor';
 import { evidenceTitle, statusLine } from './EvidenceList';
+import { DemoMark } from './DemoMark';
 import { Text } from './Text';
 import { TruthChip } from './TruthChip';
 
@@ -78,6 +79,8 @@ export function EvidenceDrawer({ item, persona, labelStyle, copy, lang, onClose,
           <h2 id="drawer-title"><Text s={d.title(item.id)} /></h2>
           <button ref={closeBtn} type="button" className="btn" onClick={onClose}>{d.close}</button>
         </div>
+        {/* BACK-49: the drawer covers the room's demo note (and the note is inert behind it), so it carries its own marker in live mode. */}
+        <DemoMark />
         <TruthChip label={item.label} style={labelStyle} copy={copy} />
         <p className="drawer-text"><Text s={evidenceTitle(copy, item, persona)} /></p>
         <dl className="drawer-fields">

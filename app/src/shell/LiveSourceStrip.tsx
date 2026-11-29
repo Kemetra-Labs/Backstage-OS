@@ -1,9 +1,12 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../app/AppContext';
 import { useLiveRead } from '../app/useLiveRead';
 import { hostCopy } from '../i18n/host';
 import { readPortfolio } from '../live/reads';
 import { liveSourceStrip, type StripState } from '../view/liveSourceStrip';
+
+/** How often the strip re-ages the read it holds. */
+const TICK_MS = 30_000;
 
 /** Existing source-chip classes, so the strip keeps its look: only a current read is green, nothing unknown is. */
 const CLASS: Readonly<Record<StripState, string>> = {
@@ -24,7 +27,14 @@ const CLASS: Readonly<Record<StripState, string>> = {
 export function LiveSourceStrip() {
   const { lang, copy, shell } = useApp();
   const read = useLiveRead(readPortfolio, 'source-strip');
-  const chips = useMemo(() => liveSourceStrip(read, new Date()), [read]);
+  // The strip lives for the whole session and is read once, so its age must keep moving: a read that was current when it came in
+  // turns stale on its own (no request is made by the tick).
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), TICK_MS);
+    return () => clearInterval(t);
+  }, []);
+  const chips = useMemo(() => liveSourceStrip(read, now), [read, now]);
   const words = hostCopy('PORTFOLIO_COPY', lang).github.status;
   const word = (s: StripState): string => (s === 'notConnected' ? shell.live.strip.notConnected : s === 'reading' ? shell.live.strip.reading : words[s]);
   return (

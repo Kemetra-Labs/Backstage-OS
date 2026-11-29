@@ -159,7 +159,7 @@ const en: ShellCopy = {
     source: 'Live: read from the {Kawalys} server',
     demo: {
       screen: 'This screen shows the synthetic demo fixture. Nothing on it was read from a connected source or from the {Kawalys} server.',
-      room: 'The case, map, evidence, timeline and proposal on this screen are the synthetic demo fixture. Only the panel marked as read from the server is real.',
+      room: 'The case, map, evidence, timeline and proposal on this screen are the synthetic demo fixture. Only the server records panel (where shown) and the decision form read the server.',
       projects: 'Projects (demo data)',
     },
     strip: { label: 'Source connections', notConnected: 'Not connected', reading: 'Reading the server' },
@@ -270,7 +270,7 @@ const ar: ShellCopy = {
     source: 'مباشر: مقروء من خادم {Kawalys}',
     demo: {
       screen: 'تعرض هذه الصفحة بيانات تجريبية اصطناعية. لم يُقرأ شيء منها من مصدر متصل أو من خادم {Kawalys}.',
-      room: 'القضية والخريطة والأدلة والجدول الزمني والمقترح في هذه الصفحة بيانات تجريبية اصطناعية. اللوحة المعلَّمة بأنها مقروءة من الخادم هي وحدها الحقيقية.',
+      room: 'القضية والخريطة والأدلة والجدول الزمني والمقترح في هذه الصفحة بيانات تجريبية اصطناعية. لوحة سجلات الخادم (حيث تظهر) ونموذج القرار هما وحدهما يقرآن من الخادم.',
       projects: 'المشاريع (بيانات تجريبية)',
     },
     strip: { label: 'اتصالات المصادر', notConnected: 'غير متصل', reading: 'جارٍ قراءة الخادم' },

@@ -87,6 +87,27 @@ test('Investigation Room: the room is demo data, the server records panel is liv
   expect(marks.every((n) => n === 1), JSON.stringify(marks)).toBe(true);
 });
 
+test('the evidence drawer, which covers the room note, carries its own demo marker', async ({ page }) => {
+  await stub(page, [CURRENT]);
+  await openLive(page, '/investigation/INV-DEMO-7');
+  await page.locator('.evidence-item button').first().click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByTestId('demo-mark')).toHaveText(EN.demo);
+});
+
+for (const persona of ['technical', 'nontechnical']) {
+  test(`${persona}: every panel on Portfolio and the room is marked exactly once`, async ({ page }) => {
+    await stub(page, [CURRENT]);
+    for (const route of ['/portfolio', '/investigation/INV-DEMO-7']) {
+      await openLive(page, route, { persona });
+      const marks = await page.locator('main section.panel').evaluateAll((els) => els.map((el) => el.querySelectorAll('[data-testid="demo-mark"], .live-mark').length));
+      expect(marks.length, route).toBeGreaterThan(2);
+      expect(marks.every((n) => n === 1), `${route} ${JSON.stringify(marks)}`).toBe(true);
+    }
+  });
+}
+
 test('the sidebar project list is marked as demo data', async ({ page }) => {
   await stub(page, [CURRENT]);
   await openLive(page, '/portfolio');

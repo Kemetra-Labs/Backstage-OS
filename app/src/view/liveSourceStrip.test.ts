@@ -56,6 +56,12 @@ describe('githubStripState (BACK-49)', () => {
     }
   });
 
+  it('ages with the clock: the same current read is stale once the TTL has passed', () => {
+    const read = ok(body([CURRENT]));
+    expect(githubStripState(read, NOW)).toBe('current');
+    expect(githubStripState(read, new Date(NOW.getTime() + 2 * 60 * 60_000))).toBe('stale');
+  });
+
   it('is reading while there is no answer yet', () => {
     expect(githubStripState({ status: 'loading' }, NOW)).toBe('reading');
     expect(githubStripState(null, NOW)).toBe('reading');

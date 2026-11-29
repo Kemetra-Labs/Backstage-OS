@@ -4,7 +4,7 @@
 //           the "read from the server" mark that panel passes itself (Panel's `live` prop).
 //   live:   the screen reads the server (or shows nothing but a state in words): no demo marker at all.
 // Deny by default: a route that is not listed as live or mixed is a banner screen, so a screen added later is marked until someone
-// proves it reads the server. Pure; the default (fixture) build never calls it.
+// proves it reads the server. Pure. The default (fixture) build calls it too, but every marker it selects draws nothing unless LIVE.
 import type { Route } from '../nav/routes';
 
 export type DemoScope = 'banner' | 'mixed' | 'live';
