@@ -12,9 +12,12 @@ FAIL=0
 # A job given as "name=success" reports ran=true; "name=success:noran" reports no ran output.
 # Not delegated by default: DELEGATE=false and a skipped depot-result. Set DELEGATE, DR_RESULT, DR_APP and DR_SRV to change
 # that; DR_RESULT=missing leaves depot-result out of needs, DELEGATE=missing leaves delegate out of classify.
+# The pilot smoke (BACK-174) defaults to not selected and skipped: PILOT sets the classifier's pilot flag (missing leaves it
+# out), PILOT_JOB the pilot-smoke job (same result[:noran] form; missing leaves it out of needs).
 needs_json() {
   local flags cres; read -r -a flags <<<"$1"; cres="$2"; shift 2
-  local jobs="" pair name rest result ran dr_out del=""
+  local jobs="" pair name rest result ran dr_out del="" pil=""
+  [[ "${PILOT_JOB:-skipped}" == "missing" ]] || set -- "$@" "pilot-smoke=${PILOT_JOB:-skipped}"
   for pair in "$@"; do
     name="${pair%%=*}"; rest="${pair#*=}"; result="${rest%%:*}"
     if [[ "$rest" == *":noran" || "$result" != "success" ]]; then ran='{}'; else ran='{"ran":"true"}'; fi
@@ -26,8 +29,9 @@ needs_json() {
     jobs="$jobs,\"depot-result\":{\"result\":\"${DR_RESULT:-skipped}\",\"outputs\":$dr_out}"
   fi
   [[ "${DELEGATE:-false}" == "missing" ]] || del=",\"delegate\":\"${DELEGATE:-false}\""
-  printf '{"classify":{"result":"%s","outputs":{"root":"%s","app":"%s","app_e2e":"%s","live_e2e":"%s","server":"%s","g1":"%s","mode":"x","reason":"x"%s}}%s}' \
-    "$cres" "${flags[0]}" "${flags[1]}" "${flags[2]}" "${flags[3]}" "${flags[4]}" "${flags[5]}" "$del" "$jobs"
+  [[ "${PILOT:-false}" == "missing" ]] || pil=",\"pilot\":\"${PILOT:-false}\""
+  printf '{"classify":{"result":"%s","outputs":{"root":"%s","app":"%s","app_e2e":"%s","live_e2e":"%s","server":"%s","g1":"%s","mode":"x","reason":"x"%s%s}}%s}' \
+    "$cres" "${flags[0]}" "${flags[1]}" "${flags[2]}" "${flags[3]}" "${flags[4]}" "${flags[5]}" "$del" "$pil" "$jobs"
 }
 
 check() {
@@ -136,6 +140,18 @@ check "not delegated, depot-result missing from needs" fail \
   "$(DR_RESULT=missing needs_json "$APP" success "${APP_FALLBACK[@]}")"
 check "delegate is neither true nor false" fail "$(DELEGATE=yes needs_json "$APP" success "${APP_FALLBACK[@]}")"
 check "delegate missing (old classifier)" fail "$(DELEGATE=missing needs_json "$APP" success "${APP_FALLBACK[@]}")"
+
+# BACK-174: the pilot deployment smoke is a selected job like any other. A deploy-only change selects pilot and server.
+check "pilot selected, succeeded, ran" pass "$(PILOT=true PILOT_JOB=success needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "full run with pilot, all green" pass "$(PILOT=true PILOT_JOB=success needs_json "$FULL" success "${ALL_OK[@]}")"
+check "pilot selected but skipped" fail "$(PILOT=true PILOT_JOB=skipped needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "pilot selected but failed" fail "$(PILOT=true PILOT_JOB=failure needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "pilot succeeded without running its steps" fail \
+  "$(PILOT=true PILOT_JOB=success:noran needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "pilot ran although not selected" fail "$(PILOT=false PILOT_JOB=success needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "pilot-smoke missing from needs" fail "$(PILOT_JOB=missing needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "classifier did not report pilot (old classifier)" fail "$(PILOT=missing needs_json "$SRV" success "${SERVER_ONLY[@]}")"
+check "pilot flag is neither true nor false" fail "$(PILOT=yes needs_json "$SRV" success "${SERVER_ONLY[@]}")"
 
 check "empty needs" fail ""
 check "malformed needs" fail "{not json"

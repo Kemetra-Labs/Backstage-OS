@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Decides which CI suites a change needs (BACK-93). Prints GITHUB_OUTPUT lines:
-#   root=, app=, app_e2e=, live_e2e=, server=, g1= (true|false), mode= (selective|docs|full), reason=
+#   root=, app=, app_e2e=, live_e2e=, server=, g1=, pilot= (true|false), mode= (selective|docs|full), reason=
+# pilot = the pilot deployment smoke (deploy/pilot/smoke.sh, BACK-174): any deploy/ change and .dockerignore.
 # app = the app typecheck and unit tests (any app/ change); app_e2e = the app browser suite (app/e2e), also any app/ change.
 # The standalone lens browser suite (app/e2e-v2, flag app_v2) retired with its entry (BACK-92 R4); its checks live in app/e2e.
 # BACK-102 gave the flag its plain name (app_e2e).
@@ -16,10 +17,10 @@ EVENT="${1:-}"
 BASE="${2:-}"
 HEAD="${3:-HEAD}"
 
-ROOT=false APP=false APP_E2E=false LIVE_E2E=false SERVER=false G1=false
+ROOT=false APP=false APP_E2E=false LIVE_E2E=false SERVER=false G1=false PILOT=false
 
 full() {
-  echo "root=true"; echo "app=true"; echo "app_e2e=true"; echo "live_e2e=true"; echo "server=true"; echo "g1=true"
+  echo "root=true"; echo "app=true"; echo "app_e2e=true"; echo "live_e2e=true"; echo "server=true"; echo "g1=true"; echo "pilot=true"
   echo "mode=full"; echo "reason=$1"
   exit 0
 }
@@ -64,6 +65,9 @@ while IFS= read -r path; do
     app/*) APP=true APP_E2E=true LIVE_E2E=true ;;
     *.md) ;;
     server/*) SERVER=true LIVE_E2E=true ;;
+    # Server specs read deploy/pilot files (server.Dockerfile, Caddyfile, compose files), so deploy/ also selects server.
+    deploy/*) PILOT=true SERVER=true ;;
+    .dockerignore) PILOT=true ;;
     index.html|js/*|css/*|tests/*|playwright.config.js|package.json|package-lock.json) ROOT=true ;;
     tests-bstack/*|playwright.bstack.config.js|browserstack.yml) ROOT=true ;;
     docs/*)
@@ -75,8 +79,8 @@ while IFS= read -r path; do
   esac
 done <<<"$CHANGED"
 
-echo "root=$ROOT"; echo "app=$APP"; echo "app_e2e=$APP_E2E"; echo "live_e2e=$LIVE_E2E"; echo "server=$SERVER"; echo "g1=$G1"
-if [[ "$ROOT$APP$SERVER$G1" == "falsefalsefalsefalse" ]]; then
+echo "root=$ROOT"; echo "app=$APP"; echo "app_e2e=$APP_E2E"; echo "live_e2e=$LIVE_E2E"; echo "server=$SERVER"; echo "g1=$G1"; echo "pilot=$PILOT"
+if [[ "$ROOT$APP$SERVER$G1$PILOT" == "falsefalsefalsefalsefalse" ]]; then
   echo "mode=docs"; echo "reason=documentation only"
 else
   echo "mode=selective"; echo "reason=selected from changed paths"
