@@ -12,5 +12,12 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "browserstack-node-sdk": "^1.80.0"
+  },
+  "overrides": {
+    "simple-git": "4.1.0",
+    "basic-ftp": "6.2.4",
+    "parse5": "8.1.1",
+    "glob": "14.0.6",
+    "minimatch": "11.0.1"
   }
 }
