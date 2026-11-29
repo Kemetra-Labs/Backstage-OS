@@ -15,11 +15,23 @@ export interface PgContainer {
   urlFor(user: string, password: string, database?: string, options?: string): string;
 }
 
+/**
+ * A pg.Pool for tests, with the same idle-error listener the runtime pools have (src/db/open-database.ts). When a
+ * container stops while a pool still holds an idle connection, Postgres sends 57P01 ("terminating connection due to
+ * administrator command") and node-postgres emits 'error' on the pool; with no listener Node throws and Jest marks the
+ * whole suite failed though every test passed. Query errors are unaffected: they still reject.
+ */
+export function testPool(config: pg.PoolConfig): pg.Pool {
+  const p = new pg.Pool(config);
+  p.on('error', () => undefined);
+  return p;
+}
+
 export async function startPgContainer(): Promise<PgContainer> {
   const container = await new PostgreSqlContainer(PG_IMAGE).withDatabase('kawalys').start();
   const host = container.getHost();
   const port = container.getPort();
-  const admin = new pg.Pool({ connectionString: container.getConnectionUri(), max: 4 });
+  const admin = testPool({ connectionString: container.getConnectionUri(), max: 4 });
   const urlFor = (user: string, password: string, database = 'kawalys', options?: string): string => {
     const base = `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
     return options === undefined ? base : `${base}?options=${encodeURIComponent(options)}`;
