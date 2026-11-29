@@ -237,7 +237,7 @@ machine with direct registry access before the publish go (decision 9).
 | 6 | Run Gate B including check 2 on a second network | **Yes**, right after readiness; the phone steps are in section 4 |
 | 7 | Revoke mechanism for A3 | Recommended: (b) `source-disconnect`, one-way (section 5). **OWNER DECISION, not decided** |
 | 8 | BACK-52 activation | Not in this deploy; after the checks, with its own gos (checklist section 8) |
-| 9 | Smoke evidence: the local run failed on the sandbox's TLS proxy (section 8) | Re-run `bash deploy/pilot/smoke.sh` on a machine with direct network access (the owner's, or CI) before the publish go; do not publish on a FAIL |
+| 9 | Smoke evidence: the local run failed on the sandbox's TLS proxy (section 8) | Automatic from this PR: the Images workflow runs `deploy/pilot/smoke.sh` on the GitHub runner first (job `smoke`) and pushes images only if it passes. No manual smoke run is needed; a FAIL blocks the publish |
 
 ## 10. Evidence record template (no secrets)
 
