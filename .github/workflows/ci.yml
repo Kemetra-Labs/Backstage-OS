@@ -28,7 +28,7 @@ jobs:
   classify:
     name: Classify changes
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       root: ${{ steps.classify.outputs.root }}
       app: ${{ steps.classify.outputs.app }}
@@ -46,12 +46,22 @@ jobs:
           fetch-depth: 0 # needed to diff against the base commit
 
       # The classifier and the gate are tested, and the runner labels checked, on every run: a few seconds of bash, git and jq.
+      # The Deploy Kawalys scripts (BACK-174 S3) are tested here too, with python3 (PyYAML) and Node 24, which imports the
+      # real migration classifier (server/src/db/migration-risk.ts) by type stripping.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - name: Test classifier and gate
         run: |
           bash .github/scripts/test-classify-changes.sh
           bash .github/scripts/test-ci-gate.sh
           bash .github/scripts/test-depot.sh
           bash .github/scripts/check-workflow-runners.sh
+          bash .github/scripts/test-deploy-admission.sh
+          bash .github/scripts/test-kawalys-ssm-run.sh
+          bash .github/scripts/test-deploy-guards.sh
+          bash .github/scripts/test-deploy-workflow.sh
 
       - name: Classify changed paths
         id: classify
