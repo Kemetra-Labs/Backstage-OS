@@ -289,3 +289,5 @@ Everything else runs exactly as today on GitHub-hosted runners: forks, bots, CI-
 ## Further speed (separate PRs, later)
 
 Measured on Depot CI in the benchmark rounds (`depot-poc.md`, `depot-poc-round2.md` in the shared notes), not on runners: native shards 3 to 6, timing-balanced splitting (`depot/tests-run-action`, only inside Depot CI or Depot runner jobs), `--workers=2` (1.4x to 1.7x per job, no failures in repeated runs), cache disk (saves 5 to 8 s per job). Each needs its own review; none is part of this change.
+
+Depot verification marker (rollout step 6): PR will be closed unmerged.
