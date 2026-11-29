@@ -2,6 +2,7 @@
 // live session; WorkspaceGuard requires `evidence.read` (no new capability). A project that does
 // not exist and one the caller may not see look the same: 404. The persona header is never read.
 import { Controller, Get, Inject, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
+import { admitRead, EVIDENCE_READ_LIMITER, type EvidenceReadLimiter } from '../audit/evidence-read-limit';
 import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import { PortfolioRepository, PROJECT_LIMIT } from './portfolio.repository';
@@ -17,7 +18,11 @@ function principalOf(req: WorkspaceRequest) {
 @Controller('portfolio')
 @UseGuards(WorkspaceGuard)
 export class PortfolioController {
-  constructor(@Inject(PORTFOLIO_REPOSITORY) private readonly repo: PortfolioRepository) {}
+  constructor(
+    @Inject(PORTFOLIO_REPOSITORY) private readonly repo: PortfolioRepository,
+    // BACK-183 M2: the read budget shared by every route that writes the evidence access log.
+    @Inject(EVIDENCE_READ_LIMITER) private readonly reads: EvidenceReadLimiter,
+  ) {}
 
   /** Visible projects (at most `limit`) with per-source read state and open-item counts; no items. `capped`: more visible projects exist. */
   @Get()
@@ -33,6 +38,7 @@ export class PortfolioController {
   @RequireCapability('evidence.read')
   async get(@Req() req: WorkspaceRequest, @Param('projectId') projectId: string) {
     const p = principalOf(req);
+    admitRead(this.reads, p);
     const [project] = await this.repo.list(p.workspaceId, p.userId, { projectId, withItems: true }, readLog(req.requestId, 'portfolio'));
     if (!project) throw new NotFoundException();
     return project;

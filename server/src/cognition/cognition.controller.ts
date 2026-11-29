@@ -4,6 +4,7 @@
 // one that does not exist and a malformed id all answer the same 404. Reads are rate limited per user, so the
 // memory read is never an unbounded per-request cost. Search only: the COG-04 task engine stays unwired (no live plan source).
 import { BadRequestException, Controller, Get, HttpException, Inject, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { admitRead, EVIDENCE_READ_LIMITER, type EvidenceReadLimiter } from '../audit/evidence-read-limit';
 import { readLog, type EvidenceReadLogger } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
 import type { SignInRateLimiter } from '../auth/sign-in-rate-limiter';
@@ -56,6 +57,8 @@ export class CognitionController {
     // Reads in flight across the process (BACK-154): the rate limit alone does not bound concurrency.
     @Inject(COGNITION_SLOTS) private readonly slots: ReadSlots,
     @Inject(COGNITION_READ_LOG) private readonly logReads: EvidenceReadLogger,
+    // BACK-183 M2: the read budget shared by every route that writes the evidence access log.
+    @Inject(EVIDENCE_READ_LIMITER) private readonly reads: EvidenceReadLimiter,
   ) {}
 
   @Get('projects/:projectId/search')
@@ -66,6 +69,9 @@ export class CognitionController {
     if (!p) throw new NotFoundException();
     // Counted before any read, so a flood never reaches the database.
     if (!this.limiter.tryAcquire(p.userId)) throw new HttpException('', TOO_MANY_REQUESTS);
+    // Then the shared logged-read budget (BACK-183 M2): a search logs evidence reads like any other evidence route, so it
+    // spends the same budget. Second, so a search refused by its own tighter limit spends none of it.
+    admitRead(this.reads, p);
     // Cheap checks before the read, so a refused query never costs a database round trip (security review).
     if (typeof q !== 'string' || q.trim() === '' || q.length > MAX_QUERY_CHARS) throw new BadRequestException();
     if (!UUID.test(projectId)) throw new NotFoundException();

@@ -20,6 +20,8 @@ const ALLOWED = new Set([
   '@nestjs/common',
   // BACK-183: the evidence access log, the one write this read-only route makes (append-only audit rows, never content).
   '../audit/evidence-read-log',
+  // BACK-183 M2: the read budget shared by every route that writes that log (a limiter, no I/O).
+  '../audit/evidence-read-limit',
   '../auth/workspace.guard',
   '../auth/workspace-resolver',
   '../auth/sign-in-rate-limiter',
