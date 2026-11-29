@@ -272,7 +272,7 @@ Optional, off by default. By default Caddy obtains and renews its own Let's Encr
 
 **Prerequisites (all three, before step 6):**
 - The DNS record is **proxied** (orange cloud) and Cloudflare SSL is **Full (strict)** for this host. Origin CA certificates are not trusted by browsers, so with a DNS-only record a browser, and the readiness `curl`, would connect straight to the origin and reject the certificate.
-- The `web` image in `.env.pilot` (`KAWALYS_WEB_IMAGE`) is a release **built after** the `import /etc/caddy/tls.d/*` line was added to the Caddyfile. An older digest mounts the certificate but keeps automatic HTTPS. Run the Images workflow and set the new digest first.
+- The `web` image in `.env.pilot` (`KAWALYS_WEB_IMAGE`) is a release **built after** the `import /etc/caddy/tls.d/*` line was added to the Caddyfile. An older digest mounts the certificate but keeps automatic HTTPS. Run the Images workflow (it runs `smoke.sh` first and pushes only if it passes) and set the new digest first.
 - The checkout is at the commit that contains `compose.origin-cert.yml`.
 
 1. Create the directory outside the git checkout, **with absolute paths only** so your working directory stays in the checkout: `sudo mkdir -p /opt/kawalys/tls`.
