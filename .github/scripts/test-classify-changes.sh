@@ -21,14 +21,15 @@ seed_repo() {
   git config commit.gpgsign false
   git config core.autocrlf false
   mkdir -p server/src server/migrations app/src app/e2e js css tests docs/qa docs/design-lab \
-    docs/planning/G1/fixture docs/planning/G1/holdout-v1 .github/workflows .github/scripts .claude/skills tests-bstack
+    docs/planning/G1/fixture docs/planning/G1/holdout-v1 .github/workflows .github/scripts .claude/skills tests-bstack \
+    deploy/pilot
   for f in server/src/main.ts server/migrations/0001.sql server/package.json server/README.md \
     app/src/main.tsx app/e2e/a.spec.ts app/package.json app/vite.config.ts \
     index.html js/app.js css/app.css tests/smoke.spec.js playwright.config.js package.json package-lock.json \
     docs/qa/report.md docs/qa/shot.png docs/design-lab/tool.py docs/design-lab/page.html \
     docs/planning/G1/fixture/score.py docs/planning/G1/holdout-v1/verify.py \
     .github/workflows/ci.yml .github/scripts/npm-ci.sh .claude/skills/x.md tests-bstack/smoke.spec.js \
-    README.md LICENSE; do
+    deploy/pilot/smoke.sh deploy/pilot/compose.yml .dockerignore README.md LICENSE; do
     echo seed > "$f"
   done
   git add -A && git commit -qm base
@@ -38,7 +39,7 @@ seed_repo() {
 # Prints the selected suites in a fixed order, e.g. "root app" or "none".
 selected() {
   local out="$1" s=""
-  for k in root app app_e2e live_e2e server g1; do
+  for k in root app app_e2e live_e2e server g1 pilot; do
     grep -qx "$k=true" <<<"$out" && s="$s $k"
   done
   s="${s# }"
@@ -63,7 +64,7 @@ check() {
 commit_change() { git add -A && git commit -qm change; }
 case_with() { seed_repo "$WORK/r"; "$@"; commit_change; }
 
-ALL="root app app_e2e live_e2e server g1"
+ALL="root app app_e2e live_e2e server g1 pilot"
 # Any app/ or server/ code change also runs the live end-to-end suite (`live_e2e`, BACK-51 P4: app/e2e-live against the real BFF).
 # Any app/ change runs the app typecheck and unit tests (`app`) and the one app browser suite (`app_e2e`, app/e2e). The standalone
 # lens suite and its flag (app_v2) retired with its entry (BACK-92 R4).
@@ -150,6 +151,28 @@ check "workflow change" "$ALL" full pull_request "$BASE_SHA"
 
 case_with bash -c 'echo x >> .github/scripts/npm-ci.sh'
 check "shared CI script" "$ALL" full pull_request "$BASE_SHA"
+
+# BACK-174: deploy/ selects the pilot deployment smoke (deploy/pilot/smoke.sh) and the server suite, whose specs read
+# deploy/pilot files (no-bypass reads server.Dockerfile, query-privacy the Caddyfile, pilot-compose-github the compose files).
+# Flags are a union: a mixed change keeps every gate its other paths select.
+case_with bash -c 'echo x >> deploy/pilot/smoke.sh'
+check "deploy-only: pilot smoke and server" "server pilot" selective pull_request "$BASE_SHA"
+
+case_with bash -c 'echo x >> deploy/pilot/compose.yml; echo x >> app/src/main.tsx'
+check "deploy and app: union of both" "$APP_ALL server pilot" selective pull_request "$BASE_SHA"
+
+case_with bash -c 'echo x >> deploy/pilot/compose.yml; echo x >> server/src/main.ts'
+check "deploy and server: union of both" "live_e2e server pilot" selective pull_request "$BASE_SHA"
+
+case_with bash -c 'echo x >> deploy/pilot/compose.yml; echo x >> js/app.js'
+check "deploy and root prototype" "root server pilot" selective pull_request "$BASE_SHA"
+
+# .dockerignore shapes the build context of the images the smoke builds; no test suite reads it.
+case_with bash -c 'echo x >> .dockerignore'
+check "dockerignore only: pilot smoke" "pilot" selective pull_request "$BASE_SHA"
+
+case_with bash -c 'echo x > deploy/pilot/NOTES.md'
+check "markdown under deploy/" "none" docs pull_request "$BASE_SHA"
 
 # Root manifests belong to the root prototype only: app/ declares its own dependencies (including @types/node), so a root
 # dependency change cannot affect the app suites (BACK-93; BACK-92 plan R2).
