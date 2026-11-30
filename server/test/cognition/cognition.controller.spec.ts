@@ -38,6 +38,10 @@ describe('nothing refused reaches the memory read', () => {
     ['empty', ''],
     ['blank', '   '],
     ['oversized', 'a'.repeat(501)],
+    // BACK-155 R2: refused by search() whatever the projection holds, so refused before the read too.
+    ['format-only', '\u200b\u2060\ufeff'],
+    ['controls-only', '\u0000\u0007'],
+    ['33-token', Array.from({ length: 33 }, (_, i) => `w${i}`).join(' ')],
   ])('a %s query is refused with 400 before the read', async (_name, q) => {
     const h = harness(true);
     expect(await statusOf(h.controller.search(req, PROJECT, q))).toBe(400);
@@ -92,13 +96,14 @@ describe('nothing refused reaches the memory read', () => {
     expect(slots.inFlight).toBe(0);
   });
 
-  it('at capacity even a query the read would refuse answers 503: query checks that need the projection run in the slot', async () => {
+  it('BACK-155 R2: a refusable query is refused with 400 before it takes a slot, even at capacity', async () => {
     let reads = 0;
     const memory = { readVisible: async () => { reads++; return { items: [] }; } } as unknown as MemoryRepository;
     const slots = new ReadSlots(1);
     expect(slots.tryAcquire()).toBe(true);
     const controller = new CognitionController(memory, { tryAcquire: () => true } as unknown as SignInRateLimiter, slots, noLog, openBudget);
-    expect(await statusOf(controller.search(req, PROJECT, '#'))).toBe(503);
+    expect(await statusOf(controller.search(req, PROJECT, '\u200b\u2060'))).toBe(400);
+    expect(slots.inFlight).toBe(1);
     expect(reads).toBe(0);
   });
 

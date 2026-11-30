@@ -12,9 +12,13 @@ export interface OpenDatabase {
 
 // Close idle connections after 10 s so a serverless Postgres (Neon) can suspend between requests (BACK-115).
 export const POOL_IDLE_TIMEOUT_MS = 10_000;
+// BACK-155 R3: a request waits at most this long for a connection, whether it queues for a free client or a new one
+// is being opened (a serverless database waking up included). Past it the query rejects and the route answers the
+// generic error body. Without it a full pool made requests wait for ever while holding their read slot.
+export const POOL_CONNECT_TIMEOUT_MS = 5_000;
 
 function pool(connectionString: string, max: number): pg.Pool {
-  const p = new pg.Pool({ connectionString, max, idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS });
+  const p = new pg.Pool({ connectionString, max, idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS, connectionTimeoutMillis: POOL_CONNECT_TIMEOUT_MS });
   // node-postgres emits 'error' when an idle client's backend goes away (for example a serverless database
   // scaling to zero). Without a listener Node crashes and prints the raw error. The pool already discards
   // that client; a fixed line is enough.
