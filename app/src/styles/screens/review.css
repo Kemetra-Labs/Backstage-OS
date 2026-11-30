@@ -24,3 +24,23 @@
 .rv-pr .note { margin: 0; }
 .rv-unobserved > div { display: contents; }
 .rv-unobserved dd { color: var(--unk); }
+
+/* BACK-123 (VIE-05): opt-in reversible WebGL2 scene stage, legend and accessible keyboard navigation. */
+.rv-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block-end: 12px; }
+.rv-scene-note { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.rv-webgl-stage { width: 100%; height: 340px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--bg); margin-block: 10px; }
+@media (min-width: 760px) { .rv-webgl-stage { height: 420px; } }
+.rv-webgl-legend { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; color: var(--ink-2); }
+.rv-webgl-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.rv-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; }
+.rv-swatch-ready { background: var(--blue); }
+.rv-swatch-draft { background: var(--amber); }
+.rv-swatch-stale { background: var(--amber); opacity: .6; }
+.rv-swatch-down { background: var(--coral); }
+.rv-swatch-selected { background: var(--gold); }
+.rv-webgl-nav { display: grid; gap: 10px; padding-block-start: 10px; border-block-start: 1px solid var(--line); }
+.rv-webgl-bay { display: grid; gap: 6px; }
+.rv-webgl-bay-ref { font-family: var(--f-mono); font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.rv-webgl-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-webgl-chips a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); font-family: var(--f-mono); font-size: 13px; text-decoration: none; }
+.rv-webgl-chips a[aria-current="true"] { border-color: var(--gold-line); background: var(--gold-soft); color: var(--gold-hi); font-weight: 600; }

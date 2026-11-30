@@ -86,6 +86,19 @@ export interface ReviewCopy {
   readonly verdictNote: string;
   readonly unobservedTitle: string;
   readonly unobserved: Readonly<Record<'review' | 'checks' | 'diff' | 'commits' | 'author', string>>;
+  /** BACK-123 (VIE-05): opt-in reversible WebGL2 scene copy. */
+  readonly scene: {
+    readonly switchLabel: string;
+    readonly modeDom: string;
+    readonly modeWebgl2: string;
+    readonly panelTitle: string;
+    readonly loading: string;
+    readonly canvasLabel: (repos: number, prs: number) => string;
+    readonly legendLabel: string;
+    readonly legend: Readonly<Record<'ready' | 'draft' | 'stale' | 'down' | 'selected', string>>;
+    readonly keyboardNavLabel: string;
+    readonly fallback: Readonly<Record<'reduced-motion' | 'unsupported' | 'context-lost' | 'error', string>>;
+  };
 }
 
 const en: PortfolioCopy = {
@@ -210,6 +223,29 @@ const en: PortfolioCopy = {
     verdictNote: 'No review or check was read, so the verdict stays unknown.',
     unobservedTitle: 'Not in the evidence',
     unobserved: { review: 'Review status', checks: 'Checks', diff: 'Diff', commits: 'Commits', author: 'Author' },
+    scene: {
+      switchLabel: 'Room view',
+      modeDom: 'List',
+      modeWebgl2: '{3D} scene',
+      panelTitle: 'Code Review Room scene',
+      loading: 'Loading the {WebGL2} scene…',
+      canvasLabel: (repos, prs) => `Code Review Room scene: {${repos}} repositories and {${prs}} pull requests. Read states only; health stays unknown.`,
+      legendLabel: 'Scene key',
+      legend: {
+        ready: 'Not a draft (current read)',
+        draft: 'Draft (current read)',
+        stale: 'Stale read',
+        down: 'Source unavailable',
+        selected: 'Selected',
+      },
+      keyboardNavLabel: 'Pull requests in scene',
+      fallback: {
+        'reduced-motion': 'Reduced motion is active, so the standard list is shown instead of the {3D} scene.',
+        unsupported: '{WebGL2} is not available in this browser, so the standard list is shown instead.',
+        'context-lost': 'The graphics context was lost, so the standard list is shown instead.',
+        error: 'The {3D} scene could not be drawn, so the standard list is shown instead.',
+      },
+    },
   },
 };
 
@@ -335,6 +371,29 @@ const ar: PortfolioCopy = {
     verdictNote: 'لم تُقرأ أي مراجعة أو فحص، فيبقى الحكم غير معروف.',
     unobservedTitle: 'غير موجود في الأدلة',
     unobserved: { review: 'حالة المراجعة', checks: 'الفحوص', diff: 'الفروق', commits: 'الإيداعات', author: 'المؤلف' },
+    scene: {
+      switchLabel: 'عرض الغرفة',
+      modeDom: 'القائمة',
+      modeWebgl2: 'مشهد {3D}',
+      panelTitle: 'مشهد غرفة مراجعة الشيفرة',
+      loading: 'جارٍ تحميل مشهد {WebGL2}…',
+      canvasLabel: (repos, prs) => `مشهد غرفة مراجعة الشيفرة: {${repos}} مستودعًا و{${prs}} طلب دمج. حالات قراءة فقط؛ السلامة غير معروفة.`,
+      legendLabel: 'مفتاح المشهد',
+      legend: {
+        ready: 'ليس مسودة (قراءة حديثة)',
+        draft: 'مسودة (قراءة حديثة)',
+        stale: 'قراءة قديمة',
+        down: 'المصدر غير متاح',
+        selected: 'المحدد',
+      },
+      keyboardNavLabel: 'طلبات الدمج في المشهد',
+      fallback: {
+        'reduced-motion': 'تقليل الحركة مفعّل، لذا تُعرض القائمة القياسية بدلًا من مشهد {3D}.',
+        unsupported: '{WebGL2} غير متاح في هذا المتصفح، لذا تُعرض القائمة القياسية بدلًا منه.',
+        'context-lost': 'فُقد سياق الرسوميات، لذا تُعرض القائمة القياسية بدلًا منه.',
+        error: 'تعذّر رسم مشهد {3D}، لذا تُعرض القائمة القياسية بدلًا منه.',
+      },
+    },
   },
 };
 
