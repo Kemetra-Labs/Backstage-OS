@@ -2,7 +2,9 @@
 // project. Database mode only, read-only. The global AuthGuard requires a live session; WorkspaceGuard requires
 // `evidence.read` (no new capability). The persona header is never read. A project the caller may not see,
 // one that does not exist and a malformed id all answer the same 404. Reads are rate limited per user, so the
-// memory read is never an unbounded per-request cost. Search only: the COG-04 task engine stays unwired (no live plan source).
+// memory read is never an unbounded per-request cost.
+// BACK-156 C3: a sibling plan read (`GET .../plan?scope=KEY`) answers task readiness from declared Jira Blocks links
+// through src/plans, with the same guard, capability, limits, slots, budget, identical 404 and access log as search.
 import { BadRequestException, Controller, Get, HttpException, Inject, NotFoundException, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { admitRead, EVIDENCE_READ_LIMITER, type EvidenceReadLimiter } from '../audit/evidence-read-limit';
 import { readLog, type EvidenceReadLogger } from '../audit/evidence-read-log';
@@ -10,6 +12,9 @@ import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../aut
 import type { SignInRateLimiter } from '../auth/sign-in-rate-limiter';
 import { UUID } from '../evidence/evidence.types';
 import type { MemoryRepository } from '../memory/memory.repository';
+import { PROJECT_KEY } from '../plans/plan.projection';
+import { planReadiness } from '../plans/plan.readiness';
+import type { PlanReadiness, PlanTask } from '../plans/plan.types';
 import { MAX_QUERY_CHARS } from '../retrieval/retrieval.policy';
 import { search } from '../retrieval/retrieval.search';
 import type { ReadSlots } from './read-slots';
@@ -46,6 +51,28 @@ export interface CognitionSearchBody {
   readonly hits: readonly CognitionHit[];
   readonly retrievalPolicyVersion: string;
 }
+
+/** A plan task as the route returns it: sources are named by their ref only, as search does (no source ids). */
+export interface CognitionPlanTask extends Omit<PlanTask, 'identity' | 'supporting'> {
+  readonly sourceRef: string;
+  readonly supporting: readonly { readonly sourceRef: string; readonly kind: string; readonly basis: string; readonly evidence: readonly string[] }[];
+}
+
+export interface CognitionPlanBody extends Omit<PlanReadiness, 'tasks'> {
+  readonly tasks: readonly CognitionPlanTask[];
+}
+
+const evidenceOf = (plan: PlanReadiness): string[] =>
+  plan.tasks.flatMap((t) => [...t.evidence, ...t.dependencies.flatMap((d) => d.evidence), ...t.supporting.flatMap((s) => s.evidence)]);
+
+const bodyOf = (plan: PlanReadiness): CognitionPlanBody => ({
+  ...plan,
+  tasks: plan.tasks.map(({ identity, supporting, ...t }) => ({
+    ...t,
+    sourceRef: identity.sourceRef,
+    supporting: supporting.map((s) => ({ sourceRef: s.identity.sourceRef, kind: s.identity.kind, basis: s.basis, evidence: s.evidence })),
+  })),
+});
 
 @Controller('cognition')
 @UseGuards(WorkspaceGuard)
@@ -98,5 +125,33 @@ export class CognitionController {
       hits: r.hits.map((h) => ({ title: h.title, kind: h.kind, sourceRef: h.identity.sourceRef, status: h.status, tier: h.tier })),
       retrievalPolicyVersion: r.retrievalPolicyVersion,
     };
+  }
+
+  /**
+   * BACK-156 C3: task readiness for one Jira project key. Advisory and read-only. A refused, too large or unavailable
+   * plan is an explicit 200 answer that says so; an over-budget read is the generic error body, never a partial plan.
+   */
+  @Get('projects/:projectId/plan')
+  @RequireCapability('evidence.read')
+  async plan(@Req() req: WorkspaceRequest, @Param('projectId') projectId: string, @Query('scope') scope: unknown): Promise<CognitionPlanBody> {
+    const p = req.workspace;
+    if (!p) throw new NotFoundException();
+    if (!this.limiter.tryAcquire(p.userId)) throw new HttpException('', TOO_MANY_REQUESTS);
+    admitRead(this.reads, p);
+    if (typeof scope !== 'string' || !PROJECT_KEY.test(scope)) throw new BadRequestException();
+    if (!UUID.test(projectId)) throw new NotFoundException();
+    if (!this.slots.tryAcquire()) throw new HttpException('', SERVICE_UNAVAILABLE);
+    let projection: Awaited<ReturnType<MemoryRepository['readVisible']>>;
+    try {
+      projection = await this.memory.readVisible({ workspaceId: p.workspaceId, userId: p.userId, projectId });
+    } finally {
+      this.slots.release();
+    }
+    if (!projection) throw new NotFoundException();
+    const plan = planReadiness(projection, { projectKey: scope });
+    // BACK-183: every evidence id the answer cites is logged before it leaves. `via` is the cognition route family: the
+    // audit CHECK (migration 0007) has no `plan` value, and adding one is a schema change (BACK-156 C3 note).
+    await this.logReads(p.workspaceId, p.userId, evidenceOf(plan), readLog(req.requestId, 'search'));
+    return bodyOf(plan);
   }
 }

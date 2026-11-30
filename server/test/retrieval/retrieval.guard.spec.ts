@@ -50,7 +50,9 @@ describe('retrieval module is pure and not exposed', () => {
     const REASONING = join(SRC, 'reasoning');
     // COG-07 live search (owner decision 2026-11-27): src/cognition is the one route consumer; its guard pins it.
     const COGNITION = join(SRC, 'cognition');
-    const outside = files(SRC).filter((f) => !f.startsWith(RETRIEVAL) && !f.startsWith(REASONING) && !f.startsWith(COGNITION));
+    // BACK-156 C2: src/plans reads relations (supporting mentions) and the identity type; its guard pins it.
+    const PLANS = join(SRC, 'plans');
+    const outside = files(SRC).filter((f) => !f.startsWith(RETRIEVAL) && !f.startsWith(REASONING) && !f.startsWith(COGNITION) && !f.startsWith(PLANS));
     const offenders = outside.filter((f) => /(?:from\s*|import\s*\(\s*|^\s*import\s*)['"`][^'"`]*\/retrieval\//m.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
   });

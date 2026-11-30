@@ -2,6 +2,8 @@
 // memory and retrieval modules, so it is pinned: it imports only Nest, the existing auth guards and limiter, the
 // UUID check, the memory repository and retrieval search; it never touches reasoning or learning; it declares
 // GET routes only and contains no SQL; and the composition root imports nothing from memory but the repository.
+// BACK-156 C3: the plan route reaches the task engine only through src/plans (pure, pinned by its own guard); cognition
+// itself still never names the engine or learning.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -27,6 +29,9 @@ const ALLOWED = new Set([
   '../auth/sign-in-rate-limiter',
   '../evidence/evidence.types',
   '../memory/memory.repository',
+  '../plans/plan.projection',
+  '../plans/plan.readiness',
+  '../plans/plan.types',
   '../retrieval/retrieval.policy',
   '../retrieval/retrieval.search',
   './cognition.controller',

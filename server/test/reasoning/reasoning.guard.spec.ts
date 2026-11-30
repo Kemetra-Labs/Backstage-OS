@@ -33,7 +33,9 @@ describe('reasoning module is pure, independent and not exposed', () => {
   });
 
   it('nothing else in src imports the reasoning module (no route, controller or module wiring)', () => {
-    const outside = files(SRC).filter((f) => !f.startsWith(REASONING));
+    // BACK-156 C2: src/plans is the one consumer (pure, unexposed); test/plans/plans.guard.spec.ts pins it.
+    const PLANS = join(SRC, 'plans');
+    const outside = files(SRC).filter((f) => !f.startsWith(REASONING) && !f.startsWith(PLANS));
     const offenders = outside.filter((f) => /(?:from\s*|import\s*\(\s*|^\s*import\s*)['"`][^'"`]*\/reasoning\//m.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
   });
