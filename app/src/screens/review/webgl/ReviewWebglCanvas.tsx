@@ -9,12 +9,12 @@ import { useApp } from '../../../app/AppContext';
 import { Panel } from '../../../components/Panel';
 import { StateBlock } from '../../../components/StateBlock';
 import { Text } from '../../../components/Text';
-import type { CountView } from '../../../contract/rules';
 import { hostCopy } from '../../../i18n/host';
 import { hrefFor } from '../../../nav/routes';
 import { nextSelectionIndex } from '../../../view/reviewContinuity';
 import { prById, sourcesOf, type EntityState, type Scene } from '../../../view/scene';
 import { layoutReviewScene, type PrNodeLayout, type SceneBounds, type SourceBayLayout } from '../../../view/sceneLayout';
+import { PrMetaLine, SourceCompleteLine, SourceStatusLine } from '../reviewMeta';
 
 interface Props {
   readonly scene: Scene;
@@ -199,9 +199,6 @@ export default function ReviewWebglCanvas({
   const summary = sc.canvasLabel(layout.bays.length, layout.nodes.length);
   const activePr = prById(scene, hoveredId) ?? prById(scene, selectedEntityId);
 
-  const complete = (c: CountView) =>
-    c.kind === 'notRead' ? r.complete.notRead : c.kind === 'atLeast' ? r.complete.atLeast(c.value) : r.complete.exact(c.value);
-
   const onNavKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape' && selectedEntityId !== null) {
       e.preventDefault();
@@ -263,10 +260,7 @@ export default function ReviewWebglCanvas({
             {activePr ? (
               <>
                 <strong><bdi dir="ltr">#{activePr.number}</bdi> <bdi>{activePr.title}</bdi></strong>
-                <span className="rv-pr-meta">
-                  {activePr.open !== true && <><span data-state={activePr.open === null ? 'unknown' : 'closed'}>{r.state[activePr.open === null ? 'unknown' : 'closed']}</span> · </>}
-                  <span data-draft={activePr.draft}>{r.draft[activePr.draft]}</span> · <Text s={r.idle(activePr.idleMinutes)} />
-                </span>
+                <PrMetaLine pr={activePr} review={r} />
               </>
             ) : (
               <span className="rv-pr-meta">{sc.focusNone}</span>
@@ -293,15 +287,11 @@ export default function ReviewWebglCanvas({
                     <span className="rv-webgl-bay-ref"><bdi dir="ltr">{bay.externalRef}</bdi></span>
                     {src && (
                       <span className="rv-webgl-bay-meta">
-                        <span className="pf-gh-status" data-read={src.status}>{g.status[src.status]}</span>
-                        {src.failure && <span className="pf-gh-failure"> · <Text s={g.failure[src.failure]} /></span>}
-                        {src.ageMinutes !== null && <span className="pf-gh-age"> · <Text s={g.age(src.ageMinutes)} /></span>}
+                        <SourceStatusLine row={src} github={g} />
                       </span>
                     )}
                   </div>
-                  {src && (
-                    <p className="rv-complete" data-complete={src.pullRequests.kind}><Text s={complete(src.pullRequests)} /></p>
-                  )}
+                  {src && <SourceCompleteLine count={src.pullRequests} review={r} />}
                   {bayNodes.length === 0 && src?.pullRequests.kind !== 'notRead' && (
                     <span className="rv-none">{r.noPullRequests}</span>
                   )}

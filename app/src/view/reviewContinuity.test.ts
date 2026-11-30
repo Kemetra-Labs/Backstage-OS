@@ -6,21 +6,7 @@ import { isSessionRevoked, nextSelectionIndex, sceneViewFor } from './reviewCont
 import { prById, prEntityId, prsOf, reviewScene, sourceEntityId, sourcesOf } from './scene';
 import { layoutReviewScene } from './sceneLayout';
 
-const pr = (number: number, over: Record<string, unknown> = {}) => ({
-  evidenceId: `e-${number}`, kind: 'pull_request', number, title: `Change ${number}`, state: 'open', draft: false,
-  updatedAt: '2026-11-25T08:00:00.000Z', url: `https://github.com/kemetra-labs/demo/pull/${number}`, ...over,
-});
-const src = (items: unknown[]) => ({
-  id: 's1', provider: 'github', externalRef: 'kemetra-labs/demo', state: 'ok', reason: null, lastReadAt: '2026-11-25T11:50:00.000Z',
-  lists: { pullRequests: { state: 'ok', reason: null, count: items.length, complete: true }, issues: { state: 'ok', reason: null, count: 0, complete: true } },
-  items,
-});
-const body = (sources: unknown[]) => ({ projects: [{ id: 'p1', key: 'demo', name: 'Demo', state: 'ok', sources }] });
-
-const restrict = (v: ReviewRoomView, numbers: readonly number[]): ReviewRoomView => ({
-  ...v,
-  sources: v.sources.map((s) => ({ ...s, prs: s.prs.map((p) => (numbers.includes(p.number) ? { ...p, visibility: 'technical' as const } : p)) })),
-});
+const SRC_A = '00000000-0000-4000-8000-0000000000b1';
 
 describe('session revocation continuity (BACK-124)', () => {
   it('allows fixture mode (session null) when not live, and blocks live mode', () => {
@@ -83,23 +69,39 @@ describe('RTL-aware keyboard stepping (nextSelectionIndex)', () => {
 
 describe('cross-renderer non-disclosure equivalence (3D / 2D / Inspector / Search)', () => {
   it('withheld PR is absent across 3D layout, 2D scene, prById, and global search for owner and nontechnical', () => {
-    const withHidden = restrict(reviewRoomView(body([src([pr(1), pr(2), pr(3)])])), [2]);
-    const neverExisted = reviewRoomView(body([src([pr(1), pr(3)])]));
+    const base = reviewRoomView();
+    const withHidden: ReviewRoomView = {
+      ...base,
+      sources: base.sources.map((s) => (s.row.id !== SRC_A ? s : {
+        ...s,
+        prs: s.prs.map((p) => (p.number === 14 ? { ...p, visibility: 'technical' as const } : p)),
+      })),
+    };
+    const neverExisted: ReviewRoomView = {
+      ...base,
+      sources: base.sources.map((s) => (s.row.id !== SRC_A ? s : {
+        row: {
+          ...s.row,
+          pullRequests: s.row.pullRequests.kind === 'notRead' ? s.row.pullRequests : { ...s.row.pullRequests, value: 1 },
+        },
+        prs: s.prs.filter((p) => p.number !== 14),
+      })),
+    };
     const index = buildIndex(WORLD);
 
     for (const persona of ['owner', 'nontechnical'] as const) {
       const hiddenScene = reviewScene(withHidden, persona);
       const cleanScene = reviewScene(neverExisted, persona);
       expect(sourcesOf(hiddenScene)).toEqual(sourcesOf(cleanScene));
-      expect(prsOf(hiddenScene, sourceEntityId('s1'))).toEqual(prsOf(cleanScene, sourceEntityId('s1')));
-      expect(prById(hiddenScene, prEntityId('s1', 2))).toBeUndefined();
-      expect(layoutReviewScene(hiddenScene, prEntityId('s1', 2))).toEqual(layoutReviewScene(cleanScene, prEntityId('s1', 999)));
+      expect(prsOf(hiddenScene, sourceEntityId(SRC_A))).toEqual(prsOf(cleanScene, sourceEntityId(SRC_A)));
+      expect(prById(hiddenScene, prEntityId(SRC_A, 14))).toBeUndefined();
+      expect(layoutReviewScene(hiddenScene, prEntityId(SRC_A, 14))).toEqual(layoutReviewScene(cleanScene, prEntityId(SRC_A, 999)));
       expect(search(index, 'DEMO-4471', persona, 'en')).toEqual([]);
     }
 
     const techScene = reviewScene(withHidden, 'technical');
-    expect(prsOf(techScene, sourceEntityId('s1')).map((p) => p.number)).toEqual([1, 2, 3]);
-    expect(layoutReviewScene(techScene, null).nodes.map((n) => n.number)).toEqual([1, 2, 3]);
+    expect(prsOf(techScene, sourceEntityId(SRC_A)).map((p) => p.number)).toEqual([12, 14]);
+    expect(layoutReviewScene(techScene, null).nodes.filter((n) => n.sourceId === SRC_A).map((n) => n.number)).toEqual([12, 14]);
     expect(search(index, 'E-5', 'technical', 'en').length).toBeGreaterThan(0);
   });
 
