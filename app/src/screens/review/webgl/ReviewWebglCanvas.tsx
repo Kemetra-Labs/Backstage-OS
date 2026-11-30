@@ -1,16 +1,19 @@
-// BACK-123 (VIE-05): lazy-loaded WebGL2 scene for the Code Review Room.
+// BACK-123 (VIE-05) + BACK-124 (VIE-06): lazy-loaded WebGL2 scene for the Code Review Room.
 // The ONLY module in app/ that imports `three` and `@react-three/fiber`, so the default 2D/list build never fetches this chunk.
 // Demand rendering (`frameloop="demand"`), deterministic geometry from layoutReviewScene(), shared disposable GPU resources,
-// explicit webglcontextlost fallback, and zero synthetic motion or fabricated health colours.
-import { useEffect, useMemo } from 'react';
+// explicit webglcontextlost/restored lifecycle, 3D/2D source uncertainty parity, hover/focus readout, and RTL-aware keyboard nav.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { BoxGeometry, Color, MeshStandardMaterial, RingGeometry } from 'three';
 import { useApp } from '../../../app/AppContext';
 import { Panel } from '../../../components/Panel';
 import { StateBlock } from '../../../components/StateBlock';
+import { Text } from '../../../components/Text';
+import type { CountView } from '../../../contract/rules';
 import { hostCopy } from '../../../i18n/host';
 import { hrefFor } from '../../../nav/routes';
-import type { EntityState, Scene } from '../../../view/scene';
+import { nextSelectionIndex } from '../../../view/reviewContinuity';
+import { prById, sourcesOf, type EntityState, type Scene } from '../../../view/scene';
 import { layoutReviewScene, type PrNodeLayout, type SceneBounds, type SourceBayLayout } from '../../../view/sceneLayout';
 
 interface Props {
@@ -92,42 +95,18 @@ function CameraRig({ bounds }: { readonly bounds: SceneBounds }) {
   return null;
 }
 
-/** Binds WebGL2 verification and webglcontextlost listener to the active canvas element. */
-function ContextGuard({ onContextLost, onUnsupported }: { readonly onContextLost: () => void; readonly onUnsupported: () => void }) {
-  const { gl } = useThree();
-  useEffect(() => {
-    if (!gl.capabilities.isWebGL2) {
-      onUnsupported();
-      return undefined;
-    }
-    const dom = gl.domElement;
-    const onLost = (e: Event) => {
-      e.preventDefault();
-      onContextLost();
-    };
-    dom.addEventListener('webglcontextlost', onLost, false);
-    return () => {
-      dom.removeEventListener('webglcontextlost', onLost, false);
-      document.body.style.cursor = '';
-    };
-  }, [gl, onContextLost, onUnsupported]);
-  return null;
-}
-
 function SceneContents({
   bays,
   nodes,
   bounds,
   onSelect,
-  onContextLost,
-  onUnsupported,
+  onHover,
 }: {
   readonly bays: readonly SourceBayLayout[];
   readonly nodes: readonly PrNodeLayout[];
   readonly bounds: SceneBounds;
   readonly onSelect: (sourceId: string, number: number) => void;
-  readonly onContextLost: () => void;
-  readonly onUnsupported: () => void;
+  readonly onHover: (id: string | null) => void;
 }) {
   const pool = useMemo(() => createMaterialPool(), []);
   useEffect(() => () => pool.dispose(), [pool]);
@@ -139,7 +118,6 @@ function SceneContents({
       <directionalLight position={[6, 10, 8]} intensity={0.9} />
       <directionalLight position={[-6, 4, -6]} intensity={0.35} />
       <CameraRig bounds={bounds} />
-      <ContextGuard onContextLost={onContextLost} onUnsupported={onUnsupported} />
 
       {bays.map((bay) => (
         <mesh
@@ -163,9 +141,11 @@ function SceneContents({
             }}
             onPointerOver={(e) => {
               e.stopPropagation();
+              onHover(node.id);
               document.body.style.cursor = 'pointer';
             }}
             onPointerOut={() => {
+              onHover(null);
               document.body.style.cursor = '';
             }}
           />
@@ -183,15 +163,60 @@ function SceneContents({
   );
 }
 
-export default function ReviewWebglCanvas({ scene, selectedEntityId, onSelect, onContextLost, onUnsupported }: Props) {
+export default function ReviewWebglCanvas({
+  scene,
+  selectedEntityId,
+  onSelect,
+  onContextLost,
+  onUnsupported,
+}: Props) {
   const { lang } = useApp();
   const pc = hostCopy('PORTFOLIO_COPY', lang);
   const g = pc.github;
   const r = pc.review;
   const sc = r.scene;
 
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+  const chipRefs = useRef(new Map<string, HTMLAnchorElement>());
+
+  useEffect(() => {
+    if (!canvasEl) return undefined;
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      onContextLost();
+    };
+    canvasEl.addEventListener('webglcontextlost', onLost, false);
+    return () => {
+      canvasEl.removeEventListener('webglcontextlost', onLost, false);
+      document.body.style.cursor = '';
+    };
+  }, [canvasEl, onContextLost]);
+
   const layout = useMemo(() => layoutReviewScene(scene, selectedEntityId), [scene, selectedEntityId]);
+  const sourcesById = useMemo(() => new Map(sourcesOf(scene).map((s) => [s.id, s])), [scene]);
+  const orderedIds = useMemo(() => layout.nodes.map((n) => n.id), [layout.nodes]);
   const summary = sc.canvasLabel(layout.bays.length, layout.nodes.length);
+  const activePr = prById(scene, hoveredId) ?? prById(scene, selectedEntityId);
+
+  const complete = (c: CountView) =>
+    c.kind === 'notRead' ? r.complete.notRead : c.kind === 'atLeast' ? r.complete.atLeast(c.value) : r.complete.exact(c.value);
+
+  const onNavKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Escape' && selectedEntityId !== null) {
+      e.preventDefault();
+      window.location.hash = hrefFor({ name: 'review' });
+      return;
+    }
+    const active = document.activeElement;
+    const focusedId = orderedIds.find((id) => chipRefs.current.get(id) === active) ?? selectedEntityId;
+    const cur = focusedId ? orderedIds.indexOf(focusedId) : -1;
+    const next = nextSelectionIndex(cur, e.key, orderedIds.length, lang === 'ar');
+    if (next !== null) {
+      e.preventDefault();
+      chipRefs.current.get(orderedIds[next]!)?.focus();
+    }
+  };
 
   return (
     <Panel id="rv-webgl-panel" title={sc.panelTitle} tone="raised" testId="review-webgl-panel">
@@ -207,6 +232,7 @@ export default function ReviewWebglCanvas({ scene, selectedEntityId, onSelect, o
             role="img"
             aria-label={summary}
             data-testid="review-webgl-stage"
+            data-ready={canvasEl ? 'true' : 'false'}
             data-bays={layout.bays.length}
             data-nodes={layout.nodes.length}
           >
@@ -215,16 +241,36 @@ export default function ReviewWebglCanvas({ scene, selectedEntityId, onSelect, o
               dpr={[1, 2]}
               gl={{ antialias: true, alpha: false, powerPreference: 'default' }}
               camera={{ position: [0, 5, 7], fov: 40, near: 0.1, far: 100 }}
+              onCreated={({ gl }) => {
+                if (!gl.capabilities.isWebGL2) {
+                  onUnsupported();
+                  return;
+                }
+                setCanvasEl(gl.domElement);
+              }}
             >
               <SceneContents
                 bays={layout.bays}
                 nodes={layout.nodes}
                 bounds={layout.bounds}
                 onSelect={onSelect}
-                onContextLost={onContextLost}
-                onUnsupported={onUnsupported}
+                onHover={setHoveredId}
               />
             </Canvas>
+          </div>
+
+          <div className="rv-webgl-readout" aria-live="polite" data-testid="review-webgl-readout">
+            {activePr ? (
+              <>
+                <strong><bdi dir="ltr">#{activePr.number}</bdi> <bdi>{activePr.title}</bdi></strong>
+                <span className="rv-pr-meta">
+                  {activePr.open !== true && <><span data-state={activePr.open === null ? 'unknown' : 'closed'}>{r.state[activePr.open === null ? 'unknown' : 'closed']}</span> · </>}
+                  <span data-draft={activePr.draft}>{r.draft[activePr.draft]}</span> · <Text s={r.idle(activePr.idleMinutes)} />
+                </span>
+              </>
+            ) : (
+              <span className="rv-pr-meta">{sc.focusNone}</span>
+            )}
           </div>
 
           <ul className="rv-webgl-legend" aria-label={sc.legendLabel}>
@@ -235,23 +281,45 @@ export default function ReviewWebglCanvas({ scene, selectedEntityId, onSelect, o
             <li><span className="rv-swatch rv-swatch-selected" aria-hidden="true" />{sc.legend.selected}</li>
           </ul>
 
-          <nav className="rv-webgl-nav" aria-label={sc.keyboardNavLabel} data-testid="review-webgl-nav">
+          <p className="note rv-webgl-hint"><Text s={sc.keyboardHint} /></p>
+
+          <nav className="rv-webgl-nav" aria-label={sc.keyboardNavLabel} data-testid="review-webgl-nav" onKeyDown={onNavKeyDown}>
             {layout.bays.map((bay) => {
+              const src = sourcesById.get(bay.id);
               const bayNodes = layout.nodes.filter((n) => n.sourceId === bay.sourceId);
               return (
                 <div key={bay.id} className="rv-webgl-bay" data-testid="review-webgl-bay" data-source={bay.sourceId} data-state={bay.state}>
-                  <span className="rv-webgl-bay-ref"><bdi dir="ltr">{bay.externalRef}</bdi></span>
-                  {bayNodes.length === 0 ? (
+                  <div className="rv-webgl-bay-head">
+                    <span className="rv-webgl-bay-ref"><bdi dir="ltr">{bay.externalRef}</bdi></span>
+                    {src && (
+                      <span className="rv-webgl-bay-meta">
+                        <span className="pf-gh-status" data-read={src.status}>{g.status[src.status]}</span>
+                        {src.failure && <span className="pf-gh-failure"> · <Text s={g.failure[src.failure]} /></span>}
+                        {src.ageMinutes !== null && <span className="pf-gh-age"> · <Text s={g.age(src.ageMinutes)} /></span>}
+                      </span>
+                    )}
+                  </div>
+                  {src && (
+                    <p className="rv-complete" data-complete={src.pullRequests.kind}><Text s={complete(src.pullRequests)} /></p>
+                  )}
+                  {bayNodes.length === 0 && src?.pullRequests.kind !== 'notRead' && (
                     <span className="rv-none">{r.noPullRequests}</span>
-                  ) : (
+                  )}
+                  {bayNodes.length > 0 && (
                     <ul className="rv-webgl-chips">
                       {bayNodes.map((n) => (
                         <li key={n.id}>
                           <a
+                            ref={(el) => {
+                              if (el) chipRefs.current.set(n.id, el);
+                              else chipRefs.current.delete(n.id);
+                            }}
                             href={hrefFor({ name: 'review', sourceId: n.sourceId, number: n.number })}
                             aria-current={n.selected ? 'true' : undefined}
                             data-testid="review-webgl-pr"
                             data-draft={n.draft}
+                            onFocus={() => setHoveredId(n.id)}
+                            onBlur={() => setHoveredId((cur) => (cur === n.id ? null : cur))}
                           >
                             <bdi dir="ltr">#{n.number}</bdi>
                           </a>
