@@ -9,7 +9,10 @@ import type { Provider } from './memory.types';
 // v4 (COG-08 review 8): and the returned history runs' known times.
 // v5 (COG-08 review 9): and their observation times.
 // v6 (COG-08 review 10): and the current run's whole payload.
-export const MEMORY_POLICY_VERSION = 'memory-v6';
+// v7 (BACK-156 C1, 2026-11-30): a jira_issue's declared blockers (`blockedBy`, `linksClipped`) are content.
+//    Every existing Jira item starts a new run at the first v7 observation; rows from before v7 have no
+//    `blockedBy`, which means "not read", never "no blockers".
+export const MEMORY_POLICY_VERSION = 'memory-v7';
 export const HISTORY_CAP = 50;
 /** Freshness per provider (D3), from the existing 15-minute Atlassian default. */
 export const TTL_MS: Readonly<Record<Provider, number>> = { github: 15 * 60_000, jira: 15 * 60_000, confluence: 15 * 60_000 };
@@ -24,7 +27,7 @@ export type MarkerKind = 'source_status' | 'list_page';
 export const CONTENT_FIELDS: Readonly<Record<ItemKind, readonly string[]>> = {
   pull_request: ['number', 'title', 'state', 'draft', 'updatedAt'],
   issue: ['number', 'title', 'state', 'updatedAt'],
-  jira_issue: ['key', 'summary', 'statusCategory', 'updatedAt'],
+  jira_issue: ['key', 'summary', 'statusCategory', 'updatedAt', 'blockedBy', 'linksClipped'],
   confluence_page: ['pageId', 'title', 'version', 'lastModified'],
   repository: ['fullName', 'defaultBranch', 'archived', 'private', 'pushedAt'],
 };

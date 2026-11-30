@@ -69,7 +69,11 @@ export const repo = (p: { archived?: boolean; defaultBranch?: string }, o: RowOp
     pushedAt: '2026-11-24T09:00:00.000Z',
   }, o);
 
-export const jiraIssue = (key: string, p: { updatedAt: string; statusCategory?: string; url?: string }, o: RowOpts): MemoryRow => {
+export const jiraIssue = (
+  key: string,
+  p: { updatedAt: string; statusCategory?: string; url?: string; blockedBy?: readonly string[]; linksClipped?: boolean },
+  o: RowOpts,
+): MemoryRow => {
   const project = key.slice(0, key.lastIndexOf('-'));
   return base(JIRA, `jira:${project}#issue/${key}`, {
     kind: 'jira_issue',
@@ -78,6 +82,9 @@ export const jiraIssue = (key: string, p: { updatedAt: string; statusCategory?: 
     statusCategory: p.statusCategory ?? 'indeterminate',
     updatedAt: p.updatedAt,
     url: p.url ?? `https://kemetra-synthetic.atlassian.net/browse/${key}`,
+    // BACK-156 C1 (memory-v7): the observer always emits both.
+    blockedBy: [...(p.blockedBy ?? [])],
+    linksClipped: p.linksClipped ?? false,
   }, o);
 };
 
