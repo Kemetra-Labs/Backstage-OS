@@ -5,7 +5,7 @@ import type { MemoryRow } from '../../src/memory/memory.types';
 import { normalizeText, tokensOf } from '../../src/retrieval/retrieval.normalize';
 import { RETRIEVAL_POLICY_VERSION } from '../../src/retrieval/retrieval.policy';
 import { related, relationships } from '../../src/retrieval/retrieval.relations';
-import { search } from '../../src/retrieval/retrieval.search';
+import { isSearchableQuery, search } from '../../src/retrieval/retrieval.search';
 import type { ItemIdentity } from '../../src/retrieval/retrieval.types';
 import { at, CONF, GH, ghIssue, JIRA, pr, REPO } from '../memory/memory.fixture';
 import { jira, projectionOf, world, worldRows } from './retrieval.fixture';
@@ -132,6 +132,17 @@ describe('lexical search, ranking and abstention (R4)', () => {
 
   it('a non-string query is invalid-query', () => {
     expect(search(world(), 42 as unknown as string).outcome).toBe('invalid-query');
+  });
+
+  it.each([
+    '', '   ', '\u200b\u2060\ufeff', '\u0000\u0007', 'x'.repeat(501), '#', '-- !! ..', Array.from({ length: 33 }, (_, i) => `w${i}`).join(' '),
+    'login', 'BACK-12', '#12', Array.from({ length: 32 }, (_, i) => `w${i}`).join(' '), 'x'.repeat(500),
+  ])('BACK-155 R2: isSearchableQuery agrees with search() on the default options (%#)', (q) => {
+    expect(isSearchableQuery(q)).toBe(search(world(), q).outcome !== 'invalid-query');
+  });
+
+  it('BACK-155 R2: isSearchableQuery refuses a non-string', () => {
+    for (const q of [undefined, null, 42, ['a'], { a: 'b' }]) expect(isSearchableQuery(q)).toBe(false);
   });
 });
 

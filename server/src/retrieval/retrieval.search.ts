@@ -40,16 +40,25 @@ const toHit = (d: Doc, tier: MatchTier): RetrievalHit => ({
   lastObservedAt: d.lastObservedAt,
 });
 
+/**
+ * True when `search` can accept this query whatever the projection holds: a string of at most MAX_QUERY_CHARS that
+ * normalizes to something and has at most MAX_QUERY_TOKENS tokens. It depends on the query alone, so a caller checks
+ * it before reading the projection, and a refused query never costs a read (BACK-155 R2 / F-1).
+ */
+export function isSearchableQuery(query: unknown): query is string {
+  if (typeof query !== 'string' || query.length > MAX_QUERY_CHARS) return false;
+  return normalizeText(query) !== '' && tokenCount(query) <= MAX_QUERY_TOKENS;
+}
+
 export function search(projection: MemoryProjection, query: string, options: SearchOptions = {}): SearchResult {
   const meta = { fingerprint: projection.fingerprint, policyVersion: projection.policyVersion, retrievalPolicyVersion: RETRIEVAL_POLICY_VERSION };
   const empty = (outcome: SearchOutcome): SearchResult => ({ outcome, selected: null, hits: [], totalMatches: 0, truncated: false, ...meta });
 
   if (options === null || typeof options !== 'object') return empty('invalid-query');
   const limit = options.limit ?? DEFAULT_LIMIT;
-  if (typeof query !== 'string' || query.length > MAX_QUERY_CHARS || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return empty('invalid-query');
+  if (!isSearchableQuery(query) || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return empty('invalid-query');
   const folded = normalizeText(query);
   const terms = tokensOf(query);
-  if (!folded || tokenCount(query) > MAX_QUERY_TOKENS) return empty('invalid-query');
 
   const found = best(docsOf(projection), folded, isIdentifierShaped(shapeFold(query)), terms);
   if (!found) return empty('no-match');

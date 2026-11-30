@@ -15,8 +15,7 @@ import type { MemoryRepository } from '../memory/memory.repository';
 import { PROJECT_KEY } from '../plans/plan.projection';
 import { planReadiness } from '../plans/plan.readiness';
 import type { PlanReadiness, PlanTask } from '../plans/plan.types';
-import { MAX_QUERY_CHARS } from '../retrieval/retrieval.policy';
-import { search } from '../retrieval/retrieval.search';
+import { isSearchableQuery, search } from '../retrieval/retrieval.search';
 import type { ReadSlots } from './read-slots';
 
 export const COGNITION_MEMORY = Symbol('KAWALYS_COGNITION_MEMORY');
@@ -102,13 +101,15 @@ export class CognitionController {
     // Then the shared logged-read budget (BACK-183 M2): a search logs evidence reads like any other evidence route, so it
     // spends the same budget. Second, so a search refused by its own tighter limit spends none of it.
     admitRead(this.reads, p);
-    // Cheap checks before the read, so a refused query never costs a database round trip (security review).
-    if (typeof q !== 'string' || q.trim() === '' || q.length > MAX_QUERY_CHARS) throw new BadRequestException();
+    // Cheap checks before the read, so a refused query never costs a database round trip or a slot (security review;
+    // BACK-155 R2: format-only and over-long token queries included, with the same check search() applies).
+    if (!isSearchableQuery(q)) throw new BadRequestException();
     if (!UUID.test(projectId)) throw new NotFoundException();
     return this.inSlot(async () => {
       const projection = await this.memory.readVisible({ workspaceId: p.workspaceId, userId: p.userId, projectId });
       if (!projection) throw new NotFoundException();
       const r = search(projection, q);
+      // Unreachable after isSearchableQuery with the default options; kept so a future refusal still fails closed.
       if (r.outcome === 'invalid-query') throw new BadRequestException();
       // BACK-183: the evidence behind the returned hits is logged before the answer leaves; a failed write is a 500.
       await this.logReads(p.workspaceId, p.userId, r.hits.flatMap((h) => h.evidence), readLog(req.requestId, 'search'));
@@ -151,8 +152,8 @@ export class CognitionController {
    * Runs one read and its access-log write inside one in-flight slot (BACK-154). BACK-155 F-3: the log write used to run
    * after the slot was freed, so the cap did not bound it. Taken for every valid id, visible or not, so being at capacity
    * says nothing about a project; at capacity the request is refused at once with the generic error body. The slot is
-   * freed on every path. An admitted read may still wait for a pooled connection (the pool has no connect timeout), and
-   * each statement's budget starts once it runs.
+   * freed on every path. An admitted read may still wait for a pooled connection, up to POOL_CONNECT_TIMEOUT_MS per
+   * checkout (BACK-155 R3), and each statement's budget starts once it runs.
    */
   private async inSlot<T>(work: () => Promise<T>): Promise<T> {
     if (!this.slots.tryAcquire()) throw new HttpException('', SERVICE_UNAVAILABLE);
