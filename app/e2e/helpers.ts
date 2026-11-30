@@ -13,6 +13,7 @@ export interface LoadQuery {
   lang?: string; persona?: string; width?: number; /** BACK-82: ?renderer=flow opts into the React Flow map. */ renderer?: string;
   /** BACK-62: ?github=<form> forces a connector failure form on the Portfolio GitHub reads panel (BACK-121: and `stale`, on the Code Review Room too). */ github?: string;
   /** BACK-123: ?scene=webgl2 opts into the reversible WebGL2 Code Review Room scene. */ scene?: string;
+  /** SIM-02: ?sim=factory opts into the simulated Software Factory Delivery Bay walkthrough. */ sim?: string;
 }
 
 /**
@@ -32,6 +33,7 @@ export async function openRoute(page: Page, route: string, q: LoadQuery = {}) {
   if (q.renderer) params.set('renderer', q.renderer);
   if (q.github) params.set('github', q.github);
   if (q.scene) params.set('scene', q.scene);
+  if (q.sim) params.set('sim', q.sim);
   await page.goto(`/?${params.toString()}#${route}`);
   await expect(page.locator('h1')).toBeVisible();
   return errors;

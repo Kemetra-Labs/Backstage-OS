@@ -101,3 +101,14 @@ for (const failure of [
     expect(errors).toEqual([]);
   });
 }
+
+test('live firewall: ?sim=factory never renders simulated switch or walkthrough banner in VITE_KAWALYS_LIVE=1', async ({ page }) => {
+  await stubReviewApi(page);
+  await openLive(page, '/review', { project: PID, sim: 'factory' });
+  await expect(page.getByTestId('review-live')).toBeVisible();
+  await expect(page.getByTestId('review-sim-switch')).toHaveCount(0);
+  await expect(page.getByTestId('sim-provenance-banner')).toHaveCount(0);
+  await expect(page.getByTestId('sim-timeline')).toHaveCount(0);
+  await expect(page.getByTestId('review-list')).toBeVisible();
+  expect(unexpectedErrors(page)).toEqual([]);
+});

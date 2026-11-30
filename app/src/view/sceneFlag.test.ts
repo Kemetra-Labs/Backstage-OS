@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCENE_MODE, sceneModeFrom, withSceneMode } from './sceneFlag';
+import { DEFAULT_SCENE_MODE, sceneModeFrom, simModeFrom, withSceneMode, withSimMode } from './sceneFlag';
 
 describe('sceneFlag (BACK-123 reversible scene switch)', () => {
   it('defaults to dom for empty, absent, or unknown values', () => {
@@ -21,5 +21,16 @@ describe('sceneFlag (BACK-123 reversible scene switch)', () => {
     expect(withSceneMode('?persona=owner&scene=webgl2&lang=en', 'dom')).toBe('?persona=owner&lang=en');
     expect(withSceneMode('?scene=webgl2', 'dom')).toBe('');
     expect(withSceneMode('', 'webgl2')).toBe('?scene=webgl2');
+  });
+
+  it('SIM-02 simModeFrom enables only on ?sim=factory and forces false in live mode', () => {
+    expect(simModeFrom('')).toBe(false);
+    expect(simModeFrom('?sim=other')).toBe(false);
+    expect(simModeFrom('?sim=factory')).toBe(true);
+    expect(simModeFrom('?sim=factory&scene=webgl2', false)).toBe(true);
+    expect(simModeFrom('?sim=factory&scene=webgl2', true)).toBe(false);
+    expect(withSimMode('?scene=webgl2', true)).toBe('?scene=webgl2&sim=factory');
+    expect(withSimMode('?sim=factory&scene=webgl2', false)).toBe('?scene=webgl2');
+    expect(withSimMode('?sim=factory', false)).toBe('');
   });
 });

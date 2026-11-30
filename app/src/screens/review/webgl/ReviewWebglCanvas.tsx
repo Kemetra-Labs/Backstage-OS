@@ -15,6 +15,7 @@ import { nextSelectionIndex } from '../../../view/reviewContinuity';
 import { prById, sourcesOf, type EntityState, type Scene } from '../../../view/scene';
 import { layoutReviewScene, type PrNodeLayout, type SceneBounds, type SourceBayLayout } from '../../../view/sceneLayout';
 import { PrMetaLine, SourceCompleteLine, SourceStatusLine } from '../reviewMeta';
+import { useWebglContextGuard } from './useWebglContextGuard';
 
 interface Props {
   readonly scene: Scene;
@@ -177,21 +178,8 @@ export default function ReviewWebglCanvas({
   const sc = r.scene;
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+  const { canvasEl, setCanvasEl } = useWebglContextGuard(onContextLost);
   const chipRefs = useRef(new Map<string, HTMLAnchorElement>());
-
-  useEffect(() => {
-    if (!canvasEl) return undefined;
-    const onLost = (e: Event) => {
-      e.preventDefault();
-      onContextLost();
-    };
-    canvasEl.addEventListener('webglcontextlost', onLost, false);
-    return () => {
-      canvasEl.removeEventListener('webglcontextlost', onLost, false);
-      document.body.style.cursor = '';
-    };
-  }, [canvasEl, onContextLost]);
 
   const layout = useMemo(() => layoutReviewScene(scene, selectedEntityId), [scene, selectedEntityId]);
   const sourcesById = useMemo(() => new Map(sourcesOf(scene).map((s) => [s.id, s])), [scene]);
