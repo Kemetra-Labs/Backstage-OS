@@ -247,3 +247,34 @@ export async function readCognitionPlan(projectId: string, scope: string, signal
   if (!r.ok) return r.aborted ? null : { status: 'failed', failure: r.failure };
   return { status: 'ok', body: r.body };
 }
+
+/** Picks the first visible project id from GET /api/portfolio when no `?project=` UUID is given. null when aborted. */
+async function firstPortfolioProjectId(signal?: AbortSignal, fetcher?: Fetcher): Promise<Pick> {
+  const r = await apiRequest('/api/portfolio', { signal, fetcher });
+  if (!r.ok) return r.aborted ? null : { failure: r.failure };
+  const projects = isObj(r.body) ? r.body['projects'] : undefined;
+  if (!Array.isArray(projects)) return { failure: 'error' };
+  if (projects.length === 0) return { failure: 'notChosen' };
+  const first: unknown = projects[0];
+  const id = isObj(first) ? first['id'] : undefined;
+  return typeof id === 'string' && UUID.test(id) ? { id } : { failure: 'error' };
+}
+
+/**
+ * BACK-120 (VIE-02): GET /portfolio/:projectId for the Code Review Room. Resolves the named `?project=<uuid>` or the first
+ * visible project from GET /portfolio, and wraps an object project body as `{ projects: [body] }` so `parsePortfolio` reads it
+ * uniformly. Non-object responses pass through unwrapped so `parsePortfolio` fails closed to `unreadable`. null when aborted.
+ */
+export async function readPortfolioProject(projectId: string | null, signal?: AbortSignal, fetcher?: Fetcher): Promise<LiveRead<unknown> | null> {
+  let id = projectId;
+  if (id !== null && !UUID.test(id)) return { status: 'failed', failure: 'not_found' };
+  if (id === null) {
+    const pick = await firstPortfolioProjectId(signal, fetcher);
+    if (pick === null) return null;
+    if ('failure' in pick) return { status: 'failed', failure: pick.failure };
+    id = pick.id;
+  }
+  const r = await apiRequest(`/api/portfolio/${encodeURIComponent(id)}`, { signal, fetcher });
+  if (!r.ok) return r.aborted ? null : { status: 'failed', failure: r.failure };
+  return { status: 'ok', body: isObj(r.body) ? { projects: [r.body] } : r.body };
+}

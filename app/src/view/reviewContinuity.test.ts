@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../fixture/world';
 import { buildIndex, search } from '../nav/search';
-import { reviewRoomView, reviewRoomViewFor, type ReviewRoomView } from './githubReadView';
-import { isSessionRevoked, nextSelectionIndex, sceneViewFor } from './reviewContinuity';
+import { FIXTURE_NOW, reviewRoomView, reviewRoomViewFor, type ReviewRoomView } from './githubReadView';
+import { isSessionRevoked, liveReviewViewFor, nextSelectionIndex, sceneViewFor } from './reviewContinuity';
 import { prById, prEntityId, prsOf, reviewScene, sourceEntityId, sourcesOf } from './scene';
 import { layoutReviewScene } from './sceneLayout';
 
@@ -111,5 +111,56 @@ describe('cross-renderer non-disclosure equivalence (3D / 2D / Inspector / Searc
     expect(sourcesOf(downScene).every((s) => s.state === 'down' && s.pullRequests.kind === 'notRead')).toBe(true);
     expect(downLayout.bays.every((b) => b.state === 'down' && b.prCount === 0)).toBe(true);
     expect(downLayout.nodes).toEqual([]);
+  });
+});
+
+describe('liveReviewViewFor (BACK-120 live mode)', () => {
+  const liveBody = {
+    projects: [{
+      id: '00000000-0000-4000-8000-00000000c001',
+      key: 'demo',
+      name: 'Live Demo',
+      state: 'ok',
+      sources: [{
+        id: '00000000-0000-4000-8000-00000000c010',
+        provider: 'github',
+        externalRef: 'kemetra-labs/backstage-os',
+        state: 'ok',
+        reason: null,
+        lastReadAt: '2026-11-25T11:50:00.000Z',
+        lists: { pullRequests: { state: 'ok', reason: null, count: 1, complete: true }, issues: { state: 'ok', reason: null, count: 0, complete: true } },
+        items: [{
+          evidenceId: '00000000-0000-4000-8000-00000000e001',
+          kind: 'pull_request',
+          number: 42,
+          title: 'Real PR title',
+          state: 'open',
+          draft: false,
+          updatedAt: '2026-11-25T10:50:00.000Z',
+          url: 'https://github.com/kemetra-labs/backstage-os/pull/42',
+        }],
+      }],
+    }],
+  };
+
+  it('returns null when read is null, loading, failed, or session is revoked', () => {
+    expect(liveReviewViewFor({ locked: false, status: 'signedIn' }, null, FIXTURE_NOW)).toBeNull();
+    expect(liveReviewViewFor({ locked: false, status: 'signedIn' }, { status: 'loading' }, FIXTURE_NOW)).toBeNull();
+    expect(liveReviewViewFor({ locked: false, status: 'signedIn' }, { status: 'failed', failure: 'not_found' }, FIXTURE_NOW)).toBeNull();
+    expect(liveReviewViewFor({ locked: true, status: 'unavailable' }, { status: 'ok', body: liveBody }, FIXTURE_NOW)).toBeNull();
+    expect(liveReviewViewFor({ locked: false, status: 'ended' }, { status: 'ok', body: liveBody }, FIXTURE_NOW)).toBeNull();
+  });
+
+  it('projects an active ok live read with demo=false, followable GitHub link, and unknown health', () => {
+    const view = liveReviewViewFor({ locked: false, status: 'signedIn' }, { status: 'ok', body: liveBody }, FIXTURE_NOW);
+    expect(view).not.toBeNull();
+    expect(view?.demo).toBe(false);
+    expect(view?.sources[0]?.prs[0]).toMatchObject({
+      number: 42,
+      title: 'Real PR title',
+      idleMinutes: 60,
+      link: 'https://github.com/kemetra-labs/backstage-os/pull/42',
+      triad: { health: 'unknown', basis: 'unknown', freshness: 'current' },
+    });
   });
 });
