@@ -102,6 +102,42 @@ export interface ReviewCopy {
     readonly returnTo3d: string;
     readonly fallback: Readonly<Record<'reduced-motion' | 'unsupported' | 'context-lost' | 'error', string>>;
   };
+  /** SIM-02/03: opt-in Software Factory simulated walkthrough copy, strictly separated from observed data. */
+  readonly sim: {
+    readonly switchLabel: string;
+    readonly modeObserved: string;
+    readonly modeSimulated: string;
+    readonly banner: string;
+    readonly playbackLabel: string;
+    readonly play: string;
+    readonly pause: string;
+    readonly prev: string;
+    readonly next: string;
+    readonly reset: string;
+    readonly speedLabel: string;
+    readonly scrubLabel: string;
+    readonly stepCounter: (current: number, total: number) => string;
+    readonly citationLabel: string;
+    readonly boardTitle: string;
+    readonly sceneTitle: string;
+    readonly sceneLabel: (stations: number, items: number, agents: number) => string;
+    readonly keyboardHint: string;
+    readonly stations: Readonly<Record<'dev' | 'review' | 'verify' | 'gate', string>>;
+    readonly emptyStation: string;
+    readonly agentsTitle: string;
+    readonly depsTitle: string;
+    readonly depOutcomes: Readonly<Record<'satisfied' | 'unsatisfied' | 'unknown', string>>;
+    readonly checks: Readonly<Record<'passing' | 'failing' | 'pending' | 'not_read', string>>;
+    readonly reviewState: Readonly<Record<'reviewed_ok' | 'changes_needed' | 'pending' | 'not_read', string>>;
+    readonly verification: Readonly<Record<'not_verified' | 'independently_verified' | 'unknown', string>>;
+    readonly verificationLabel: string;
+    readonly taskStates: Readonly<Record<'done' | 'ready' | 'blocked' | 'unknown', string>>;
+    readonly taskStateLabel: string;
+    readonly gateNote: string;
+    readonly agentOutcomes: Readonly<Record<'not_verified' | 'independently_verified' | 'unknown', string>>;
+    readonly legend: Readonly<Record<'ready' | 'draft' | 'failing' | 'verified' | 'stale' | 'agent', string>>;
+    readonly beats: Readonly<Record<'intake' | 'depBlocked' | 'readyReview' | 'checkFailed' | 'verifiedGate' | 'sourceStale', string>>;
+  };
 }
 
 const en: PortfolioCopy = {
@@ -250,6 +286,68 @@ const en: PortfolioCopy = {
         unsupported: '{WebGL2} is not available in this browser, so the standard list is shown instead.',
         'context-lost': 'The graphics context was lost, so the standard list is shown instead.',
         error: 'The {3D} scene could not be drawn, so the standard list is shown instead.',
+      },
+    },
+    sim: {
+      switchLabel: 'Evidence source',
+      modeObserved: 'Observed reads',
+      modeSimulated: 'Simulated walkthrough',
+      banner: 'SIMULATED SCENARIO — NOT LIVE ACTIVITY. Synthetic Software Factory walkthrough; no live repository or agent is active.',
+      playbackLabel: 'Walkthrough timeline',
+      play: 'Play',
+      pause: 'Pause',
+      prev: 'Previous step',
+      next: 'Next step',
+      reset: 'Reset',
+      speedLabel: 'Playback speed',
+      scrubLabel: 'Walkthrough step',
+      stepCounter: (current, total) => `Step {${current}} of {${total}}`,
+      citationLabel: 'Event citation',
+      boardTitle: 'Delivery bay (Simulated)',
+      sceneTitle: 'Delivery bay scene (Simulated)',
+      sceneLabel: (stations, items, agents) => `Simulated Software Factory delivery bay: {${stations}} stations, {${items}} work items, and {${agents}} simulated agent markers.`,
+      keyboardHint: 'Arrow keys step between delivery items; {Escape} clears the selection.',
+      stations: {
+        dev: 'Dev desk',
+        review: 'Review bay',
+        verify: 'Verification bench',
+        gate: 'Merge gate',
+      },
+      emptyStation: 'No work items at this station.',
+      agentsTitle: 'Simulated agents',
+      depsTitle: 'Dependencies',
+      depOutcomes: { satisfied: 'Satisfied', unsatisfied: 'Unsatisfied', unknown: 'Unknown' },
+      checks: { passing: 'Passing', failing: 'Failing', pending: 'Pending', not_read: 'Not read' },
+      reviewState: { reviewed_ok: 'Reviewed (clear)', changes_needed: 'Changes requested', pending: 'Awaiting review', not_read: 'Not read' },
+      verification: {
+        not_verified: 'Not verified (agent report only)',
+        independently_verified: 'Independently verified by check/review record',
+        unknown: 'Verification unknown',
+      },
+      verificationLabel: 'Outcome verification',
+      taskStates: { done: 'Verified', ready: 'Ready', blocked: 'Blocked', unknown: 'Unknown' },
+      taskStateLabel: 'Task state',
+      gateNote: 'Merge gate locked — awaiting a human decision; Kawalys never merges automatically.',
+      agentOutcomes: {
+        not_verified: 'Unverified',
+        independently_verified: 'Independently backed',
+        unknown: 'Unknown',
+      },
+      legend: {
+        ready: 'Ready for review',
+        draft: 'Draft in dev',
+        failing: 'Failing verification',
+        verified: 'Independently verified',
+        stale: 'Stale / Unknown',
+        agent: 'Simulated agent beacon',
+      },
+      beats: {
+        intake: 'Draft pull request opened on the dev desk; simulated coding agent started drafting.',
+        depBlocked: 'Dependency on {BACK-49} evaluated as unsatisfied; item stays blocked before review.',
+        readyReview: 'Blocker cleared and pull request moved to the review bay; health stays unknown without checks.',
+        checkFailed: 'Verification bench recorded a failing check; return arc points to the dev desk.',
+        verifiedGate: 'Checks passing and human review verified; item arrived at merge gate awaiting human decision.',
+        sourceStale: 'Source freshness became stale; prior healthy verdict immediately returned to unknown.',
       },
     },
   },
@@ -401,6 +499,68 @@ const ar: PortfolioCopy = {
         unsupported: '{WebGL2} غير متاح في هذا المتصفح، لذا تُعرض القائمة القياسية بدلًا منه.',
         'context-lost': 'فُقد سياق الرسوميات، لذا تُعرض القائمة القياسية بدلًا منه.',
         error: 'تعذّر رسم مشهد {3D}، لذا تُعرض القائمة القياسية بدلًا منه.',
+      },
+    },
+    sim: {
+      switchLabel: 'مصدر العرض',
+      modeObserved: 'القراءات المرصودة',
+      modeSimulated: 'جولة محاكاة',
+      banner: 'سيناريو مُحاكى — ليس نشاطًا حيًّا. جولة اصطناعية لمصنع البرمجيات؛ لا مستودع أو وكيل حي نشط.',
+      playbackLabel: 'شريط زمن المحاكاة',
+      play: 'عرض',
+      pause: 'إيقاف مؤقت',
+      prev: 'الخطوة السابقة',
+      next: 'الخطوة التالية',
+      reset: 'إعادة البداية',
+      speedLabel: 'سرعة العرض',
+      scrubLabel: 'خطوة المحاكاة',
+      stepCounter: (current, total) => `الخطوة {${current}} من {${total}}`,
+      citationLabel: 'مرجع الحدث',
+      boardTitle: 'ساحة التسليم (محاكاة)',
+      sceneTitle: 'مشهد ساحة التسليم (محاكاة)',
+      sceneLabel: (stations, items, agents) => `مشهد ساحة التسليم المحاكى: {${stations}} محطات، و{${items}} عناصر عمل، و{${agents}} مؤشرات وكلاء محاكاة.`,
+      keyboardHint: 'مفاتيح الأسهم للتنقل بين عناصر العمل؛ {Escape} يزيل التحديد.',
+      stations: {
+        dev: 'مكتب التطوير',
+        review: 'ساحة المراجعة',
+        verify: 'منصة الفحوص',
+        gate: 'بوابة الدمج',
+      },
+      emptyStation: 'لا عناصر عمل في هذه المحطة.',
+      agentsTitle: 'وكلاء المحاكاة',
+      depsTitle: 'التبعيات',
+      depOutcomes: { satisfied: 'مستوفاة', unsatisfied: 'غير مستوفاة', unknown: 'غير معروفة' },
+      checks: { passing: 'ناجحة', failing: 'فاشلة', pending: 'قيد الانتظار', not_read: 'غير مقروءة' },
+      reviewState: { reviewed_ok: 'مُراجَع (واضح)', changes_needed: 'تعديلات مطلوبة', pending: 'بانتظار المراجعة', not_read: 'غير مقروءة' },
+      verification: {
+        not_verified: 'غير مُتحقَّق منه (بلاغ وكيل فقط)',
+        independently_verified: 'مُتحقَّق منه مستقلًا عبر الفحص والمراجعة',
+        unknown: 'التحقق غير معروف',
+      },
+      verificationLabel: 'التحقق من النتيجة',
+      taskStates: { done: 'مُتحقَّق', ready: 'جاهز', blocked: 'مُعاق', unknown: 'غير معروف' },
+      taskStateLabel: 'حالة المهمة',
+      gateNote: 'بوابة الدمج مقفلة — بانتظار قرار بشري؛ لا يدمج {Kawalys} تلقائيًا أبدًا.',
+      agentOutcomes: {
+        not_verified: 'غير متحقق',
+        independently_verified: 'مدعوم مستقلًا',
+        unknown: 'غير معروف',
+      },
+      legend: {
+        ready: 'جاهز للمراجعة',
+        draft: 'مسودة في التطوير',
+        failing: 'فحص فاشل',
+        verified: 'مُتحقَّق مستقلًا',
+        stale: 'قديم / غير معروف',
+        agent: 'منارة وكيل محاكى',
+      },
+      beats: {
+        intake: 'فُتح طلب دمج مسودة على مكتب التطوير؛ بدأ وكيل البرمجة المحاكى الكتابة.',
+        depBlocked: 'قُيِّمت التبعية على {BACK-49} كغير مستوفاة؛ يبقى العنصر معاقًا قبل المراجعة.',
+        readyReview: 'زُيل العائق وانتقل طلب الدمج إلى ساحة المراجعة؛ تبقى السلامة غير معروفة دون فحوص.',
+        checkFailed: 'سجّلت منصة الفحوص فحصًا فاشلًا؛ يشير مسار العودة إلى مكتب التطوير.',
+        verifiedGate: 'نجحت الفحوص وتُحُقِّق من المراجعة البشرية؛ وصل العنصر إلى بوابة الدمج بانتظار قرار بشري.',
+        sourceStale: 'أصبحت حداثة المصدر قديمة؛ عاد الحكم السابق فورًا إلى غير معروف.',
       },
     },
   },

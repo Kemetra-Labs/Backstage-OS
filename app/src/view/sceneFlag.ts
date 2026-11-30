@@ -17,3 +17,21 @@ export function withSceneMode(search: string, mode: SceneMode): string {
   const next = q.toString();
   return next ? `?${next}` : '';
 }
+
+/**
+ * SIM-02: Opt-in Software Factory simulation walkthrough flag (`?sim=factory`).
+ * Hard provenance firewall: when `live === true`, simulation mode is ALWAYS disabled regardless of URL.
+ */
+export function simModeFrom(search: string, live = false): boolean {
+  if (live) return false;
+  return new URLSearchParams(search).get('sim') === 'factory';
+}
+
+/** Toggles `?sim=factory` while preserving all other query parameters (`scene`, `persona`, `lang`, etc.). */
+export function withSimMode(search: string, active: boolean): string {
+  const q = new URLSearchParams(search);
+  if (active) q.set('sim', 'factory');
+  else q.delete('sim');
+  const next = q.toString();
+  return next ? `?${next}` : '';
+}

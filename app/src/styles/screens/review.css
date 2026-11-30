@@ -50,3 +50,36 @@
 .rv-webgl-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .rv-webgl-chips a { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; min-width: 44px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); font-family: var(--f-mono); font-size: 13px; text-decoration: none; }
 .rv-webgl-chips a[aria-current="true"] { border-color: var(--gold-line); background: var(--gold-soft); color: var(--gold-hi); font-weight: 600; }
+
+/* SIM-02 / SIM-03: simulated Software Factory walkthrough provenance banner, timeline, 2D bay and 3D controls. */
+.rv-switch-group { display: inline-flex; max-width: 100%; }
+.rv-sim-top { display: grid; gap: 10px; margin-block-end: 14px; }
+.rv-sim-banner { padding: 10px 14px; border: 1px solid var(--gold-line); border-radius: var(--r-md); background: var(--gold-soft); color: var(--gold-hi); font-size: 13.5px; font-weight: 600; }
+.rv-sim-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.rv-sim-controls, .rv-sim-speeds { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-sim-btn, .rv-sim-speed, .rv-sim-chip-btn { min-height: 36px; min-width: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.rv-sim-btn:disabled { opacity: .45; cursor: not-allowed; }
+.rv-sim-btn[aria-pressed="true"], .rv-sim-speed[aria-pressed="true"], .rv-sim-chip-btn[aria-pressed="true"] { border-color: var(--gold-line); background: var(--gold-soft); color: var(--gold-hi); font-weight: 600; }
+.rv-sim-scrub { display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 0; font-size: 13px; color: var(--ink-2); }
+.rv-sim-scrub input[type="range"] { flex: 1 1 auto; min-width: 90px; accent-color: var(--gold); }
+.rv-sim-counter { white-space: nowrap; font-family: var(--f-mono); }
+.rv-sim-event { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); font-size: 13.5px; }
+.rv-sim-event-text, .rv-sim-citation { margin: 0; }
+.rv-sim-citation { color: var(--ink-2); font-size: 12.5px; }
+.rv-sim-citation code { font-family: var(--f-mono); color: var(--gold-hi); }
+
+.rv-sim-stations { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.rv-sim-station { display: grid; gap: 8px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); min-width: 0; }
+.rv-sim-station-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; border-block-end: 1px solid var(--line-2); padding-block-end: 6px; }
+.rv-sim-station-head h3 { margin: 0; font-size: 14.5px; }
+.rv-sim-count { font-family: var(--f-mono); font-size: 12.5px; color: var(--ink-2); }
+.rv-sim-agent-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-sim-agent-chip { padding: 3px 8px; border: 1px solid var(--line-3); border-radius: var(--r-sm); font-size: 12px; color: var(--violet-ink); background: var(--surface); }
+.rv-sim-items { display: grid; gap: 8px; }
+.rv-sim-item-btn { width: 100%; text-align: start; display: grid; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.rv-sim-item-btn[aria-pressed="true"] { border-color: var(--gold-line); background: var(--gold-soft); }
+.rv-sim-item-title { font-weight: 600; overflow-wrap: anywhere; }
+.rv-sim-item-meta { font-size: 12.5px; color: var(--ink-2); }
+.rv-sim-gate-note { padding: 8px 10px; border: 1px solid var(--gold-line); border-radius: var(--r-sm); background: var(--gold-soft); color: var(--gold-hi); }
+.rv-swatch-verified { background: var(--green); }
+.rv-swatch-agent { background: var(--violet-ink); }

@@ -27,6 +27,7 @@ export interface LiveQuery {
   /** COG-07 live shadow search: `?project=<uuid>` and repeatable `?q=`. */ project?: string; q?: readonly string[];
   /** BACK-156 C4 live plan: `?scope=<Jira project key>`. */ scope?: string;
   /** BACK-123/120: `?scene=webgl2` opts into the reversible WebGL2 Code Review Room scene. */ scene?: string;
+  /** SIM-02 firewall check: `?sim=factory` must stay disabled in live builds. */ sim?: string;
 }
 
 /**
@@ -55,6 +56,7 @@ export async function openLive(page: Page, route: string, q: LiveQuery = {}): Pr
   for (const query of q.q ?? []) params.append('q', query);
   if (q.scope) params.set('scope', q.scope);
   if (q.scene) params.set('scene', q.scene);
+  if (q.sim) params.set('sim', q.sim);
   await page.goto(`/?${params.toString()}#${route}`);
   await expect(page.locator('h1')).toBeVisible();
   await expect(page.getByTestId('session-bar')).not.toHaveAttribute('data-session', 'checking');
