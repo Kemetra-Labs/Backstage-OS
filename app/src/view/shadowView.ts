@@ -130,3 +130,91 @@ export function readLiveSearches(bodies: readonly unknown[]): LiveSearchView {
     throw e;
   }
 }
+
+// BACK-156 C4: the live plan (`plan-v1`, GET /cognition/projects/:id/plan). Read strictly: anything malformed is `invalid` as a
+// whole, never partly shown. A refused, too large or unavailable plan carries no tasks and is said in words by the screen.
+export const PLAN_KINDS = ['recommended', 'no-ready-task', 'insufficient-evidence', 'refused', 'scope-too-large', 'unavailable'] as const;
+export const PLAN_REFUSALS = ['invalid-scope', 'duplicate-key', 'cycle', 'invalid-spec', 'too-many-tasks', 'too-many-blockers', 'validator-rejected'] as const;
+export const DEPENDENCY_OUTCOMES = ['satisfied', 'unsatisfied', 'unknown'] as const;
+export type PlanKind = (typeof PLAN_KINDS)[number];
+export type PlanRefusal = (typeof PLAN_REFUSALS)[number];
+export type DependencyOutcome = (typeof DEPENDENCY_OUTCOMES)[number];
+
+export interface LivePlanDependency {
+  readonly key: string;
+  readonly outcome: DependencyOutcome;
+}
+export interface LivePlanTask {
+  readonly key: string;
+  readonly sourceRef: string;
+  readonly state: TaskState;
+  readonly lifecycle: string;
+  readonly dependenciesKnown: boolean;
+  readonly dependencies: readonly LivePlanDependency[];
+  readonly supporting: number;
+}
+export type LivePlanView =
+  | {
+      readonly kind: 'ok';
+      readonly scope: string;
+      readonly plan: PlanKind;
+      readonly refusal: PlanRefusal | null;
+      readonly next: string | null;
+      readonly parallel: readonly string[];
+      readonly tasks: readonly LivePlanTask[];
+      readonly scopeComplete: boolean;
+      readonly versions: { readonly memory: string; readonly reasoning: string | null };
+    }
+  | { readonly kind: 'invalid' };
+
+function planTaskOf(v: unknown): LivePlanTask {
+  const t = rec(v);
+  const known = t['dependenciesKnown'];
+  return {
+    key: str(t['key']),
+    sourceRef: str(t['sourceRef']),
+    state: need(oneOf(TASK_STATES, t['state']), t['state'] as TaskState),
+    lifecycle: str(t['lifecycle']),
+    dependenciesKnown: need(typeof known === 'boolean', known as boolean),
+    dependencies: list(t['dependencies']).map((d) => {
+      const x = rec(d);
+      return { key: str(x['key']), outcome: need(oneOf(DEPENDENCY_OUTCOMES, x['outcome']), x['outcome'] as DependencyOutcome) };
+    }),
+    supporting: list(t['supporting']).length,
+  };
+}
+
+/** The live plan body, or `invalid`. A task list that does not fit the plan kind (tasks on a refusal, a `next` that is not a ready task) is invalid. */
+export function readLivePlan(raw: unknown): LivePlanView {
+  try {
+    const r = rec(raw);
+    need(r['version'] === 'plan-v1', null);
+    const plan = need(oneOf(PLAN_KINDS, r['kind']), r['kind'] as PlanKind);
+    const refusalRaw = r['refusal'];
+    const refusal = refusalRaw === null ? null : need(oneOf(PLAN_REFUSALS, refusalRaw), refusalRaw as PlanRefusal);
+    const evaluated = plan === 'recommended' || plan === 'no-ready-task' || plan === 'insufficient-evidence';
+    need(evaluated === (refusal === null), null);
+    const tasks = list(r['tasks']).map(planTaskOf);
+    const parallel = list(r['parallel']).map(str);
+    const next = r['next'] === null ? null : str(r['next']);
+    need(evaluated || (tasks.length === 0 && parallel.length === 0 && next === null), null);
+    const ready = new Set(tasks.filter((t) => t.state === 'ready').map((t) => t.key));
+    need(parallel.every((k) => ready.has(k)) && parallel.length === ready.size && (next === null ? plan !== 'recommended' : ready.has(next) && plan === 'recommended'), null);
+    const complete = r['scopeComplete'];
+    const reasoning = r['reasoningPolicyVersion'];
+    return {
+      kind: 'ok',
+      scope: str(rec(r['scope'])['projectKey']),
+      plan,
+      refusal,
+      next,
+      parallel,
+      tasks,
+      scopeComplete: need(typeof complete === 'boolean', complete as boolean),
+      versions: { memory: str(r['policyVersion']), reasoning: reasoning === null ? null : str(reasoning) },
+    };
+  } catch (e) {
+    if (e instanceof Invalid) return { kind: 'invalid' };
+    throw e;
+  }
+}

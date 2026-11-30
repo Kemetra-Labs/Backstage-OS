@@ -25,6 +25,7 @@ export const OWNER_TOKEN = 'owner.valid.token';
 export interface LiveQuery {
   lang?: string; persona?: string; /** `?investigation=<uuid>`, which the live Investigation Room reads. */ investigation?: string;
   /** COG-07 live shadow search: `?project=<uuid>` and repeatable `?q=`. */ project?: string; q?: readonly string[];
+  /** BACK-156 C4 live plan: `?scope=<Jira project key>`. */ scope?: string;
 }
 
 /**
@@ -51,6 +52,7 @@ export async function openLive(page: Page, route: string, q: LiveQuery = {}): Pr
   if (q.investigation) params.set('investigation', q.investigation);
   if (q.project) params.set('project', q.project);
   for (const query of q.q ?? []) params.append('q', query);
+  if (q.scope) params.set('scope', q.scope);
   await page.goto(`/?${params.toString()}#${route}`);
   await expect(page.locator('h1')).toBeVisible();
   await expect(page.getByTestId('session-bar')).not.toHaveAttribute('data-session', 'checking');

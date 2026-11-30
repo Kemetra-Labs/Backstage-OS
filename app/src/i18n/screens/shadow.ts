@@ -2,7 +2,7 @@
 // The view is read-only: no control here has an action label. Each string is one [English, Arabic] pair, so the
 // two languages cannot drift apart in shape; SHADOW_COPY picks one side per language.
 import type { Lang } from '../../contract/types';
-import type { HitStatus, ReasoningKind, SearchOutcome, TaskState } from '../../view/shadowView';
+import type { DependencyOutcome, HitStatus, PlanKind, PlanRefusal, ReasoningKind, SearchOutcome, TaskState } from '../../view/shadowView';
 
 export interface ShadowCopy {
   readonly title: string;
@@ -34,12 +34,30 @@ export interface ShadowCopy {
   readonly kinds: Readonly<Record<ReasoningKind, string>>;
   readonly states: Readonly<Record<TaskState, string>>;
   readonly invalid: { readonly title: string; readonly body: string };
-  /** Live mode (owner decision 2026-11-27): search only, read from the server for the project in the address. */
+  /** Live mode (owner decision 2026-11-27): search, and since BACK-156 C4 the live plan, for the project in the address. */
   readonly live: {
     readonly lede: string;
     readonly noProject: { readonly title: string; readonly body: string };
     readonly noQuery: { readonly title: string; readonly body: string };
-    readonly reasoning: string;
+    readonly plan: {
+      readonly title: string;
+      readonly caption: string;
+      readonly scope: string;
+      readonly noScope: { readonly title: string; readonly body: string };
+      readonly incomplete: string;
+      readonly next: string;
+      readonly noNext: string;
+      readonly parallel: string;
+      readonly blockedBy: string;
+      readonly why: string;
+      readonly notRead: string;
+      readonly noBlockers: string;
+      readonly mentions: string;
+      readonly invalid: { readonly title: string; readonly body: string };
+      readonly kinds: Readonly<Record<PlanKind, string>>;
+      readonly refusals: Readonly<Record<PlanRefusal, string>>;
+      readonly outcomes: Readonly<Record<DependencyOutcome, string>>;
+    };
   };
 }
 
@@ -107,8 +125,8 @@ const PAIRS: Pairs<Omit<ShadowCopy, 'versions'>> = {
   },
   live: {
     lede: [
-      'What the search engine returns for this project, read from the Kawalys server for the queries in the address. Search only; it changes nothing.',
-      'ما يعيده محرك البحث لهذا المشروع، مقروءًا من الخادم للاستعلامات الواردة في العنوان. بحث فقط، ولا يغيّر شيئًا.',
+      'What search and the task plan return for this project, read from the Kawalys server for the queries and the Jira project in the address. Read only; it changes nothing.',
+      'ما يعيده البحث وخطة المهام لهذا المشروع، مقروءًا من الخادم للاستعلامات ومشروع {Jira} الواردة في العنوان. قراءة فقط، ولا يغيّر شيئًا.',
     ],
     noProject: {
       title: ['No project chosen', 'لم يُختر مشروع'],
@@ -118,10 +136,53 @@ const PAIRS: Pairs<Omit<ShadowCopy, 'versions'>> = {
       title: ['No query given', 'لم يُحدَّد استعلام'],
       body: ['Add one or more {?q=<words>} to the address, up to five.', 'أضف استعلامًا واحدًا أو أكثر بصيغة {?q=<words>} إلى العنوان، حتى خمسة.'],
     },
-    reasoning: [
-      'Task reasoning is not available live: there is no live source of task plans. The synthetic example is not shown in live mode.',
-      'الاستدلال على المهام غير متاح في الوضع المباشر: لا يوجد مصدر حي لخطط المهام. ولا يُعرض المثال الاصطناعي في الوضع المباشر.',
-    ],
+    plan: {
+      title: ['Next task (live)', 'المهمة التالية (مباشر)'],
+      caption: ['Task readiness from declared Jira Blocks links', 'جاهزية المهام من روابط {Jira} المعلنة من نوع {Blocks}'],
+      scope: ['Jira project', 'مشروع {Jira}'],
+      noScope: {
+        title: ['No plan scope chosen', 'لم يُختر نطاق للخطة'],
+        body: ['Add {?scope=<Jira project key>} to the address, for example {?scope=BACK}.', 'أضف {?scope=<Jira project key>} إلى العنوان، مثل {?scope=BACK}.'],
+      },
+      incomplete: [
+        'May be incomplete: the Jira connector reads only the 20 most recently updated issues of a project, so an open issue can be missing here.',
+        'قد تكون الخطة ناقصة: يقرأ موصّل {Jira} آخر 20 مسألة محدَّثة فقط في المشروع، لذا قد تغيب هنا مسألة مفتوحة.',
+      ],
+      next: ['Next safe task', 'المهمة الآمنة التالية'],
+      noNext: ['No next safe task.', 'لا توجد مهمة آمنة تالية.'],
+      parallel: ['Ready, and none waits on another by a declared link', 'جاهزة، ولا تنتظر أيٌّ منها غيرها برابط معلن'],
+      blockedBy: ['Blocked by', 'محجوبة بـ'],
+      why: ['Why', 'السبب'],
+      notRead: ['Blockers not read yet, so the task is not ready.', 'لم تُقرأ العوائق بعد، لذا المهمة ليست جاهزة.'],
+      noBlockers: ['No declared blockers', 'لا عوائق معلنة'],
+      mentions: ['Mentioned by', 'مذكورة في'],
+      invalid: {
+        title: ['Live plan unavailable', 'الخطة المباشرة غير متاحة'],
+        body: ['The server answer could not be read as a plan, so nothing is shown.', 'تعذرت قراءة رد الخادم كخطة، لذا لا يُعرض شيء.'],
+      },
+      kinds: {
+        recommended: ['A task is ready to start.', 'هناك مهمة جاهزة للبدء.'],
+        'no-ready-task': ['No task is ready: every open task is blocked.', 'لا توجد مهمة جاهزة: كل مهمة مفتوحة محجوبة.'],
+        'insufficient-evidence': ['Not enough verified evidence to name a next task.', 'لا توجد أدلة متحقق منها كافية لتسمية مهمة تالية.'],
+        refused: ['The plan was refused.', 'رُفضت الخطة.'],
+        'scope-too-large': ['The scope is too large to answer completely, so no answer is given.', 'النطاق أكبر من أن يُجاب عنه كاملًا، لذا لا تُعطى إجابة.'],
+        unavailable: ['The plan is unavailable: the independent check did not confirm it.', 'الخطة غير متاحة: لم يؤكدها الفحص المستقل.'],
+      },
+      refusals: {
+        'invalid-scope': ['The project key is not valid.', 'مفتاح المشروع غير صالح.'],
+        'duplicate-key': ['One issue key appears in two sources.', 'مفتاح مسألة واحد يظهر في مصدرين.'],
+        cycle: ['The declared links form a cycle.', 'الروابط المعلنة تشكّل حلقة.'],
+        'invalid-spec': ['The plan could not be built from the evidence.', 'تعذر بناء الخطة من الأدلة.'],
+        'too-many-tasks': ['More than 50 open tasks.', 'أكثر من 50 مهمة مفتوحة.'],
+        'too-many-blockers': ['An issue declares more than 20 blockers.', 'إحدى المسائل تعلن أكثر من 20 عائقًا.'],
+        'validator-rejected': ['The independent check rejected the result.', 'رفض الفحص المستقل النتيجة.'],
+      },
+      outcomes: {
+        satisfied: ['done', 'منجزة'],
+        unsatisfied: ['not done', 'غير منجزة'],
+        unknown: ['unknown', 'غير معروفة'],
+      },
+    },
   },
   invalid: {
     title: ['Shadow output unavailable', 'المخرجات الظلّية غير متاحة'],

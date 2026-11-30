@@ -232,3 +232,18 @@ export async function readAccess(signal?: AbortSignal, fetcher?: Fetcher): Promi
   if (!scope.ok) return { status: 'failed', failure: scope.failure };
   return { status: 'ok', body: { scope: scope.body, log: log.ok ? log.body : null } };
 }
+
+/** BACK-156 C4: the plan scope named in the address, `?scope=<Jira project key>` (the server's own key rule). Anything else is none. */
+const PLAN_SCOPE = /^[A-Z][A-Z0-9_]{1,9}$/;
+export function planScopeFrom(search: string): string | null {
+  const all = new URLSearchParams(search).getAll('scope');
+  return all.length === 1 && PLAN_SCOPE.test(all[0]!) ? all[0]! : null;
+}
+
+/** BACK-156 C4: GET /cognition/projects/:id/plan?scope=KEY, the live task readiness for one Jira project key. null when aborted. */
+export async function readCognitionPlan(projectId: string, scope: string, signal?: AbortSignal, fetcher?: Fetcher): Promise<LiveRead<unknown> | null> {
+  if (!UUID.test(projectId) || !PLAN_SCOPE.test(scope)) return { status: 'failed', failure: 'not_found' };
+  const r = await apiRequest(`/api/cognition/projects/${projectId}/plan?scope=${encodeURIComponent(scope)}`, { signal, fetcher });
+  if (!r.ok) return r.aborted ? null : { status: 'failed', failure: r.failure };
+  return { status: 'ok', body: r.body };
+}
