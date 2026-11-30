@@ -73,10 +73,11 @@ describe('the plan', () => {
   it('answers readiness from declared Blocks links, citing evidence and naming no source id', async () => {
     const res = await plan(projectId);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ version: 'plan-v1', kind: 'recommended', refusal: null, next: 'BACK-2', parallel: ['BACK-2', 'BACK-3', 'BACK-4'], scopeComplete: false });
+    expect(res.body).toMatchObject({ version: 'plan-v1', kind: 'recommended', refusal: null, next: 'BACK-2', parallel: ['BACK-2', 'BACK-4'], scopeComplete: false });
     const byKey = Object.fromEntries(res.body.tasks.map((x: { key: string }) => [x.key, x]));
     expect(byKey['BACK-1']).toMatchObject({ state: 'blocked', blockers: ['BACK-2'], sourceRef: 'jira:BACK#issue/BACK-1' });
-    expect(byKey['BACK-3']).toMatchObject({ state: 'ready', dependencies: [{ key: 'SEC-1', outcome: 'satisfied' }] });
+    // SEC-1 lives in another Jira source: a key names no site, so it never resolves a blocker (security review M1).
+    expect(byKey['BACK-3']).toMatchObject({ state: 'unknown', dependencies: [{ key: 'SEC-1', outcome: 'unknown', reason: 'dependency-missing', evidence: [] }] });
     expect(byKey['BACK-1'].evidence.length).toBeGreaterThan(0);
     const text = JSON.stringify(res.body);
     for (const id of [backSource, secSource, t!.ws, t!.owner]) expect(text).not.toContain(id);
@@ -122,13 +123,16 @@ describe('work budget (DEC-1)', () => {
 });
 
 describe('revocation (runs last: it disconnects a source)', () => {
-  it('a blocker whose source is revoked makes its task unknown, exactly like a blocker that never existed', async () => {
+  it('revoking another source changes nothing in the plan of this one but its fingerprint and clocks', async () => {
+    const strip = (b: Record<string, unknown>) => JSON.stringify({ ...b, fingerprint: undefined, freshness: undefined });
+    const before = await plan(projectId);
     await t!.evidence.disconnectSource(t!.ws, t!.owner, secSource);
     const res = await plan(projectId);
     expect(res.status).toBe(200);
     const back3 = res.body.tasks.find((x: { key: string }) => x.key === 'BACK-3');
     expect(back3).toMatchObject({ state: 'unknown', blockers: [], dependencies: [{ key: 'SEC-1', outcome: 'unknown', reason: 'dependency-missing', evidence: [] }] });
     expect(res.body).toMatchObject({ next: 'BACK-2', parallel: ['BACK-2', 'BACK-4'] });
+    expect(strip(res.body)).toBe(strip(before.body));
     // The revoked source's scope now reads as nothing at all.
     expect((await plan(projectId, 'SEC')).body).toMatchObject({ tasks: [], next: null });
   });

@@ -5,7 +5,7 @@ import { canonicalJson } from '../../src/memory/memory.canonical';
 import { project } from '../../src/memory/memory.projector';
 import type { MemoryProjection, MemoryRow } from '../../src/memory/memory.types';
 import { specIdOf } from '../../src/plans/plan.projection';
-import { planReadiness, type PlanEngine } from '../../src/plans/plan.readiness';
+import { MAX_SUPPORTING, planReadiness, type PlanEngine } from '../../src/plans/plan.readiness';
 import { evaluate } from '../../src/reasoning/reasoning.evaluator';
 import { validateResult } from '../../src/reasoning/reasoning.validator';
 import { at, ghIssue, JIRA, jiraIssue, pr, request, sources } from '../memory/memory.fixture';
@@ -77,6 +77,14 @@ describe('readiness from declared Blocks links', () => {
     const p = plan(rows);
     expect(task(p, 'BACK-2')).toMatchObject({ state: 'blocked', supporting: [{ identity: { kind: 'pull_request' }, basis: 'verified' }] });
     expect(task(p, 'BACK-3').supporting).toEqual([expect.objectContaining({ identity: expect.objectContaining({ kind: 'issue' }) })]);
+    expect(p.supportingTruncated).toBe(false);
+  });
+
+  it(`keeps at most ${MAX_SUPPORTING} mentions per task and says when more exist (security review M2)`, () => {
+    const prs = Array.from({ length: MAX_SUPPORTING + 3 }, (_, i) => pr(100 + i, { title: `BACK-1 part ${i}`, updatedAt: at('11:00') }, o()));
+    const p = plan([ji('BACK-1'), ...prs]);
+    expect(task(p, 'BACK-1').supporting).toHaveLength(MAX_SUPPORTING);
+    expect(p.supportingTruncated).toBe(true);
   });
 });
 
@@ -90,9 +98,17 @@ describe('unknown is never ready (fail closed)', () => {
     expect(canonicalJson(hidden)).toBe(canonicalJson(missing));
   });
 
-  it('the same blocker resolves once the reader can see its source', () => {
+  it('a blocker resolves only within the task\'s own Jira source: the same key in another source is not the same issue', () => {
+    // Security review of C3 (M1): two sources can be two Jira sites, and a key names no site. Site B's done SEC-1 must not
+    // satisfy a blocker declared on site A, where SEC-1 is not in memory (the connector reads a 20-issue window).
     const p = plan([ji('BACK-1', { blockedBy: ['SEC-1'] }), inSecondSource(ji('SEC-1', { status: 'done' }))], true);
-    expect(task(p, 'BACK-1')).toMatchObject({ state: 'ready', dependencies: [{ key: 'SEC-1', outcome: 'satisfied' }] });
+    expect(task(p, 'BACK-1')).toMatchObject({ state: 'unknown', dependencies: [{ key: 'SEC-1', outcome: 'unknown', reason: 'dependency-missing' }] });
+    expect(p.next).toBeNull();
+  });
+
+  it('the same key in another source does not hide a blocker either way: only the own-source issue counts', () => {
+    const p = plan([ji('BACK-1', { blockedBy: ['SEC-1'] }), ji('SEC-1', { status: 'new' }), inSecondSource(ji('SEC-1', { status: 'done' }))], true);
+    expect(task(p, 'BACK-1')).toMatchObject({ state: 'blocked', blockers: ['SEC-1'] });
   });
 
   it('hidden issues change no visible answer, count or recommendation', () => {

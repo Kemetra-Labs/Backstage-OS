@@ -33,16 +33,28 @@ function dependenciesOf(t: TaskResult): PlanDependency[] {
     }));
 }
 
-function supportingOf(projection: MemoryProjection): { byTask: Map<string, PlanSupport[]>; truncated: boolean } {
-  const rel = relationships(projection);
+/** Most mentioning items listed per task (security review of C3, M2): bounds the answer and the access-log rows it writes. */
+export const MAX_SUPPORTING = 10;
+
+function supportingOf(projection: MemoryProjection, tasks: ReadonlySet<string>): { byTask: Map<string, PlanSupport[]>; truncated: boolean } {
   const byTask = new Map<string, PlanSupport[]>();
+  // No task, no relationship walk (security review L1: this work runs after the read budget).
+  if (tasks.size === 0) return { byTask, truncated: false };
+  const rel = relationships(projection);
+  let truncated = rel.truncated;
   for (const e of rel.edges) {
     if (e.type !== 'mentions' || e.to.kind !== 'jira_issue' || (e.from.kind !== 'pull_request' && e.from.kind !== 'issue')) continue;
     const k = identityKey(e.to);
-    byTask.set(k, [...(byTask.get(k) ?? []), { identity: e.from, basis: e.basis!, evidence: e.evidence }]);
+    if (tasks.has(k)) byTask.set(k, [...(byTask.get(k) ?? []), { identity: e.from, basis: e.basis!, evidence: e.evidence }]);
   }
-  for (const list of byTask.values()) list.sort((a, b) => cmp(identityKey(a.identity), identityKey(b.identity)));
-  return { byTask, truncated: rel.truncated };
+  for (const [k, list] of byTask) {
+    list.sort((a, b) => cmp(identityKey(a.identity), identityKey(b.identity)));
+    if (list.length > MAX_SUPPORTING) {
+      byTask.set(k, list.slice(0, MAX_SUPPORTING));
+      truncated = true;
+    }
+  }
+  return { byTask, truncated };
 }
 
 function taskOf(t: TaskResult, planned: PlannedTask, supporting: Map<string, PlanSupport[]>): PlanTask {
@@ -87,7 +99,7 @@ export function planReadiness(projection: MemoryProjection, scope: PlanScope, en
   if (!engine.validate(projection, built.input, result)) return empty('unavailable', 'validator-rejected');
   if (result.kind === 'invalid-input') return empty('refused', result.refusal ?? 'invalid-spec', result.reasoningPolicyVersion);
 
-  const supporting = supportingOf(projection);
+  const supporting = supportingOf(projection, new Set([...built.tasks.values()].map((t) => identityKey(t.identity))));
   const tasks = result.tasks.map((t) => taskOf(t, built.tasks.get(t.id)!, supporting.byTask));
   const keyOf = (id: string): string => built.tasks.get(id)!.key;
   return {

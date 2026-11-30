@@ -64,14 +64,12 @@ export function planInput(projection: MemoryProjection, scope: PlanScope): PlanI
     return { ok: false, kind: 'refused', refusal: 'invalid-scope' };
   }
   const issues = projection.items.filter((i) => i.kind === 'jira_issue' && keyOfRef(i.sourceRef) !== null);
-  // Every visible Jira issue, done or not, can satisfy a dependency.
-  const byKey = new Map<string, MemoryItem[]>();
-  for (const i of issues) {
-    const k = keyOfRef(i.sourceRef)!;
-    byKey.set(k, [...(byKey.get(k) ?? []), i]);
-  }
+  // Every visible Jira issue of the task's own source, done or not, can satisfy its dependencies. A key names no Jira site, so
+  // the same key in another source is another issue (security review of C3, M1): it never resolves a blocker.
+  const bySourceKey = new Map(issues.map((i) => [JSON.stringify([i.sourceId, keyOfRef(i.sourceRef)]), i]));
   const inScope = issues.filter((i) => keyOfRef(i.sourceRef)!.startsWith(`${scope.projectKey}-`) && !isVerifiedDone(i));
-  if ([...byKey.values()].some((list) => list.length > 1)) return { ok: false, kind: 'refused', refusal: 'duplicate-key' };
+  // Two tasks with one key would share one spec id: refused, not guessed.
+  if (new Set(inScope.map((i) => keyOfRef(i.sourceRef))).size !== inScope.length) return { ok: false, kind: 'refused', refusal: 'duplicate-key' };
   if (inScope.length > MAX_TASKS) return { ok: false, kind: 'scope-too-large', refusal: 'too-many-tasks' };
 
   const tasks = new Map<string, PlannedTask>();
@@ -82,7 +80,7 @@ export function planInput(projection: MemoryProjection, scope: PlanScope): PlanI
     if (blockers?.clipped) return { ok: false, kind: 'scope-too-large', refusal: 'too-many-blockers' };
     const requirements: RequirementSpec[] = blockers
       ? blockers.keys.map((b) => {
-          const visible = byKey.get(b)?.[0];
+          const visible = bySourceKey.get(JSON.stringify([item.sourceId, b]));
           const project = ISSUE_KEY.exec(b)![1];
           const target = visible ? identityOf(visible) : { sourceId: item.sourceId, sourceRef: `jira:${project}#issue/${b}`, kind: 'jira_issue' };
           return { id: `${BLOCKED_BY}${b}`, kind: 'dependency', target, expected: 'complete' };
