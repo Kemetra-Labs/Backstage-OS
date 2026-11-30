@@ -1,11 +1,10 @@
 import { useApp } from '../../app/AppContext';
 import { Panel } from '../../components/Panel';
 import { StateBlock } from '../../components/StateBlock';
-import { Text } from '../../components/Text';
-import type { CountView } from '../../contract/rules';
 import { hostCopy } from '../../i18n/host';
 import { hrefFor } from '../../nav/routes';
 import { prsOf, sourcesOf, type PrEntity, type Scene, type SourceEntity } from '../../view/scene';
+import { PrMetaLine, SourceCompleteLine, SourceStatusLine } from './reviewMeta';
 
 interface Props {
   readonly scene: Scene;
@@ -22,20 +21,15 @@ export function ReviewList({ scene, selected }: Props) {
   const g = pc.github;
   const r = pc.review;
 
-  const complete = (c: CountView) =>
-    c.kind === 'notRead' ? r.complete.notRead : c.kind === 'atLeast' ? r.complete.atLeast(c.value) : r.complete.exact(c.value);
-
   const source = (row: SourceEntity) => {
     const prs = prsOf(scene, row.id);
     return (
       <section key={row.id} className="rv-source" aria-labelledby={`rv-src-${row.sourceId}`} data-testid="review-source" data-source={row.sourceId} data-read={row.status}>
         <h3 id={`rv-src-${row.sourceId}`}><bdi dir="ltr">{row.externalRef}</bdi></h3>
         <p className="rv-src-state">
-          <span className="pf-gh-status" data-read={row.status}>{g.status[row.status]}</span>
-          {row.failure && <span className="pf-gh-failure"> · <Text s={g.failure[row.failure]} /></span>}
-          {row.ageMinutes !== null && <span className="pf-gh-age"> · <Text s={g.age(row.ageMinutes)} /></span>}
+          <SourceStatusLine row={row} github={g} />
         </p>
-        <p className="rv-complete" data-complete={row.pullRequests.kind}><Text s={complete(row.pullRequests)} /></p>
+        <SourceCompleteLine count={row.pullRequests} review={r} />
         {prs.length === 0 && row.pullRequests.kind !== 'notRead' && <p className="rv-none">{r.noPullRequests}</p>}
         {prs.length > 0 && (
           <ul className="rows rv-prs">
@@ -44,10 +38,7 @@ export function ReviewList({ scene, selected }: Props) {
                 <a href={hrefFor({ name: 'review', sourceId: p.sourceId, number: p.number })} aria-current={selected?.id === p.id ? 'true' : undefined}>
                   <bdi dir="ltr" className="rv-no">#{p.number}</bdi> <bdi>{p.title}</bdi>
                 </a>
-                <span className="rv-pr-meta">
-                  {p.open !== true && <><span data-state={p.open === null ? 'unknown' : 'closed'}>{r.state[p.open === null ? 'unknown' : 'closed']}</span> · </>}
-                  <span data-draft={p.draft}>{r.draft[p.draft]}</span> · <Text s={r.idle(p.idleMinutes)} />
-                </span>
+                <PrMetaLine pr={p} review={r} />
               </li>
             ))}
           </ul>

@@ -43,13 +43,22 @@ function ReviewWebglHost({ scene, selection }: { readonly scene: Scene; readonly
     window.location.hash = hrefFor({ name: 'review', sourceId, number });
   }, []);
   const onContextLost = useCallback(() => setContextLost(true), []);
+  const onRetry = useCallback(() => {
+    setSupported(hasWebGL2());
+    setContextLost(false);
+  }, []);
   const onUnsupported = useCallback(() => setSupported(false), []);
 
   const fallbackWith = (reason: FallbackReason) => (
     <>
-      <p className="note rv-scene-note" role="status" data-testid="review-webgl-fallback" data-reason={reason}>
-        <Text s={sc.fallback[reason]} />
-      </p>
+      <div className="note rv-scene-note" role="status" data-testid="review-webgl-fallback" data-reason={reason}>
+        <span><Text s={sc.fallback[reason]} /></span>
+        {reason === 'context-lost' && (
+          <button type="button" className="rv-retry-btn" data-testid="review-webgl-retry" onClick={onRetry}>
+            <Text s={sc.returnTo3d} />
+          </button>
+        )}
+      </div>
       {reviewDomRenderer.render(scene, selection)}
     </>
   );

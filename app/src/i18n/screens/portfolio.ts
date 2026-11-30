@@ -97,6 +97,9 @@ export interface ReviewCopy {
     readonly legendLabel: string;
     readonly legend: Readonly<Record<'ready' | 'draft' | 'stale' | 'down' | 'selected', string>>;
     readonly keyboardNavLabel: string;
+    readonly focusNone: string;
+    readonly keyboardHint: string;
+    readonly returnTo3d: string;
     readonly fallback: Readonly<Record<'reduced-motion' | 'unsupported' | 'context-lost' | 'error', string>>;
   };
 }
@@ -239,6 +242,9 @@ const en: PortfolioCopy = {
         selected: 'Selected',
       },
       keyboardNavLabel: 'Pull requests in scene',
+      focusNone: 'Hover or focus a pull request to read its state.',
+      keyboardHint: 'Arrow keys move between pull requests; {Escape} clears the selection.',
+      returnTo3d: '{3D} scene available',
       fallback: {
         'reduced-motion': 'Reduced motion is active, so the standard list is shown instead of the {3D} scene.',
         unsupported: '{WebGL2} is not available in this browser, so the standard list is shown instead.',
@@ -387,6 +393,9 @@ const ar: PortfolioCopy = {
         selected: 'المحدد',
       },
       keyboardNavLabel: 'طلبات الدمج في المشهد',
+      focusNone: 'مرّر أو ركّز على طلب دمج لقراءة حالته.',
+      keyboardHint: 'مفاتيح الأسهم للتنقل بين طلبات الدمج؛ {Escape} يزيل التحديد.',
+      returnTo3d: 'مشهد {3D} متاح',
       fallback: {
         'reduced-motion': 'تقليل الحركة مفعّل، لذا تُعرض القائمة القياسية بدلًا من مشهد {3D}.',
         unsupported: '{WebGL2} غير متاح في هذا المتصفح، لذا تُعرض القائمة القياسية بدلًا منه.',
