@@ -1,6 +1,6 @@
 # BACK-156 (COG-11): live task reasoning on a real plan — design and preflight
 
-Status: **approved by the owner on 2026-11-30** ("Approve as recommended", given in the BACK-156 coordinator session): Q1, Q2, Q3 = (a) and D4 as recommended in section 6. Prepared 2026-11-28 on `main` at `7dd3fcb`. Implementation follows the slices in section 5. One item is still open: how the v1 scope is narrowed (section 6, "Still open"). The Q3(a) cache design is in [prepared-cache-design.md](prepared-cache-design.md); its migration still needs an independent database review and the owner's go.
+Status: **approved by the owner on 2026-11-30** ("Approve as recommended", given in the BACK-156 coordinator session): Q1, Q2, Q3 = (a) and D4 as recommended in section 6. Prepared 2026-11-28 on `main` at `7dd3fcb`. Implementation follows the slices in section 5. The v1 scope narrowing was decided by the owner later the same day: a validated JQL label per source (section 6). The Q3(a) cache design is in [prepared-cache-design.md](prepared-cache-design.md); it was independently reviewed, and its migration waits on the owner's go.
 
 ## 1. Goal and milestone
 
@@ -75,7 +75,7 @@ C1 to C5 need no schema change. The Q3(a) prepared cache (section 6) **is** a sc
 The connector reads the **20 most recently updated issues** per project on each poll (`maxResults=20`, `PAGE_SIZE`). Memory therefore holds only the BACK issues that were in that window at some poll, and an issue that drops out of it is `stale` from the next successful poll on (memory's `not-in-latest-read` rule), and stays so. Consequences for the plan:
 - **A task can be missing from the plan** although it is open in Jira. The plan DTO must carry an explicit completeness flag (`scopeComplete: false` while the window can have excluded issues), and the UI must say so in words.
 - **A blocker that left the window is `stale`**, so its dependents are `unknown`, never `ready` (the engine's existing rule: only a `verified` fact can satisfy a requirement). This fails safe, but it can make most of the plan unknown on a busy project.
-- Narrowing the scope (see "Still open" in section 6) is what keeps the plan inside the window. The C5 demo checklist records this.
+- Narrowing the scope with a plan label (section 6) is what keeps the plan inside the window. The C5 demo checklist records this.
 
 ## 6. Decisions (BACK-156 Q1–Q3, D4)
 
@@ -88,13 +88,19 @@ The connector reads the **20 most recently updated issues** per project on each 
 | Q3 | **(a)** DEC-2 option A, the prepared cache (runs and markers per source, bounded by an index). It is re-measured at Kawalys volume and its migration is reviewed and approved separately: [prepared-cache-design.md](prepared-cache-design.md). |
 | D4 | No CI evidence in v1. |
 
-**Still open (not covered by "as recommended"; owner to choose):** how the v1 scope is narrowed below 50 tasks and inside the connector's 20-issue window. Options:
+**Scope narrowing: decided by the owner on 2026-11-30 ("Use the JQL label for scope narrowing"): option 1.** A Jira source may name one plan label; the connector then reads `project = "KEY" AND labels = "<label>"` only. The label is validated (`^[a-z0-9][a-z0-9_-]{0,49}$`) before any request, and an invalid one is refused, never dropped. Built as slice C1b. Consequences: every task of the plan **and every blocker** must carry the label, or the blocker is not read and its task is `unknown` (fail safe); at most 20 labelled issues per project are read whole on each poll.
+
+The options as they were presented:
 1. **Narrow the connector's read** with a fixed, validated JQL clause per source (for example one label such as `kawalys-plan`), so the plan scope is at most 20 issues and every poll reads all of them. A connector configuration change; the clause is built from a validated label, never free text.
 2. Add `parent` to the C1 payload and scope by epic. This narrows the plan, but **not the read**: the window is still the 20 most recently updated issues of all of BACK, so blockers outside it stay stale.
 3. Page through the whole project on each poll. A connector change with more Jira reads per poll and more rows per day (it raises the memory volume that Q3 is about).
 4. No narrowing: accept `scope-too-large` and `scopeComplete: false` on the whole of BACK.
 
-Recommended: **(1)**, because it is the only option that puts the whole scope inside what the connector reads. C1 ships without it; it is a small follow-up slice (C1b) once the owner picks.
+Recommended then: **(1)**, because it is the only option that puts the whole scope inside what the connector reads.
+
+### Gap found while building C1b: no live Jira runner exists
+
+Only GitHub is polled live today (the BACK-52 runner, scheduler and `source:refresh`). The Jira observer is a tested mapper with **no caller in `src/`**, no transport with credentials, no approval or grant check before each request, and no scheduler. So the C5 demo cannot run on real Jira data until a Jira runner exists. Building one needs Atlassian credentials (a secret) and the same guarded-runner rules as GitHub (approval with a pinned id, an active grant before every request). That is a gated decision for the owner, and it is a separate slice from BACK-156 C1 to C4.
 
 The options as they were presented:
 

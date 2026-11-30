@@ -5,7 +5,8 @@ Status: **prepared, not run.** The owner runs it. It needs C1 to C4 merged. Each
 ## Before the run
 
 - [ ] C1 to C4 are merged, and the build under test is named (commit SHA).
-- [ ] The v1 scope narrowing is decided ([design section 6](live-reasoning-design.md), "Still open"), and the BACK scope for the demo is **at most 20 issues**. Above that, the connector's 20-issue window can leave tasks out, and the plan says `scopeComplete: false` in any case (design section 5, "Known limitation").
+- [ ] **A live Jira runner exists** (design section 6, "Gap found while building C1b"). Without it there is no real Jira data to plan from.
+- [ ] The source is configured with the plan label (owner decision 2026-11-30), and **every demo issue, including every blocker you want resolved, carries it**. At most 20 labelled issues per project: above that the connector's window can leave tasks out. The plan says `scopeComplete: false` in any case (design section 5, "Known limitation").
 - [ ] **Link type.** In Jira (BACK, *Project settings → Issue linking* or the site's link types), the dependency type is still named exactly `Blocks`, with inward text "is blocked by". C1 reads only that name. A renamed type would be read as "no blockers".
 - [ ] Choose one real slice of work: 4 to 8 open BACK issues. Add *Blocks* links in Jira so that the slice has at least:
   - one issue with no blocker;
