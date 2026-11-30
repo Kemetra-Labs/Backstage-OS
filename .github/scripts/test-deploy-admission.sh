@@ -150,7 +150,17 @@ else
   REAL_DIR="$ROOT/server/migrations"
   ALL="$(ls "$REAL_DIR" | grep -E '\.sql$' | LC_ALL=C sort)"
   admit none "real classifier, the repository's migrations all applied" "$REAL_DIR" "$ALL"$'\n' "$REAL"
-  admit refuse "real classifier, a pre-header baseline file pending" "$REAL_DIR" "$(head -n -1 <<<"$ALL")"$'\n' "$REAL"
+  # The newest headerless (pre-B6 baseline) migration, not simply the newest file: later migrations carry a header.
+  # A release holding the real files up to it, with only it pending, must be refused.
+  BASE_LAST="$(for f in $ALL; do grep -q '^-- migration-class:' "$REAL_DIR/$f" || echo "$f"; done | tail -n 1)"
+  if [[ -z "$BASE_LAST" ]]; then
+    bad "real classifier: no pre-header baseline migration found in $REAL_DIR"
+  else
+    BD="$TMP/baseline"; mkdir -p "$BD"
+    BASE_ALL="$(awk -v last="$BASE_LAST" '{ print } $0 == last { exit }' <<<"$ALL")"
+    for f in $BASE_ALL; do cp "$REAL_DIR/$f" "$BD/"; done
+    admit refuse "real classifier, a pre-header baseline file pending" "$BD" "$(head -n -1 <<<"$BASE_ALL")"$'\n' "$REAL"
+  fi
   R="$TMP/r"; mkdir -p "$R"
   printf 'CREATE TABLE a (id int);\n' >"$R/0001_init.sql"
   printf -- '-- migration-class: additive\nCREATE TABLE b (id int);\nCREATE INDEX b_id ON b (id);\n' >"$R/0008_b.sql"
