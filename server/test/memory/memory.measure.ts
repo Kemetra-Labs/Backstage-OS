@@ -74,7 +74,7 @@ function seriesFor(c: Scenario['counts']): Series[] {
     { source: 'github', items: c.issues, ref: `'${GH_ROOT}#issue/' || (1000 + i)`, payload: `jsonb_build_object('kind','issue','number',1000 + i,'title','Issue ' || i,'state','open','updatedAt',${ISO('r')},'url','https://github.com/x/' || i)` },
     { source: 'github', items: 1, ref: `'${GH_ROOT}#pulls'`, payload: `jsonb_build_object('kind','list_page','endpoint','pull_requests','returned',${c.prs},'pageSize',30)` },
     { source: 'github', items: 1, ref: `'${GH_ROOT}#issues'`, payload: `jsonb_build_object('kind','list_page','endpoint','issues','returned',${c.issues},'pageSize',30)` },
-    { source: 'jira', items: c.jira, ref: `'jira:BACK#issue/BACK-' || i`, payload: `jsonb_build_object('kind','jira_issue','key','BACK-' || i,'summary','Synthetic BACK-' || i,'statusCategory','indeterminate','updatedAt',${ISO('r')},'url','https://${ATLASSIAN_HOST}/browse/BACK-' || i)` },
+    { source: 'jira', items: c.jira, ref: `'jira:BACK#issue/BACK-' || i`, payload: `jsonb_build_object('kind','jira_issue','key','BACK-' || i,'summary','Synthetic BACK-' || i,'statusCategory','indeterminate','updatedAt',${ISO('r')},'url','https://${ATLASSIAN_HOST}/browse/BACK-' || i,'blockedBy','[]'::jsonb,'linksClipped',false)` },
     { source: 'confluence', items: c.confluence, ref: `'confluence:ENG#page/' || (100 + i)`, payload: `jsonb_build_object('kind','confluence_page','pageId',(100 + i)::text,'title','Page ' || i,'spaceKey','ENG','lastModified',${ISO('r')},'version',r + 1,'url',null)` },
   ];
 }

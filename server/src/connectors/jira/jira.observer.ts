@@ -9,8 +9,13 @@
 //   Jira's error text, URLs and thrown messages are never stored.
 // - An answer whose `date` header is older than the TTL yields `stale` items, never `ok`.
 // - observedAt is the time of the read; the issue's own update time is payload.updatedAt.
-// - Only key, summary, status category and update time are kept (X04): no description, comments,
-//   assignee, reporter, emails or account ids.
+// - Only key, summary, status category, update time and declared blockers are kept (X04): no
+//   description, comments, assignee, reporter, emails or account ids, and nothing of a linked issue
+//   but its key.
+// - Blockers (BACK-156 C1): the keys of inward *Blocks* links ("this issue is blocked by X"), sorted and
+//   de-duplicated, at most MAX_BLOCKERS, with `linksClipped` when more were declared. Other link types
+//   are ignored. A malformed Blocks link, or a missing link list, fails the project: dropping a
+//   blocker could make a blocked task look ready. A blocker from another project is kept as declared.
 // - A link is built only on the configured site, and only when it is https://<name>.atlassian.net.
 import type { ObservationInput } from '../../evidence/evidence.repository';
 import {
@@ -53,12 +58,48 @@ const statusPayload = (reason: StatusReason, project?: string) =>
   project === undefined ? { kind: 'source_status', endpoint: 'issues', reason } : { kind: 'source_status', endpoint: 'issues', project, reason };
 
 export const searchPath = (key: string) =>
-  `/rest/api/3/search/jql?jql=${encodeURIComponent(`project = "${key}" ORDER BY updated DESC`)}&maxResults=${PAGE_SIZE}&fields=summary,status,updated`;
+  `/rest/api/3/search/jql?jql=${encodeURIComponent(`project = "${key}" ORDER BY updated DESC`)}&maxResults=${PAGE_SIZE}&fields=summary,status,updated,issuelinks`;
+
+/** Most blockers kept per issue (the reasoning engine's MAX_REQUIREMENTS). More set `linksClipped`. */
+export const MAX_BLOCKERS = 20;
+/** Jira's default link type for "blocks / is blocked by". Only this type is a declared dependency. */
+export const BLOCKS_LINK_TYPE = 'Blocks';
+const ISSUE_KEY = /^([A-Z][A-Z0-9_]{1,9})-([1-9][0-9]{0,9})$/;
+
+const isIssueKey = (v: unknown): v is string => typeof v === 'string' && v.length <= 32 && ISSUE_KEY.test(v);
+
+/** Project key in code-unit order, then issue number in numeric order: BACK-2 before BACK-10. */
+function byIssueKey(a: string, b: string): number {
+  const [, pa, na] = ISSUE_KEY.exec(a)!;
+  const [, pb, nb] = ISSUE_KEY.exec(b)!;
+  if (pa !== pb) return pa! < pb! ? -1 : 1;
+  return Number(na) - Number(nb);
+}
+
+/** The keys this issue is blocked by, from its `issuelinks`. Throws Malformed rather than drop a blocker. */
+function blockersOf(links: unknown, self: string): { blockedBy: string[]; linksClipped: boolean } {
+  if (!Array.isArray(links)) throw new Malformed();
+  const keys = new Set<string>();
+  for (const link of links) {
+    if (!isObject(link) || !isObject(link['type']) || typeof link['type']['name'] !== 'string') throw new Malformed();
+    if (link['type']['name'] !== BLOCKS_LINK_TYPE) continue;
+    const inward = link['inwardIssue'];
+    const outward = link['outwardIssue'];
+    if ((inward === undefined) === (outward === undefined)) throw new Malformed();
+    const other = inward ?? outward;
+    if (!isObject(other) || !isIssueKey(other['key'])) throw new Malformed();
+    if (inward === undefined) continue; // "this issue blocks X": a dependency of X, not of this issue.
+    if (other['key'] === self) throw new Malformed();
+    keys.add(other['key']);
+  }
+  const sorted = [...keys].sort(byIssueKey);
+  return { blockedBy: sorted.slice(0, MAX_BLOCKERS), linksClipped: sorted.length > MAX_BLOCKERS };
+}
 
 function issuePayload(item: unknown, projectKey: string, base: string | null): Record<string, unknown> {
   if (!isObject(item) || !isObject(item['fields'])) throw new Malformed();
   const { key } = item;
-  const { summary, status, updated } = item['fields'];
+  const { summary, status, updated, issuelinks } = item['fields'];
   if (typeof key !== 'string' || key.length > 32) throw new Malformed();
   const dash = key.lastIndexOf('-');
   if (dash < 1 || !ISSUE_NUMBER.test(key.slice(dash + 1))) throw new Malformed();
@@ -67,6 +108,7 @@ function issuePayload(item: unknown, projectKey: string, base: string | null): R
   if (typeof summary !== 'string') throw new Malformed();
   const category = isObject(status) && isObject(status['statusCategory']) ? status['statusCategory']['key'] : undefined;
   if (typeof category !== 'string' || !STATUS_CATEGORIES.has(category)) throw new Malformed();
+  const { blockedBy, linksClipped } = blockersOf(issuelinks, key);
   return {
     kind: 'jira_issue',
     key,
@@ -75,6 +117,8 @@ function issuePayload(item: unknown, projectKey: string, base: string | null): R
     statusCategory: category,
     updatedAt: isoDate(updated),
     url: base === null ? null : `${base}/browse/${key}`,
+    blockedBy,
+    linksClipped,
   };
 }
 
