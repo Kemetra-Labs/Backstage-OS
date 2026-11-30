@@ -1,14 +1,18 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useApp } from '../app/AppContext';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { Segmented } from '../components/Segmented';
 import { StateBlock } from '../components/StateBlock';
 import { hostCopy } from '../i18n/host';
+import { plain } from '../i18n/format';
 import { LIVE } from '../live/reads';
 import { hrefFor } from '../nav/routes';
 import { reviewRoomViewIn } from '../view/githubReadView';
 import { prEntityId, reviewScene } from '../view/scene';
+import { sceneModeFrom, withSceneMode, type SceneMode } from '../view/sceneFlag';
 import '../styles/screens/review.css';
 import { reviewDomRenderer } from './review/reviewDomRenderer';
+import { reviewWebglRenderer } from './review/reviewWebglRenderer';
 
 interface Props {
   readonly sourceId?: string;
@@ -22,14 +26,24 @@ interface Props {
  * lives in the address (#/review/<source>/<number>), so links, keyboard and back navigation need no extra state.
  * BACK-122 (VIE-04): the view is scoped to the persona and projected into the authorized scene model, and drawn through the
  * renderer port by the DOM renderer. A persona switch rebuilds the scene.
+ * BACK-123 (VIE-05): opt-in reversible WebGL2 scene (?scene=webgl2 or view toggle), lazy-loaded with automatic 2D/list fallback.
  */
 export function ReviewRoom({ sourceId, number }: Props) {
   const { lang, shell, persona } = useApp();
   const r = hostCopy('PORTFOLIO_COPY', lang).review;
   const v = useMemo(() => reviewRoomViewIn(LIVE, window.location.search), []);
   const scene = useMemo(() => reviewScene(v, persona), [v, persona]);
+  const [sceneMode, setSceneMode] = useState<SceneMode>(() => sceneModeFrom(window.location.search));
   const asked = sourceId !== undefined && number !== undefined;
   const entityId = asked ? prEntityId(sourceId, number) : null;
+
+  const onModeChange = useCallback((next: SceneMode) => {
+    setSceneMode(next);
+    const search = withSceneMode(window.location.search, next);
+    window.history.replaceState(null, '', `${search}${window.location.hash}`);
+  }, []);
+
+  const renderer = sceneMode === 'webgl2' ? reviewWebglRenderer : reviewDomRenderer;
 
   return (
     <>
@@ -39,8 +53,21 @@ export function ReviewRoom({ sourceId, number }: Props) {
         lede={r.lede}
         meta={scene.demo ? <li><span className="demo" data-testid="review-demo">{r.demo}</span></li> : undefined}
       />
+      {scene.availability === 'available' && (
+        <div className="rv-toolbar" data-testid="review-mode-switch">
+          <Segmented
+            label={r.scene.switchLabel}
+            value={sceneMode}
+            options={[
+              { value: 'dom', label: plain(r.scene.modeDom) },
+              { value: 'webgl2', label: plain(r.scene.modeWebgl2) },
+            ]}
+            onChange={onModeChange}
+          />
+        </div>
+      )}
       {scene.availability === 'unavailable' && <StateBlock kind="unavailable" title={r.liveUnavailable.title} body={r.liveUnavailable.body} />}
-      {scene.availability === 'available' && reviewDomRenderer.render(scene, { entityId, asked })}
+      {scene.availability === 'available' && renderer.render(scene, { entityId, asked })}
     </>
   );
 }
