@@ -16,6 +16,8 @@
 //   de-duplicated, at most MAX_BLOCKERS, with `linksClipped` when more were declared. Other link types
 //   are ignored. A malformed Blocks link, or a missing link list, fails the project: dropping a
 //   blocker could make a blocked task look ready. A blocker from another project is kept as declared.
+// - Plan label (BACK-156, owner decision 2026-11-30): a source may name one Jira label; then only labelled issues are
+//   read. It is validated (PLAN_LABEL) before any request; an invalid one is refused, never dropped silently.
 // - A link is built only on the configured site, and only when it is https://<name>.atlassian.net.
 import type { ObservationInput } from '../../evidence/evidence.repository';
 import {
@@ -48,7 +50,15 @@ export interface JiraSource {
   /** The configured site, e.g. `https://example.atlassian.net`. Used for links only. */
   readonly site: string;
   readonly projectKeys: readonly string[];
+  /**
+   * BACK-156 scope narrowing (owner decision 2026-11-30): when set, only issues carrying this Jira label are read, so a plan
+   * scope of at most PAGE_SIZE issues is read whole on every poll. Lower-case letters, digits, `-` and `_` only.
+   */
+  readonly planLabel?: string;
 }
+
+/** A Jira label the connector will put into JQL: a closed character set, so it can only ever be a quoted literal. */
+export const PLAN_LABEL = /^[a-z0-9][a-z0-9_-]{0,49}$/;
 
 export interface ObserveOptions {
   readonly ttlMs?: number;
@@ -57,8 +67,11 @@ export interface ObserveOptions {
 const statusPayload = (reason: StatusReason, project?: string) =>
   project === undefined ? { kind: 'source_status', endpoint: 'issues', reason } : { kind: 'source_status', endpoint: 'issues', project, reason };
 
-export const searchPath = (key: string) =>
-  `/rest/api/3/search/jql?jql=${encodeURIComponent(`project = "${key}" ORDER BY updated DESC`)}&maxResults=${PAGE_SIZE}&fields=summary,status,updated,issuelinks`;
+/** Both key and label are validated by the caller (PROJECT_KEY, PLAN_LABEL) before any path is built. */
+export const searchPath = (key: string, planLabel?: string) => {
+  const label = planLabel === undefined ? '' : ` AND labels = "${planLabel}"`;
+  return `/rest/api/3/search/jql?jql=${encodeURIComponent(`project = "${key}"${label} ORDER BY updated DESC`)}&maxResults=${PAGE_SIZE}&fields=summary,status,updated,issuelinks`;
+};
 
 /** Most blockers kept per issue (the reasoning engine's MAX_REQUIREMENTS). More set `linksClipped`. */
 export const MAX_BLOCKERS = 20;
@@ -129,9 +142,10 @@ async function observeProject(
   now: Date,
   ttlMs: number,
   make: Make,
+  planLabel: string | undefined,
 ): Promise<ObservationInput[]> {
   const root = `jira:${key}`;
-  const answer = await read(transport, searchPath(key), now, ttlMs);
+  const answer = await read(transport, searchPath(key, planLabel), now, ttlMs);
   if (!answer.ok) return [make(answer.state, root, statusPayload(answer.reason, key))];
   try {
     const payloads = list(answer.body, 'issues').map((i) => issuePayload(i, key, base));
@@ -161,8 +175,12 @@ export async function observeJiraProjects(
   const make: Make = (state, sourceRef, payload) => ({ sourceId: source.sourceId, type: 'Observation', state, sourceRef, observedAt: at, payload });
 
   if (!validKeys(source.projectKeys, PROJECT_KEY)) return [make('error', 'jira:invalid-ref', statusPayload('invalid_ref'))];
+  // A present but invalid label is refused like an invalid key: no request, never a silent fall back to the whole project.
+  const label: unknown = (source as { planLabel?: unknown }).planLabel;
+  if ('planLabel' in source && (typeof label !== 'string' || !PLAN_LABEL.test(label))) return [make('error', 'jira:invalid-ref', statusPayload('invalid_ref'))];
+  const planLabel = typeof label === 'string' ? label : undefined;
   const base = siteBase(source.site);
   const out: ObservationInput[] = [];
-  for (const key of source.projectKeys) out.push(...(await observeProject(transport, key, base, at, ttlMs, make)));
+  for (const key of source.projectKeys) out.push(...(await observeProject(transport, key, base, at, ttlMs, make, planLabel)));
   return out;
 }

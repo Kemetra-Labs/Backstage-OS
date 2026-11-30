@@ -309,3 +309,47 @@ describe('declared Blocks links (BACK-156 C1)', () => {
     await malformed(links);
   });
 });
+
+// BACK-156 scope narrowing (owner decision 2026-11-30: a validated JQL label per source). With a plan label the search reads
+// only the labelled issues of each project, so a plan scope of at most 20 issues is read whole on every poll. The label is
+// validated before any request and goes into the JQL only as a quoted literal from a closed character set.
+describe('plan label (BACK-156 scope narrowing)', () => {
+  const labelled = (planLabel: unknown, script: Script = { [searchPath('BACK', 'kawalys-plan')]: ok(backIssues) }) => {
+    const transport = new ScriptedTransport(script);
+    const source = { sourceId, site: SITE, projectKeys: ['BACK'], planLabel } as Parameters<typeof observeJiraProjects>[1];
+    return { transport, result: observeJiraProjects(transport, source, NOW) };
+  };
+
+  it('reads only the labelled issues of each project, newest first', async () => {
+    const { transport, result } = labelled('kawalys-plan');
+    const items = await result;
+    expect(decodeURIComponent(transport.calls[0]!)).toBe(
+      '/rest/api/3/search/jql?jql=project = "BACK" AND labels = "kawalys-plan" ORDER BY updated DESC&maxResults=20&fields=summary,status,updated,issuelinks',
+    );
+    expect(issues(items).map((i) => i.sourceRef)).toEqual(['jira:BACK#issue/BACK-53', 'jira:BACK#issue/BACK-52']);
+  });
+
+  it('without a label the search is the whole project, as before', () => {
+    expect(searchPath('BACK')).toBe(searchPath('BACK', undefined));
+    expect(decodeURIComponent(searchPath('BACK'))).not.toContain('labels');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['upper case', 'Kawalys'],
+    ['a space', 'kawalys plan'],
+    ['a quote', 'plan"'],
+    ['an injection', 'x" OR project = "SECRET'],
+    ['a parenthesis', 'plan)'],
+    ['a leading dash', '-plan'],
+    ['too long', 'a'.repeat(51)],
+    ['not a string', 42],
+    ['null', null],
+  ])('a label that is %s is refused: no request, one error record', async (_name, planLabel) => {
+    const { transport, result } = labelled(planLabel, {});
+    expect(await result).toEqual([
+      expect.objectContaining({ state: 'error', sourceRef: 'jira:invalid-ref', payload: { kind: 'source_status', endpoint: 'issues', reason: 'invalid_ref' } }),
+    ]);
+    expect(transport.calls).toEqual([]);
+  });
+});
