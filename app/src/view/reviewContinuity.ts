@@ -2,7 +2,8 @@
 // Session/revocation gating ensures a locked, ended or signed-out session collapses the room view to null (and thus
 // reviewScene(null, persona) -> availability: 'unavailable') immediately, unmounting any WebGL2 canvas and disposing GPU memory.
 // Keyboard stepping handles RTL-aware roving focus across PR chips without touching DOM or React.
-import type { ReviewRoomView } from './githubReadView';
+import type { LiveRead } from '../live/reads';
+import { reviewRoomViewFor, type ReviewRoomView } from './githubReadView';
 
 export interface SessionGate {
   readonly locked: boolean;
@@ -23,6 +24,19 @@ export function sceneViewFor(
 ): ReviewRoomView | null {
   if (live || isSessionRevoked(session)) return null;
   return view;
+}
+
+/**
+ * BACK-120 (VIE-02): builds the live Code Review Room view from a `readPortfolioProject` answer only when the session is active
+ * and the read succeeded. Any loading, failure or session revocation returns null, clearing the Scene immediately.
+ */
+export function liveReviewViewFor(
+  session: SessionGate | null,
+  read: LiveRead<unknown> | null,
+  now: Date = new Date(),
+): ReviewRoomView | null {
+  if (isSessionRevoked(session) || !read || read.status !== 'ok') return null;
+  return reviewRoomViewFor('', now, 'live', read.body);
 }
 
 /**
