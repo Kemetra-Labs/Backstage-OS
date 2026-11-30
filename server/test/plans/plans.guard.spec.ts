@@ -1,6 +1,6 @@
 // Guard (BACK-156 C2): the plans module stays pure, model-free and unexposed. It reads only memory types,
 // the reasoning engine and its validator, and retrieval relations; it does no I/O; and nothing else in src
-// imports it until the C3 route is reviewed.
+// imports it but the C3 route (src/cognition/cognition.controller.ts), whose own guard pins it.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -33,8 +33,9 @@ describe('plans module is pure and not exposed', () => {
     for (const f of files(PLANS)) expect([f, /memory\.(?:repository|sql)|\b(?:INSERT|UPDATE|DELETE|SELECT)\b/.test(readFileSync(f, 'utf8'))]).toEqual([f, false]);
   });
 
-  it('nothing else in src imports the plans module (no route, controller or module wiring yet)', () => {
-    const outside = files(SRC).filter((f) => !f.startsWith(PLANS));
+  it('only the cognition controller imports the plans module', () => {
+    const ROUTE = join(SRC, 'cognition', 'cognition.controller.ts');
+    const outside = files(SRC).filter((f) => !f.startsWith(PLANS) && f !== ROUTE);
     const offenders = outside.filter((f) => /(?:from\s*|import\s*\(\s*|^\s*import\s*)['"`][^'"`]*\/plans\//m.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
   });
