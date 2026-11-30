@@ -5,6 +5,7 @@
 // admission gate detects it, and that the recorded admission step closes it before traffic. Run alone with
 // `npm run rehearse:restore`; the report it prints is LOCAL timing, not a production recovery objective.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { jest } from '@jest/globals';
 import pg from 'pg';
 import { PostgresSessionStore } from '../../src/auth/session/postgres-session-store';
@@ -139,7 +140,10 @@ describe('BACK-174 restore rehearsal (LOCAL, synthetic)', () => {
     const after = await structureOf(restoredAdmin);
     expect(after).toEqual(before);
     // Every deployed migration is present, the learning tables (0006) included.
-    expect(after.migrations.map((m) => m.split(' ')[0])).toEqual(['0001_foundation.sql', '0002_identity.sql', '0003_evidence.sql', '0004_decision_audit.sql', '0005_atlassian_sources.sql', '0006_learning.sql', '0007_evidence_access_log.sql']);
+    // Read from the release's migrations directory, so a new migration does not need this list edited by hand.
+    const released = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort();
+    expect(released).toContain('0006_learning.sql');
+    expect(after.migrations.map((m) => m.split(' ')[0])).toEqual(released);
     expect(after.rowSecurity.filter((r) => r.startsWith('learning_'))).toHaveLength(4);
     expect(after.triggers.filter((t) => !t.endsWith('enabled=A'))).toEqual([]);
 
