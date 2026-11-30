@@ -1,4 +1,4 @@
-// BACK-49 (migration 0007): the two partial indexes behind the portfolio latest-read path exist with the exact predicates the
+// BACK-49 (migration 0008): the two partial indexes behind the portfolio latest-read path exist with the exact predicates the
 // query relies on. A partial index is used only when its predicate is implied by the query's WHERE clause, so a silently changed
 // predicate would bring back the full-table scan measured in docs/planning/BACK-49/bounded-read-plan.md (section 7).
 import { startKawalysDb, stopKawalysDb, type KawalysDb } from './kawalys-db';
@@ -21,7 +21,7 @@ async function indexDef(name: string): Promise<string | undefined> {
   return rows[0]?.indexdef;
 }
 
-describe('evidence latest-read indexes (BACK-49, migration 0007)', () => {
+describe('evidence latest-read indexes (BACK-49, migration 0008)', () => {
   it('evidence_latest_repository_read covers (source_id, received_at DESC) for repository-level observations only', async () => {
     const def = await indexDef('evidence_latest_repository_read');
     expect(def).toBeDefined();

@@ -107,7 +107,7 @@ is a migration and needs your approval; this slice makes none.
 
 ## 8. Index decision (28 Nov 2026, decided by the agent under the owner's explicit delegation: "i delegate you to approve or not")
 
-Same seed and benchmark as section 7 (developer laptop, 246k evidence rows), with migration `0007_evidence_latest_read_index.sql`:
+Same seed and benchmark as section 7 (developer laptop, 246k evidence rows), with migration `0008_evidence_latest_read_index.sql`:
 
 | Variant | list p50 | list p95 | detail p50 | latest-read statement (EXPLAIN ANALYZE) |
 | --- | --- | --- | --- | --- |
@@ -115,13 +115,13 @@ Same seed and benchmark as section 7 (developer laptop, 246k evidence rows), wit
 | A: `evidence_latest_repository_read (source_id, received_at DESC)` partial | 94 ms | 120 ms | 5.2 ms | 68 ms, bitmap index scan for the CTE |
 | **A + B: plus `evidence_by_source_received (source_id, received_at)` partial** | **42 ms** | **52 ms** | **4.9 ms** | **17 ms**, index scans for both steps |
 
-**Decision: A + B, one migration (0007).** About 4.5 times faster on the list, and the cost no longer grows with all retained
+**Decision: A + B, one migration (0008).** About 4.5 times faster on the list, and the cost no longer grows with all retained
 evidence; total index size went from 53 MB to 55 MB on this dataset; evidence is append-only and written in batches of about 41
 rows, so the extra write work is small. No behaviour, RLS, grant or readiness change (readiness checks table privileges, not the
 migration version), so the code and the migration can ship in either order. `server/test/db/evidence-indexes.spec.ts` pins both
 predicates (red without the migration, green with it).
 
-**Not done here:** applying 0007 to the Neon database. That is an operator step with the migrator credentials (`ops` profile,
+**Not done here:** applying 0008 to the Neon database. That is an operator step with the migrator credentials (`ops` profile,
 `migrate --apply`), so it waits for BACK-128 credential custody and its own go-ahead; until then the pilot simply runs without
 the indexes (correct, just slower at large volumes, which the pilot does not have yet).
 

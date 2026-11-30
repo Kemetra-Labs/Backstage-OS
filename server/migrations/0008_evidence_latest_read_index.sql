@@ -1,4 +1,6 @@
--- 0007_evidence_latest_read_index.sql — BACK-49 portfolio latest-read path (decided 28 Nov 2026 under owner delegation).
+-- migration-class: risky
+-- migration-risk: Two plain CREATE INDEX statements on evidence take a short write lock while they build; fine at pilot size, no data change.
+-- 0008_evidence_latest_read_index.sql — BACK-49 portfolio latest-read path (decided 28 Nov 2026 under owner delegation).
 -- Runs as kawalys_migrator, search_path = kawalys. No table, column, role, grant or policy change: two partial indexes.
 --
 -- The portfolio's latest-read query (server/src/portfolio/portfolio.repository.ts LATEST_READ) has two steps. Without
