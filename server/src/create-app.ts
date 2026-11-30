@@ -95,7 +95,7 @@ export async function createApp(
     // BACK-183: the owner's evidence access log and read scope (existing audit.read capability, read-only).
     imports.push(GovernanceModule.register(new GovernanceRepository(db.appPool, approval), workspaces));
     // COG-07 live search (owner decision 2026-11-27): read-only, rate limited per user, time-bounded per read.
-    imports.push(CognitionModule.register(new MemoryRepository(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), workspaces, evidenceReadLogger(db.appPool), reads));
+    imports.push(CognitionModule.register(new MemoryRepository(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), workspaces, evidenceReadLogger(db.appPool, { budgetMs: COGNITION_READ_BUDGET_MS }), reads));
     // The refresh scheduler exists only with the database, the App settings AND an interval (BACK-52 S); no route.
     if (githubApp !== null && refreshMinutes !== null) {
       githubScheduler = new GithubRefreshScheduler({

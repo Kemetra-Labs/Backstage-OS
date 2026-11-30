@@ -85,6 +85,18 @@ describe('the answer', () => {
     expect([...new Set(ids as string[])].sort()).toEqual(['e1', 'e2']);
   });
 
+  it('BACK-155 F-3: the log write runs while the read still holds its slot, and a failed write frees it', async () => {
+    const seen: number[] = [];
+    const slots = new ReadSlots(1);
+    const h = harness({ projection: world(), slots, log: async () => { seen.push(slots.inFlight); } });
+    await h.controller.plan(req, PROJECT, 'BACK');
+    expect(seen).toEqual([1]);
+    expect(slots.inFlight).toBe(0);
+    const failing = harness({ projection: world(), slots, log: async () => { throw new Error('audit unavailable'); } });
+    await expect(failing.controller.plan(req, PROJECT, 'BACK')).rejects.toThrow('audit unavailable');
+    expect(slots.inFlight).toBe(0);
+  });
+
   it('a failed log write fails the request: nothing is shown unlogged', async () => {
     const h = harness({ projection: world(), log: async () => { throw new Error('audit unavailable'); } });
     await expect(h.controller.plan(req, PROJECT, 'BACK')).rejects.toThrow('audit unavailable');

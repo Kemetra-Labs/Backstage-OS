@@ -26,9 +26,12 @@ export const COGNITION_SLOTS = Symbol('KAWALYS_COGNITION_SLOTS');
 export const COGNITION_READ_LOG = Symbol('KAWALYS_COGNITION_READ_LOG');
 export const COGNITION_READS_PER_MINUTE = 30;
 /**
- * Work budget of one live memory read (DEC-1). Past it the read is cancelled and rolled back, and the route
- * answers the generic error body, never a partial result. 2 s is a conservative, reversible default: DEC-1's
- * 500 ms interactive bar needs the prepared cache (DEC-2 option A); the measured S2 read is 1.4 s at 7 days.
+ * Statement budget of the live memory read (DEC-1) and, separately, of the access-log write that follows it (BACK-155
+ * F-3): each statement gets its own budget, so one request can spend up to about twice this plus BEGIN/COMMIT. Past it
+ * the statement is cancelled and rolled back, and the route answers the generic error body, never a partial result.
+ * 2 s is a conservative, reversible default: DEC-1's 500 ms interactive bar needs the prepared cache (DEC-2 option A).
+ * At Kawalys volume the S2 read measured 3.3 s at 7 days and 98 s at 180 days (BACK-154, 2026-11-28), so on real
+ * data every live read fails closed until that cache exists.
  */
 export const COGNITION_READ_BUDGET_MS = 2_000;
 const TOO_MANY_REQUESTS = 429;
@@ -102,29 +105,22 @@ export class CognitionController {
     // Cheap checks before the read, so a refused query never costs a database round trip (security review).
     if (typeof q !== 'string' || q.trim() === '' || q.length > MAX_QUERY_CHARS) throw new BadRequestException();
     if (!UUID.test(projectId)) throw new NotFoundException();
-    // Taken for every valid id, visible or not, so being at capacity says nothing about a project. At capacity
-    // the read is refused at once with the generic error body. An admitted read may still wait for a pooled
-    // connection: the pool has no connect timeout, and the 2 s budget starts once the statement runs.
-    if (!this.slots.tryAcquire()) throw new HttpException('', SERVICE_UNAVAILABLE);
-    let projection: Awaited<ReturnType<MemoryRepository['readVisible']>>;
-    try {
-      projection = await this.memory.readVisible({ workspaceId: p.workspaceId, userId: p.userId, projectId });
-    } finally {
-      this.slots.release();
-    }
-    if (!projection) throw new NotFoundException();
-    const r = search(projection, q);
-    if (r.outcome === 'invalid-query') throw new BadRequestException();
-    // BACK-183: the evidence behind the returned hits is logged before the answer leaves; a failed write is a 500.
-    await this.logReads(p.workspaceId, p.userId, r.hits.flatMap((h) => h.evidence), readLog(req.requestId, 'search'));
-    return {
-      query: q,
-      outcome: r.outcome,
-      totalMatches: r.totalMatches,
-      truncated: r.truncated,
-      hits: r.hits.map((h) => ({ title: h.title, kind: h.kind, sourceRef: h.identity.sourceRef, status: h.status, tier: h.tier })),
-      retrievalPolicyVersion: r.retrievalPolicyVersion,
-    };
+    return this.inSlot(async () => {
+      const projection = await this.memory.readVisible({ workspaceId: p.workspaceId, userId: p.userId, projectId });
+      if (!projection) throw new NotFoundException();
+      const r = search(projection, q);
+      if (r.outcome === 'invalid-query') throw new BadRequestException();
+      // BACK-183: the evidence behind the returned hits is logged before the answer leaves; a failed write is a 500.
+      await this.logReads(p.workspaceId, p.userId, r.hits.flatMap((h) => h.evidence), readLog(req.requestId, 'search'));
+      return {
+        query: q,
+        outcome: r.outcome,
+        totalMatches: r.totalMatches,
+        truncated: r.truncated,
+        hits: r.hits.map((h) => ({ title: h.title, kind: h.kind, sourceRef: h.identity.sourceRef, status: h.status, tier: h.tier })),
+        retrievalPolicyVersion: r.retrievalPolicyVersion,
+      };
+    });
   }
 
   /**
@@ -140,18 +136,30 @@ export class CognitionController {
     admitRead(this.reads, p);
     if (typeof scope !== 'string' || !PROJECT_KEY.test(scope)) throw new BadRequestException();
     if (!UUID.test(projectId)) throw new NotFoundException();
+    return this.inSlot(async () => {
+      const projection = await this.memory.readVisible({ workspaceId: p.workspaceId, userId: p.userId, projectId });
+      if (!projection) throw new NotFoundException();
+      const plan = planReadiness(projection, { projectKey: scope });
+      // BACK-183: every evidence id the answer cites is logged before it leaves. `via` is the cognition route family: the
+      // audit CHECK (migration 0007) has no `plan` value, and adding one is a schema change (BACK-156 C3 note).
+      await this.logReads(p.workspaceId, p.userId, evidenceOf(plan), readLog(req.requestId, 'search'));
+      return bodyOf(plan);
+    });
+  }
+
+  /**
+   * Runs one read and its access-log write inside one in-flight slot (BACK-154). BACK-155 F-3: the log write used to run
+   * after the slot was freed, so the cap did not bound it. Taken for every valid id, visible or not, so being at capacity
+   * says nothing about a project; at capacity the request is refused at once with the generic error body. The slot is
+   * freed on every path. An admitted read may still wait for a pooled connection (the pool has no connect timeout), and
+   * each statement's budget starts once it runs.
+   */
+  private async inSlot<T>(work: () => Promise<T>): Promise<T> {
     if (!this.slots.tryAcquire()) throw new HttpException('', SERVICE_UNAVAILABLE);
-    let projection: Awaited<ReturnType<MemoryRepository['readVisible']>>;
     try {
-      projection = await this.memory.readVisible({ workspaceId: p.workspaceId, userId: p.userId, projectId });
+      return await work();
     } finally {
       this.slots.release();
     }
-    if (!projection) throw new NotFoundException();
-    const plan = planReadiness(projection, { projectKey: scope });
-    // BACK-183: every evidence id the answer cites is logged before it leaves. `via` is the cognition route family: the
-    // audit CHECK (migration 0007) has no `plan` value, and adding one is a schema change (BACK-156 C3 note).
-    await this.logReads(p.workspaceId, p.userId, evidenceOf(plan), readLog(req.requestId, 'search'));
-    return bodyOf(plan);
   }
 }
