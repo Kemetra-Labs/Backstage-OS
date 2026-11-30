@@ -79,6 +79,29 @@ describe('nothing refused reaches the memory read', () => {
     await expect(new CognitionController(memory, allow, new ReadSlots(1), failing, openBudget).search(req, PROJECT, 'portfolio')).rejects.toThrow('audit unavailable');
   });
 
+  it('BACK-155 F-3: the log write runs while the read still holds its slot, and a failed write frees it', async () => {
+    const memory = { readVisible: async () => ({ items: [] }) } as unknown as MemoryRepository;
+    const allow = { tryAcquire: () => true } as unknown as SignInRateLimiter;
+    const slots = new ReadSlots(1);
+    const seen: number[] = [];
+    await new CognitionController(memory, allow, slots, async () => { seen.push(slots.inFlight); }, openBudget).search(req, PROJECT, 'portfolio');
+    expect(seen).toEqual([1]);
+    expect(slots.inFlight).toBe(0);
+    const failing: EvidenceReadLogger = async () => { throw new Error('audit unavailable'); };
+    await expect(new CognitionController(memory, allow, slots, failing, openBudget).search(req, PROJECT, 'portfolio')).rejects.toThrow('audit unavailable');
+    expect(slots.inFlight).toBe(0);
+  });
+
+  it('at capacity even a query the read would refuse answers 503: query checks that need the projection run in the slot', async () => {
+    let reads = 0;
+    const memory = { readVisible: async () => { reads++; return { items: [] }; } } as unknown as MemoryRepository;
+    const slots = new ReadSlots(1);
+    expect(slots.tryAcquire()).toBe(true);
+    const controller = new CognitionController(memory, { tryAcquire: () => true } as unknown as SignInRateLimiter, slots, noLog, openBudget);
+    expect(await statusOf(controller.search(req, PROJECT, '#'))).toBe(503);
+    expect(reads).toBe(0);
+  });
+
   it('a read that throws still frees its slot', async () => {
     const memory = { readVisible: async () => { throw new MemoryReadBudgetExceeded(); } } as unknown as MemoryRepository;
     const slots = new ReadSlots(1);

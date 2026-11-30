@@ -83,6 +83,32 @@ describe('work budget (DEC-1)', () => {
   }, 30_000);
 });
 
+describe('the access-log write has the same budget (BACK-155 F-3)', () => {
+  it(`a log write past ${COGNITION_READ_BUDGET_MS} ms is cancelled: the generic error, no partial answer, and the slot comes back`, async () => {
+    const locker = await t!.db.admin.connect();
+    try {
+      await locker.query('BEGIN');
+      // The read succeeds; only the log INSERT waits on this lock, and statement_timeout counts lock waits.
+      await locker.query('LOCK TABLE kawalys.audit_events IN ACCESS EXCLUSIVE MODE');
+      const started = Date.now();
+      // Bounded wait: without the budget the write would wait on the lock for ever, so a regression fails here
+      // instead of hanging the suite. The lock is released in `finally` either way, which lets the request settle.
+      const pending = search(projectId, 'portfolio route').then((r) => r);
+      const res = await Promise.race([pending, new Promise<'no answer'>((done) => setTimeout(() => done('no answer'), COGNITION_READ_BUDGET_MS + 5_000))]);
+      expect(res).not.toBe('no answer');
+      const answered = res as Awaited<typeof pending>;
+      expect(Date.now() - started).toBeGreaterThanOrEqual(COGNITION_READ_BUDGET_MS - 20);
+      expect(answered.status).toBe(500);
+      expect(answered.body.error.code).toBe('internal_error');
+      expect(JSON.stringify(answered.body)).not.toMatch(/portfolio|hits/);
+    } finally {
+      await locker.query('ROLLBACK');
+      locker.release();
+    }
+    expect((await search(projectId, 'portfolio route')).status).toBe(200);
+  }, 30_000);
+});
+
 describe('search', () => {
   it('finds a visible item by its words, with a trimmed body and no internals', async () => {
     const res = await search(projectId, 'portfolio route');

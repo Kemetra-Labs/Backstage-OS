@@ -53,13 +53,27 @@ export const insertEvidenceReads: ReadLogWriter = async (client, workspaceId, ac
 /** Records reads in a workspace transaction of its own, for a route whose answer is built after its read has committed. */
 export type EvidenceReadLogger = (workspaceId: string, actorUserId: string, evidenceIds: readonly string[], log: ReadLog) => Promise<void>;
 
+export interface EvidenceReadLoggerOptions {
+  /**
+   * Statement budget of the log transaction, in ms (BACK-155 F-3). Past it the write is cancelled and rolled back, so the
+   * request fails closed with the generic error body.
+   */
+  readonly budgetMs?: number;
+}
+
 /**
  * The logger for such a route (BACK-183: the cognitive core search ranks hits in memory after its read). The caller awaits it
  * before answering, so a failed write fails the request and nothing is shown unlogged (fail closed). No ids, no transaction.
  */
-export function evidenceReadLogger(pool: pg.Pool): EvidenceReadLogger {
+export function evidenceReadLogger(pool: pg.Pool, options: EvidenceReadLoggerOptions = {}): EvidenceReadLogger {
+  const { budgetMs } = options;
+  if (budgetMs !== undefined && !(Number.isSafeInteger(budgetMs) && budgetMs > 0)) throw new RangeError('evidence read log: invalid budgetMs');
   return async (workspaceId, actorUserId, evidenceIds, log) => {
     if (evidenceIds.length === 0) return;
-    await runWithWorkspaceContext(pool, workspaceId, (c) => insertEvidenceReads(c, workspaceId, actorUserId, evidenceIds, log));
+    await runWithWorkspaceContext(pool, workspaceId, async (c) => {
+      // Local to this transaction (is_local = true), so the pooled connection never keeps it.
+      if (budgetMs !== undefined) await c.query(`SELECT set_config('statement_timeout', $1, true)`, [String(budgetMs)]);
+      await insertEvidenceReads(c, workspaceId, actorUserId, evidenceIds, log);
+    });
   };
 }
