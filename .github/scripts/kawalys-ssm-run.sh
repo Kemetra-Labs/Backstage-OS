@@ -49,7 +49,7 @@ REASONS+='|unexpected_error|up_failed|web_image_invalid)'
 CONTRACT='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
 ALLOWED=(
   "^KAWALYS_GATE name=$GATES result=(pass|fail)\$"
-  "^KAWALYS_PLAN bff=($DIGEST_BFF|none) web=($DIGEST_WEB|none) ready=(true|false) agent=[0-9]{1,6}(\.[0-9]{1,6}){1,3} status_image=(current|candidate)\$"
+  "^KAWALYS_PLAN bff=($DIGEST_BFF|none) web=($DIGEST_WEB|none) ready=(true|false) agent=(unknown|[0-9]{1,6}(\.[0-9]{1,6}){1,3}) status_image=(current|candidate)\$"
   "^KAWALYS_APPLIED name=[0-9]{4}_[a-z0-9_]{1,80}\.sql\$"
   "^KAWALYS_RESTORE_POINT time=$ISO lsn=$LSN\$"
   "^KAWALYS_MIGRATED count=[0-9]{1,4}\$"
@@ -113,4 +113,9 @@ LAST="$(tail -n 1 "$LIVE/lines")"
   || fail "the document did not end with KAWALYS_DONE release=$RELEASE_SHA outcome=$EXPECT_OUTCOME"
 # A failed gate fails the run even when the document still ends planned (the plan job is the read-only check).
 ! grep -qE '^KAWALYS_GATE name=[a-z_]+ result=fail$' "$LIVE/lines" || fail "a host gate failed"
+# A plan must report the host's current state in exactly one KAWALYS_PLAN line: a line the filter dropped (an
+# unexpected token) must fail the plan, not leave the ledger without its current digests.
+if [[ "$EXPECT_OUTCOME" == planned ]]; then
+  [[ "$(grep -c '^KAWALYS_PLAN ' "$LIVE/lines" || true)" == 1 ]] || fail "the plan did not report exactly one KAWALYS_PLAN line"
+fi
 : >"$LIVE/ok"

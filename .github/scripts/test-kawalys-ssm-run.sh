@@ -131,14 +131,18 @@ env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot
   && bad "no Online node: want failure" || ok
 
 # --- agreed token allowlist (contract S1-S3): other gate names and fail reasons are dropped --------------------------
+PLAN_LINE="KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0 status_image=current"
 run_case ok "unknown gate name and fail reason dropped" Success "KAWALYS_GATE name=checkout result=pass
 KAWALYS_GATE name=made_up result=pass
+$PLAN_LINE
 KAWALYS_FAIL reason=something_else
 KAWALYS_DONE release=$SHA outcome=planned"
 [[ "$(cat "$LIVE/lines")" == "KAWALYS_GATE name=checkout result=pass
+$PLAN_LINE
 KAWALYS_DONE release=$SHA outcome=planned" ]] && ok || bad "allowlist: unknown tokens kept: $(cat "$LIVE/lines")"
 for G in lock params host checkout preflight pull migration_plan migrate start ready status; do
   run_case ok "gate name $G kept" Success "KAWALYS_GATE name=$G result=pass
+$PLAN_LINE
 KAWALYS_DONE release=$SHA outcome=planned"
 done
 for R in admin_credentials_present auto_revert_fired auto_revert_not_armed bff_image_invalid checkout_failed \
@@ -164,6 +168,18 @@ grep -qx "KAWALYS_DONE release=$SHA outcome=owner_decision" "$LIVE/lines" && ok 
 run_case ok "plan of a host without release.env" Success "KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0 status_image=candidate
 KAWALYS_DONE release=$SHA outcome=planned"
 grep -q '^KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0 status_image=candidate$' "$LIVE/lines" && ok || bad "bff=none web=none status_image=candidate was not kept"
+
+# --- the host reports agent=unknown when the SSM agent is not on the document's PATH (snap install) -----------------
+run_case ok "plan with agent=unknown" Success "KAWALYS_PLAN bff=none web=none ready=true agent=unknown status_image=candidate
+KAWALYS_DONE release=$SHA outcome=planned"
+grep -qx "KAWALYS_PLAN bff=none web=none ready=true agent=unknown status_image=candidate" "$LIVE/lines" \
+  && ok || bad "agent=unknown PLAN line was dropped"
+run_case fail "agent token other than a version or unknown" Success "KAWALYS_PLAN bff=none web=none ready=true agent=unknownx status_image=candidate
+KAWALYS_DONE release=$SHA outcome=planned"
+
+# --- a plan must report exactly one KAWALYS_PLAN line (a dropped line must not pass silently) -----------------------
+run_case fail "plan without a KAWALYS_PLAN line" Success "KAWALYS_GATE name=status result=pass
+KAWALYS_DONE release=$SHA outcome=planned"
 
 # --- a failed gate fails the plan even when it ends planned ---------------------------------------------------------
 run_case fail "plan with a failed gate" Success "KAWALYS_GATE name=checkout result=pass
