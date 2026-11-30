@@ -8,8 +8,8 @@ import { Text } from '../components/Text';
 import fixture from '../fixture/shadow-cognition.json';
 import type { ShadowCopy } from '../i18n/screens/shadow';
 import { hostCopy } from '../i18n/host';
-import { LIVE, projectIdFrom, readCognitionSearches, searchQueriesFrom } from '../live/reads';
-import { readLiveSearches, readShadow, type ShadowSearch, type ShadowTask } from '../view/shadowView';
+import { LIVE, planScopeFrom, projectIdFrom, readCognitionPlan, readCognitionSearches, searchQueriesFrom } from '../live/reads';
+import { readLivePlan, readLiveSearches, readShadow, type LivePlanView, type ShadowSearch, type ShadowTask } from '../view/shadowView';
 
 const VIEW = readShadow(fixture);
 
@@ -116,11 +116,100 @@ function FixtureShadow({ c }: { readonly c: ShadowCopy }) {
   );
 }
 
-/** Live mode (owner decision 2026-11-27): search only, for `?project=` and `?q=` in the address. Never mixed with the fixture. */
+/** BACK-156 C4: the live plan, read for `?project=` and `?scope=`. Every outcome is said in words; unknown is never ready. */
+function LivePlanBody({ c, view }: { readonly c: ShadowCopy; readonly view: Extract<LivePlanView, { kind: 'ok' }> }) {
+  const p = c.live.plan;
+  return (
+    <>
+      <p data-testid="plan-kind" data-kind={view.plan}>
+        {p.kinds[view.plan]}
+        {view.refusal && <> <span data-testid="plan-refusal" data-refusal={view.refusal}>{p.refusals[view.refusal]}</span></>}
+      </p>
+      {!view.scopeComplete && <p className="note" role="note" data-testid="plan-incomplete">{p.incomplete}</p>}
+      <p className="note">{c.reasoning.approvalNote}</p>
+      {view.tasks.length > 0 && (
+        <>
+          <p data-testid="plan-next" data-next={view.next ?? ''}>
+            {view.next === null ? p.noNext : <>{p.next}: <Val v={view.next} /></>}
+          </p>
+          {view.parallel.length > 0 && (
+            <p className="note" data-testid="plan-parallel">{p.parallel}: {view.parallel.map((k, i) => <span key={k}>{i > 0 && ', '}<Val v={k} /></span>)}</p>
+          )}
+          <div className="table-scroll">
+            <table className="data-table">
+              <caption>{p.caption} ({p.scope} <Val v={view.scope} />)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{c.reasoning.task}</th>
+                  <th scope="col">{c.reasoning.state}</th>
+                  <th scope="col">{p.blockedBy}</th>
+                  <th scope="col">{p.why}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.tasks.map((t) => (
+                  <tr key={t.key} data-plan-task={t.key} data-state={t.state}>
+                    <th scope="row"><Val v={t.key} /> <span className="note"><Val v={t.sourceRef} /></span></th>
+                    <td data-dim="state">{c.states[t.state]}</td>
+                    <td>
+                      {!t.dependenciesKnown ? (
+                        <span data-testid="plan-not-read">{p.notRead}</span>
+                      ) : t.dependencies.length === 0 ? (
+                        p.noBlockers
+                      ) : (
+                        <ul className="plain-list">
+                          {t.dependencies.map((d) => (
+                            <li key={d.key} data-dependency={d.key} data-outcome={d.outcome}><Val v={d.key} />: {p.outcomes[d.outcome]}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td>
+                      <Val v={t.lifecycle} />
+                      {t.supporting > 0 && <span className="note"> · {p.mentions}: <Val v={String(t.supporting)} /></span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function LivePlanPanel({ c, projectId, scope }: { readonly c: ShadowCopy; readonly projectId: string | null; readonly scope: string | null }) {
+  const ready = projectId !== null && scope !== null;
+  const read = useLiveRead(ready ? (signal) => readCognitionPlan(projectId, scope, signal) : null, `plan:${projectId ?? ''}:${scope ?? ''}`);
+  const view = read?.status === 'ok' ? readLivePlan(read.body) : null;
+  const p = c.live.plan;
+  return (
+    <Panel id="shadow-plan" title={p.title} testId="shadow-plan" live>
+      <p className="note"><LiveMark testId="shadow-plan-live-mark" /></p>
+      {projectId === null ? (
+        <StateBlock kind="unknown" title={c.live.noProject.title} body={c.live.noProject.body} />
+      ) : scope === null ? (
+        <StateBlock kind="unknown" title={p.noScope.title} body={p.noScope.body} />
+      ) : !read || read.status === 'loading' ? (
+        <LiveState state="loading" />
+      ) : read.status === 'failed' ? (
+        <LiveState state={read.failure} />
+      ) : view?.kind !== 'ok' ? (
+        <StateBlock kind="unknown" title={p.invalid.title} body={p.invalid.body} />
+      ) : (
+        <LivePlanBody c={c} view={view} />
+      )}
+    </Panel>
+  );
+}
+
+/** Live mode: search for `?project=` and `?q=`, and (BACK-156 C4) the live plan for `?project=` and `?scope=`. Never mixed with the fixture. */
 function LiveShadow({ c }: { readonly c: ShadowCopy }) {
   const search = typeof window === 'undefined' ? '' : window.location.search;
   const projectId = projectIdFrom(search);
   const queries = searchQueriesFrom(search);
+  const scope = planScopeFrom(search);
   const ready = projectId !== null && queries.length > 0;
   const read = useLiveRead(ready ? (signal) => readCognitionSearches(projectId, queries, signal) : null, `shadow:${projectId ?? ''}:${queries.join('\u0000')}`);
   const view = read?.status === 'ok' ? readLiveSearches(read.body) : null;
@@ -141,9 +230,7 @@ function LiveShadow({ c }: { readonly c: ShadowCopy }) {
       ) : (
         <SearchPanel c={c} searches={view.searches} />
       )}
-      <Panel id="shadow-reasoning" title={c.reasoning.title} testId="shadow-reasoning">
-        <p className="note" data-testid="shadow-reasoning-not-live">{c.live.reasoning}</p>
-      </Panel>
+      <LivePlanPanel c={c} projectId={projectId} scope={scope} />
     </>
   );
 }
