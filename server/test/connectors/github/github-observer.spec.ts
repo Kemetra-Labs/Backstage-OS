@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { clip, observeRepository, REPO_REF } from '../../../src/connectors/github/github.observer';
 import { GitHubTokenError, GitHubTransportFailure, type GitHubResponse } from '../../../src/connectors/github/github.transport';
 import type { ObservationInput } from '../../../src/evidence/evidence.repository';
-import { happyScript, OWNER_REPO, REPO_ID, ok, repoBody, ScriptedTransport, type Script } from './github.fixture';
+import { checkRunsBody, happyScript, HEAD_SHA, OWNER_REPO, REPO_ID, ok, repoBody, reviewsBody, ScriptedTransport, type Script } from './github.fixture';
 
 const sourceId = randomUUID();
 const now = new Date('2026-11-25T12:00:00Z');
@@ -20,13 +20,15 @@ const status = (code: number, headers: Record<string, string> = {}): GitHubRespo
 describe('a reachable repository', () => {
   it('returns one repository, one pull request and one issue as ok Observations dated at the read', async () => {
     const items = await run(happyScript()).result;
-    expect(items.map((i) => i.payload['kind'])).toEqual(['repository', 'list_page', 'pull_request', 'list_page', 'issue']);
+    expect(items.map((i) => i.payload['kind'])).toEqual(['repository', 'list_page', 'pull_request', 'pr_checks', 'pr_reviews', 'list_page', 'issue']);
     expect(items.every((i) => i.type === 'Observation' && i.state === 'ok' && i.sourceId === sourceId)).toBe(true);
     expect(items.every((i) => i.observedAt.getTime() === now.getTime())).toBe(true);
     expect(items.map((i) => i.sourceRef)).toEqual([
       `github:${OWNER_REPO}`,
       `github:${OWNER_REPO}#pulls`,
       `github:${OWNER_REPO}#pull/12`,
+      `github:${OWNER_REPO}#pull/12/checks`,
+      `github:${OWNER_REPO}#pull/12/reviews`,
       `github:${OWNER_REPO}#issues`,
       `github:${OWNER_REPO}#issue/7`,
     ]);
@@ -37,6 +39,7 @@ describe('a reachable repository', () => {
       textClipped: false,
       state: 'open',
       draft: false,
+      headSha: HEAD_SHA,
       updatedAt: '2026-11-24T08:00:00.000Z',
       url: 'https://github.com/Kemetra-Labs/Backstage-OS/pull/12',
     });
@@ -61,13 +64,15 @@ describe('a reachable repository', () => {
     expect(transport.calls).toEqual([
       `/repos/${OWNER_REPO}`,
       `/repos/${OWNER_REPO}/pulls?state=open&sort=updated&direction=desc&per_page=20`,
+      `/repos/${OWNER_REPO}/commits/${HEAD_SHA}/check-runs?per_page=100`,
+      `/repos/${OWNER_REPO}/pulls/12/reviews?per_page=100`,
       `/repos/${OWNER_REPO}/issues?state=open&sort=updated&direction=desc&per_page=20`,
     ]);
   });
 
   it('stores no personal or free-text fields (X04): no body, login, email, avatar or description', async () => {
     const text = JSON.stringify((await run(happyScript()).result).map((i) => i.payload));
-    for (const banned of ['body', 'octo-person', 'person@example.com', 'avatar', 'login', 'email', 'Private description', 'assignee', 'user']) {
+    for (const banned of ['body', 'octo-person', 'person@example.com', 'avatar', 'login', 'email', 'Private description', 'assignee', 'user', 'build-secret-name', 'ci.example', 'LGTM', 'github-actions']) {
       expect(text).not.toContain(banned);
     }
   });

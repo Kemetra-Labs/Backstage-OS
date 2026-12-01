@@ -3,8 +3,9 @@
 //
 // Rules (docs/planning/BACK-52/real-transport-plan.md section 3):
 // - GET only, to one fixed base. The base is a constant, never configuration.
-// - Only the three paths the observer reads are allowed: `/repos/<approved owner/repo>` and its `/pulls` and `/issues`
-//   list paths (a query is fine on the lists, not on the root). The path is normalised the
+// - Only the paths the observer reads are allowed: `/repos/<approved owner/repo>`, its `/pulls` and `/issues` list paths,
+//   and (BACK-143) `/commits/<40-hex sha>/check-runs` and `/pulls/<number>/reviews` (a query is fine on all but the root;
+//   a bare `/pulls/<n>` or `/commits/<sha>` is not allowed). The path is normalised the
 //   way fetch would normalise it BEFORE it is checked, so `..`, `%2e%2e`, `//host` and absolute URLs cannot escape.
 //   A path that fails is a programming error and throws before any request.
 // - Redirects are never followed (`redirect: 'manual'`): a 3xx is returned as the answer, so the observer records
@@ -50,6 +51,9 @@ export function standardHeaders(): Record<string, string> {
   return { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': GITHUB_API_VERSION, 'User-Agent': GITHUB_USER_AGENT };
 }
 
+/** BACK-143: a commit's check runs (lower-case 40-hex sha only) and a pull request's reviews (plain positive number only). */
+const DETAIL_PATH = /^\/(?:commits\/[0-9a-f]{40}\/check-runs|pulls\/[1-9][0-9]{0,9}\/reviews)$/;
+
 /** The path normalised exactly as fetch would send it, or throws GitHubPathError. */
 function allowedUrl(path: unknown, repo: string): string {
   if (typeof path !== 'string' || !path.startsWith('/') || /[\\\s\u0000-\u001f]/.test(path) || /%2f|%5c/i.test(path)) throw new GitHubPathError();
@@ -60,7 +64,11 @@ function allowedUrl(path: unknown, repo: string): string {
     throw new GitHubPathError();
   }
   const root = `/repos/${repo}`;
-  const inside = url.pathname === root || url.pathname === `${root}/pulls` || url.pathname === `${root}/issues`;
+  const inside =
+    url.pathname === root ||
+    url.pathname === `${root}/pulls` ||
+    url.pathname === `${root}/issues` ||
+    (url.pathname.startsWith(`${root}/`) && DETAIL_PATH.test(url.pathname.slice(root.length)));
   // `?x=1` directly on the repository root is not one of the paths the observer uses.
   const rootWithQuery = url.pathname === root && path.slice(root.length) !== '';
   if (url.origin !== GITHUB_API_BASE || url.hash !== '' || !inside || rootWithQuery) throw new GitHubPathError();

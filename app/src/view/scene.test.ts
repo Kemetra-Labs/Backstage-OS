@@ -67,6 +67,15 @@ describe('unknown, stale and down: never healthy', () => {
     expect(scene.entities.every((e) => e.state === 'stale' && e.health === 'unknown')).toBe(true);
   });
 
+  it('BACK-143: a current read carries check and review counts; a stale read does not show them as current', () => {
+    const current = prs(reviewScene(reviewRoomView(), 'owner')).find((p) => p.number === 12)!;
+    expect(current.checks).toMatchObject({ read: true, passed: 3 });
+    expect(current.reviews).toMatchObject({ read: true, approved: 1 });
+    const stale = prs(reviewScene(reviewRoomViewFor('?github=stale'), 'owner'));
+    expect(stale.length).toBeGreaterThan(0);
+    for (const p of stale) expect([p.checks, p.reviews]).toEqual([{ read: false, reason: null }, { read: false, reason: null }]);
+  });
+
   it('down: sources are down with their reason, no pull request, counts not read', () => {
     const scene = reviewScene(reviewRoomViewFor('?github=error'), 'owner');
     expect(sourcesOf(scene).map((s) => [s.state, s.failure])).toEqual([['down', 'network'], ['down', 'network']]);

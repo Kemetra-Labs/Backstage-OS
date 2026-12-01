@@ -6,6 +6,7 @@ import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
 import { hostCopy } from '../../i18n/host';
 import type { PrEntity } from '../../view/scene';
+import type { ChecksView, ReviewsView } from '../../view/githubReadView';
 
 interface Props {
   readonly pr: PrEntity | undefined;
@@ -13,17 +14,44 @@ interface Props {
   readonly asked: boolean;
 }
 
-const UNOBSERVED = ['review', 'checks', 'diff', 'commits', 'author'] as const;
+const UNOBSERVED = ['diff', 'commits', 'author'] as const;
 
 /**
  * The room's inspector (BACK-121): the selected pull request's read facts, its review verdict inside the one BACK-181 evidence
- * presentation (HealthTriad; unknown, since no review or check was read), and the fields the evidence does not hold, each "not read".
+ * presentation (HealthTriad; always unknown: counts are read facts, not a health verdict), the head commit's check runs and the
+ * reviews (BACK-143, counts as the read gave them, "not read" when there is none), and the fields the evidence does not hold.
  */
 export function ReviewInspector({ pr, asked }: Props) {
   const { lang, persona, copy } = useApp();
   const pc = hostCopy('PORTFOLIO_COPY', lang);
   const r = pc.review;
   const notRead = pc.fields.notRead;
+  const d = r.detail;
+  const why = (reason: keyof typeof d.notRead | null) => (reason === null ? notRead : d.notRead[reason]);
+
+  const checks = (c: ChecksView) => {
+    if (!c.read) return <dd data-checks="not_read">{why(c.reason)}</dd>;
+    return (
+      <dd data-checks="read" data-complete={c.complete}>
+        <Text s={c.returned === 0 ? d.checks.none : d.checks.summary(c.passed, c.failed, c.pending, c.skipped, c.cancelled, c.other)} />
+        {!c.complete && <><br /><Text s={d.checks.lowerBound(c.returned, c.total)} /></>}
+        {c.commit && <><br /><Text s={d.commit(c.commit)} /></>}
+        <br /><span className="note">{d.checks.scope}</span>
+      </dd>
+    );
+  };
+  const reviews = (v: ReviewsView) => {
+    if (!v.read) return <dd data-reviews="not_read">{why(v.reason)}</dd>;
+    const none = v.approved + v.changesRequested + v.dismissed + v.commented === 0;
+    return (
+      <dd data-reviews="read" data-complete={v.complete}>
+        <Text s={none ? d.reviews.none : d.reviews.summary(v.approved, v.changesRequested, v.dismissed, v.commented)} />
+        {v.approved + v.changesRequested > 0 && <><br /><Text s={d.reviews.outdated(v.outdated)} /></>}
+        {!v.complete && <><br /><Text s={d.reviews.lowerBound(v.returned)} /></>}
+        <br /><span className="note">{d.reviews.scope}</span>
+      </dd>
+    );
+  };
 
   return (
     <Panel id="rv-inspector" title={r.inspectorTitle} testId="review-inspector">
@@ -49,6 +77,8 @@ export function ReviewInspector({ pr, asked }: Props) {
           <p className="note">{r.verdictNote}</p>
           <h4>{r.unobservedTitle}</h4>
           <dl className="kv rv-unobserved">
+            <div data-detail="reviews"><dt>{r.unobserved.review}</dt>{reviews(pr.reviews)}</div>
+            <div data-detail="checks"><dt>{r.unobserved.checks}</dt>{checks(pr.checks)}</div>
             {UNOBSERVED.map((k) => (
               <div key={k} data-unobserved={k}>
                 <dt>{r.unobserved[k]}</dt>

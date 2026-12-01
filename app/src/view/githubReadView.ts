@@ -3,7 +3,7 @@
 // server/test/portfolio/portfolio-parity.spec.ts keeps equal to what the server's read model produces. In live mode
 // (BACK-51 P1, VITE_KAWALYS_LIVE=1) the caller passes the body live/reads.ts fetched, with origin 'live' and the real
 // clock. This file makes no request (src/live/live.guard.test.ts). Pure: the clock is passed in, never read here.
-import { parsePortfolio, toPortfolio, GITHUB_TTL_SECONDS, type ApiSource } from '../api/portfolio';
+import { parsePortfolio, toPortfolio, GITHUB_TTL_SECONDS, type ApiSource, type ParsedChecks, type ParsedDetail, type ParsedReviews } from '../api/portfolio';
 import { countDisplay, freshnessOf, isInertLink, resolveLabel, type CountView } from '../contract/rules';
 import type { DisplayLabel, EvidenceReference } from '../contract/types';
 import RESPONSE from '../fixture/portfolio-response.json';
@@ -177,6 +177,29 @@ const PROJECT_BODY = { projects: [PROJECT] };
 
 export type DraftState = 'draft' | 'ready' | 'unknown';
 
+/**
+ * BACK-143: why a check or review read gave no counts, in the room's own terms. Never a verdict. A pull request with no record in
+ * the read has reason null (plain "not read").
+ */
+export type DetailReason = 'refused' | 'rate_limited' | 'unavailable' | 'not_attempted' | 'no_head_commit';
+export type DetailView<T> = ({ readonly read: true } & T) | { readonly read: false; readonly reason: DetailReason | null };
+export type ChecksView = DetailView<Omit<ParsedChecks, 'headSha'> & { readonly commit: string | null }>;
+export type ReviewsView = DetailView<Omit<ParsedReviews, 'headSha'> & { readonly commit: string | null }>;
+
+const NOT_READ: { readonly read: false; readonly reason: null } = { read: false, reason: null };
+
+function reasonOf(reason: string | null): DetailReason {
+  return reason === 'denied' || reason === 'not_visible' ? 'refused' : reason === 'rate_limited' ? 'rate_limited' : reason === 'not_attempted' ? 'not_attempted' : reason === 'no_head_commit' ? 'no_head_commit' : 'unavailable';
+}
+
+/** Counts only from an `ok` read; any other state keeps its reason and no counts. Nothing here is a verdict. */
+function detailView<T extends { headSha: string | null }>(d: ParsedDetail<T> | null): DetailView<Omit<T, 'headSha'> & { commit: string | null }> {
+  if (d === null) return NOT_READ;
+  if (d.state !== 'ok') return { read: false, reason: reasonOf(d.reason) };
+  const { headSha, state: _state, ...rest } = d;
+  return { read: true, ...rest, commit: headSha === null ? null : headSha.slice(0, 7) } as DetailView<Omit<T, 'headSha'> & { commit: string | null }>;
+}
+
 export interface ReviewPr {
   readonly id: string;
   readonly sourceId: string;
@@ -189,10 +212,13 @@ export interface ReviewPr {
   readonly idleMinutes: number | null;
   /** The pull request record's own truth label (observed for a usable read). */
   readonly record: DisplayLabel;
-  /** BACK-181 evidence for the review verdict. No review or check was read, so the verdict is unknown by construction. */
+  /** BACK-181 evidence for the review verdict. Checks and reviews are shown beside it as read facts, so the verdict stays unknown by construction. */
   readonly triad: Triad;
   /** A followable GitHub link, only for a live (non-synthetic) read; null otherwise. */
   readonly link: string | null;
+  /** BACK-143: the head commit's check runs and the reviews, as the latest read gave them. Facts, not a verdict. */
+  readonly checks: ChecksView;
+  readonly reviews: ReviewsView;
   /** BACK-122: who may read the record behind this pull request, copied from its evidence. The scene model scopes on it. */
   readonly visibility: EvidenceReference['visibility'];
 }
@@ -243,9 +269,11 @@ export function reviewRoomView(body: unknown = PROJECT_BODY, now: Date = FIXTURE
         open: item.state === null ? null : item.state === 'open',
         idleMinutes: idle(item.updatedAt, ps.lastReadAt),
         record: resolveLabel(ref),
-        // Health is claimed unknown: no review, check or diff was read, so there is nothing a verdict could rest on.
+        // Health is claimed unknown: counts of check runs and reviews are read facts, not a component's health, and no diff was read.
         triad: triadOf({ connectivity: s.authority.connectivity, freshness: ref.freshness, health: 'unknown', basis: [ref] }),
         link: url && !isInertLink(url, synthetic) ? url : null,
+        checks: detailView(item.checks),
+        reviews: detailView(item.reviews),
         visibility: ref.visibility,
       }];
     });

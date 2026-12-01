@@ -13,7 +13,7 @@
 // reduced by the number withheld, keeping the count's kind; nothing carries a position or index, so removal leaves no gap.
 import type { CountView } from '../contract/rules';
 import type { DisplayLabel, Health, Persona } from '../contract/types';
-import type { DraftState, FailureReason, GitHubPanelState, ReadStatus, ReviewRoomView, ReviewSource } from './githubReadView';
+import type { ChecksView, DraftState, FailureReason, GitHubPanelState, ReadStatus, ReviewRoomView, ReviewsView, ReviewSource } from './githubReadView';
 import type { Triad } from './world';
 import { isWithheld } from './authorize';
 
@@ -52,6 +52,9 @@ export interface PrEntity {
   /** BACK-181 evidence: source, freshness, health and confidence, as triadOf resolved them. */
   readonly triad: Triad;
   readonly link: string | null;
+  /** BACK-143: read facts about the head commit's check runs and the reviews. Present only for a current read: otherwise not read. */
+  readonly checks: ChecksView;
+  readonly reviews: ReviewsView;
   readonly state: EntityState;
   readonly health: Health;
 }
@@ -128,6 +131,8 @@ function mapSource({ row, prs }: ReviewSource): { entities: SceneEntity[]; relat
     const state = prState(p.triad);
     // Only a current read can carry a verdict; anything else is unknown, whatever the input says, in the triad a renderer draws too.
     const triad: Triad = state === 'current' ? p.triad : { ...p.triad, health: 'unknown', basis: 'unknown' };
+    // Counts from a stale or unreachable read are not shown as if current: they are not read, like the verdict above.
+    const unread = { read: false, reason: null } as const;
     return {
       kind: 'pr',
       id: prEntityId(p.sourceId, p.number),
@@ -140,6 +145,8 @@ function mapSource({ row, prs }: ReviewSource): { entities: SceneEntity[]; relat
       record: p.record,
       triad,
       link: p.link,
+      checks: state === 'current' ? p.checks : unread,
+      reviews: state === 'current' ? p.reviews : unread,
       state,
       health: triad.health,
     };

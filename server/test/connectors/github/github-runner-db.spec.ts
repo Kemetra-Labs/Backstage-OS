@@ -83,11 +83,11 @@ describe('refreshSource', () => {
   it('reads the approved repository and ingests the observations, readable through the evidence list', async () => {
     const f = await fresh();
     const { spy, targets, result } = run(f);
-    expect(await result).toEqual({ status: 'ingested', count: 5 });
+    expect(await result).toEqual({ status: 'ingested', count: 7 });
     expect(targets).toEqual([{ repo: OWNER_REPO, repositoryId: REPO_ID, beforeSend: expect.any(Function) }]);
-    expect(spy.calls).toHaveLength(3);
+    expect(spy.calls).toHaveLength(5); // repository, pulls, check runs, reviews, issues
     const listed = await repo.list(f.ws, owner, { sourceId: f.sourceId });
-    expect(listed.map((e) => e.sourceRef)).toEqual(expect.arrayContaining([`github:${OWNER_REPO}`, `github:${OWNER_REPO}#pull/12`, `github:${OWNER_REPO}#issue/7`]));
+    expect(listed.map((e) => e.sourceRef)).toEqual(expect.arrayContaining([`github:${OWNER_REPO}`, `github:${OWNER_REPO}#pull/12`, `github:${OWNER_REPO}#pull/12/checks`, `github:${OWNER_REPO}#pull/12/reviews`, `github:${OWNER_REPO}#issue/7`]));
     expect(listed.find((e) => e.sourceRef === `github:${OWNER_REPO}`)!.payload).toMatchObject({ kind: 'repository', repositoryId: REPO_ID });
   });
 
@@ -116,7 +116,7 @@ describe('refreshSource', () => {
   it('a revoke that lands after the last call but before the write still stores nothing', async () => {
     const f = await fresh();
     const spy = new Spy(async (n) => {
-      if (n === 3) await repo.disconnectSource(f.ws, owner, f.sourceId);
+      if (n === 5) await repo.disconnectSource(f.ws, owner, f.sourceId);
     });
     const { result } = run(f, { spy });
     expect(await result).toEqual({ status: 'revoked_mid_run' });
@@ -231,13 +231,13 @@ describe('no secret leaks anywhere (real fetch transport and token provider over
     const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem }, f.fetch, now);
     const fr = await fresh();
     const result = await refreshSource({ repo, policy: approved(), workspaceId: fr.ws, actor: owner, sourceId: fr.sourceId, makeTransport, now });
-    expect(result).toEqual({ status: 'ingested', count: 5 });
-    // One mint (down-scoped to the pinned id), then three GETs that carried the token.
+    expect(result).toEqual({ status: 'ingested', count: 7 });
+    // One mint (down-scoped to the pinned id), then five GETs that carried the token.
     const mints = f.calls.filter((c) => c.url.includes('/access_tokens'));
     expect(mints).toHaveLength(1);
     expect(mints[0]!.init.body).toContain(`"repository_ids":[${REPO_ID}]`);
     const gets = f.calls.filter((c) => c.init.method === 'GET');
-    expect(gets).toHaveLength(3);
+    expect(gets).toHaveLength(5);
     expect(gets.every((c) => (c.init.headers as Record<string, string>)['Authorization'] === `Bearer ${FAKE_TOKEN}`)).toBe(true);
     const everything = (await everythingStored()) + captured.join('\n');
     const keyBody = key.pem.split('\n').filter((l) => l && !l.startsWith('-----'))[0]!;

@@ -167,3 +167,88 @@ describe('time without an update, in words', () => {
     expect(hostCopy('PORTFOLIO_COPY', 'en').review.idle(7 * 24 * 60)).toBe('{7} d without an update');
   });
 });
+
+// ---- BACK-143: check runs and reviews --------------------------------------------------------------------------------
+describe('check runs and reviews (BACK-143)', () => {
+  const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
+  const checks = (over: Record<string, unknown> = {}) => ({ state: 'ok', headSha: SHA, total: 5, returned: 5, complete: true, passed: 3, failed: 0, pending: 1, skipped: 1, cancelled: 0, other: 0, ...over });
+  const reviews = (over: Record<string, unknown> = {}) => ({ state: 'ok', headSha: SHA, returned: 3, complete: true, approved: 1, changesRequested: 0, dismissed: 0, commented: 1, outdated: 0, ...over });
+  const one = (over: Record<string, unknown>) => prs(reviewRoomView(body([src({ items: [pr(1, over)] })])))[0]!;
+
+  it('the synthetic project shows PR 12 with counts, PR 14 with a refused check read, and every other pull request as not read', () => {
+    const v = reviewRoomView();
+    const p12 = findPr(v, SRC_A, 12)!;
+    const p14 = findPr(v, SRC_A, 14)!;
+    expect(p12.checks).toMatchObject({ read: true, passed: 3, pending: 1, skipped: 1, failed: 0, complete: true, commit: 'fffffff' });
+    expect(p12.reviews).toMatchObject({ read: true, approved: 1, commented: 1, outdated: 0 });
+    expect(p14.checks).toEqual({ read: false, reason: 'refused' });
+    expect(p14.reviews).toMatchObject({ read: true, approved: 0, returned: 0 });
+    for (const p of v.sources[1]!.prs) expect([p.checks, p.reviews]).toEqual([{ read: false, reason: null }, { read: false, reason: null }]);
+  });
+
+  it('keeps the counts as read and the short commit; nothing is added up into "passed"', () => {
+    const p = one({ checks: checks(), reviews: reviews() });
+    expect(p.checks).toEqual({ read: true, commit: 'abcdef0', total: 5, returned: 5, complete: true, passed: 3, failed: 0, pending: 1, skipped: 1, cancelled: 0, other: 0 });
+    expect(p.reviews).toEqual({ read: true, commit: 'abcdef0', returned: 3, complete: true, approved: 1, changesRequested: 0, dismissed: 0, commented: 1, outdated: 0 });
+  });
+
+  it('a record that is absent is plain not read; a lower bound stays a lower bound', () => {
+    expect(one({}).checks).toEqual({ read: false, reason: null });
+    expect(one({ checks: checks({ total: 130, returned: 100, passed: 100, pending: 0, skipped: 0, complete: false }) }).checks).toMatchObject({ read: true, complete: false, total: 130 });
+  });
+
+  it.each([
+    ['denied', 'denied', 'refused'],
+    ['unknown', 'not_visible', 'refused'],
+    ['unknown', 'rate_limited', 'rate_limited'],
+    ['unknown', 'not_attempted', 'not_attempted'],
+    ['unknown', 'no_head_commit', 'no_head_commit'],
+    ['unknown', 'timeout', 'unavailable'],
+    ['unknown', 'unavailable', 'unavailable'],
+    ['error', 'transport_error', 'unavailable'],
+    ['error', 'malformed', 'unavailable'],
+    ['error', null, 'unavailable'],
+  ])('a %s read with reason %s shows as not read (%s), with no counts', (state, reason, shown) => {
+    const p = one({ checks: { state, reason }, reviews: { state, reason } });
+    expect(p.checks).toEqual({ read: false, reason: shown });
+    expect(p.reviews).toEqual({ read: false, reason: shown });
+  });
+
+  it.each([
+    ['counts that do not add up', checks({ passed: 4 })],
+    ['a page larger than the total', checks({ total: 2 })],
+    ['complete that contradicts the counts', checks({ complete: false })],
+    ['a negative count', checks({ failed: -1 })],
+    ['a fractional count', checks({ passed: 2.5 })],
+    ['a sha that is not a commit id', checks({ headSha: 'main' })],
+    ['no state', { total: 1 }],
+    ['an unknown state', { state: 'healthy' }],
+    ['not an object', 'ok'],
+  ])('%s is not read, never counts', (_name, bad) => {
+    expect(one({ checks: bad }).checks).toEqual({ read: false, reason: 'unavailable' });
+  });
+
+  it.each([
+    ['reviewers that outnumber the reviews', reviews({ returned: 1 })],
+    ['outdated above the standing verdicts', reviews({ outdated: 5 })],
+    ['a missing count', reviews({ approved: undefined })],
+  ])('%s is not read, never counts', (_name, bad) => {
+    expect(one({ reviews: bad }).reviews).toEqual({ read: false, reason: 'unavailable' });
+  });
+
+  it('an unknown head commit keeps the counts but says so (outdated null, no commit)', () => {
+    const p = one({ reviews: reviews({ headSha: null, outdated: null }) });
+    expect(p.reviews).toMatchObject({ read: true, commit: null, outdated: null });
+  });
+
+  it('green checks and approvals never make the verdict healthy: it stays unknown', () => {
+    const p = one({ checks: checks({ passed: 5, pending: 0, skipped: 0 }), reviews: reviews({ approved: 3, commented: 0, returned: 3 }) });
+    expect(p.triad.health).toBe('unknown');
+    expect(healths(reviewRoomView())).not.toContain('healthy');
+  });
+
+  it('an issue never carries them', () => {
+    const v = reviewRoomView(body([src({ items: [{ evidenceId: 'e-i', kind: 'issue', number: 7, title: 'x', state: 'open', updatedAt: '2026-11-25T08:00:00.000Z', url: null, checks: checks(), reviews: reviews() }] })]));
+    expect(prs(v)).toEqual([]);
+  });
+});

@@ -86,6 +86,26 @@ export interface ReviewCopy {
   readonly verdictNote: string;
   readonly unobservedTitle: string;
   readonly unobserved: Readonly<Record<'review' | 'checks' | 'diff' | 'commits' | 'author', string>>;
+  /** BACK-143: the head commit's check runs and the reviews, as read facts. Counts are never a verdict and never "healthy". */
+  readonly detail: {
+    /** Why a read gave no counts; a pull request with no record at all just says "not read". */
+    readonly notRead: Readonly<Record<'refused' | 'rate_limited' | 'unavailable' | 'not_attempted' | 'no_head_commit', string>>;
+    readonly commit: (sha: string) => string;
+    readonly checks: {
+      readonly none: string;
+      /** Only the non-zero buckets are listed. */
+      readonly summary: (passed: number, failed: number, pending: number, skipped: number, cancelled: number, other: number) => string;
+      readonly lowerBound: (returned: number, total: number) => string;
+      readonly scope: string;
+    };
+    readonly reviews: {
+      readonly none: string;
+      readonly summary: (approved: number, changesRequested: number, dismissed: number, commented: number) => string;
+      readonly outdated: (n: number | null) => string;
+      readonly lowerBound: (returned: number) => string;
+      readonly scope: string;
+    };
+  };
   /** BACK-123 (VIE-05): opt-in reversible WebGL2 scene copy. */
   readonly scene: {
     readonly switchLabel: string;
@@ -259,9 +279,36 @@ const en: PortfolioCopy = {
     noLink: 'No link: demo data is never followable',
     viewOnGitHub: 'View on {GitHub}',
     verdictTitle: 'Review verdict and its evidence',
-    verdictNote: 'No review or check was read, so the verdict stays unknown.',
-    unobservedTitle: 'Not in the evidence',
+    verdictNote: 'Check runs and reviews are shown below as read facts, not as a health verdict, so the verdict stays unknown.',
+    unobservedTitle: 'Checks, reviews and what was not read',
     unobserved: { review: 'Review status', checks: 'Checks', diff: 'Diff', commits: 'Commits', author: 'Author' },
+    detail: {
+      notRead: {
+        refused: 'Not read: the source refused this read',
+        rate_limited: 'Not read: the source rate limit was reached',
+        unavailable: 'Not read: source unavailable',
+        not_attempted: 'Not read: skipped in this run after an earlier failure',
+        no_head_commit: 'Not read: the head commit is unknown',
+      },
+      commit: (sha) => `Commit {${sha}}`,
+      checks: {
+        none: 'No check runs reported for this commit',
+        summary: (passed, failed, pending, skipped, cancelled, other) =>
+          [[passed, 'passed'], [failed, 'failed'], [pending, 'pending'], [skipped, 'skipped or neutral'], [cancelled, 'cancelled'], [other, 'other']]
+            .filter(([n]) => n !== 0).map(([n, w]) => `{${n}} ${w}`).join(', '),
+        lowerBound: (returned, total) => `Lower bound: {${returned}} of {${total}} check runs read`,
+        scope: 'Check runs only. Commit statuses and required-check rules are not read.',
+      },
+      reviews: {
+        none: 'No reviews submitted',
+        summary: (approved, changesRequested, dismissed, commented) =>
+          [[approved, 'approved'], [changesRequested, 'requested changes'], [dismissed, 'dismissed'], [commented, 'comment only']]
+            .filter(([n]) => n !== 0).map(([n, w]) => `{${n}} ${w}`).join(', '),
+        outdated: (n) => (n === null ? 'Whether verdicts match the head commit is unknown' : n === 0 ? 'All verdicts are on the head commit' : `{${n}} given on an older commit`),
+        lowerBound: (returned) => `Lower bound: the first {${returned}} reviews were read`,
+        scope: 'Reviewer verdicts only. Required-review rules and mergeability are not read.',
+      },
+    },
     scene: {
       switchLabel: 'Room view',
       modeDom: 'List',
@@ -472,9 +519,36 @@ const ar: PortfolioCopy = {
     noLink: 'لا رابط: البيانات التجريبية لا تُفتح أبدًا',
     viewOnGitHub: 'عرض على {GitHub}',
     verdictTitle: 'حكم المراجعة وأدلته',
-    verdictNote: 'لم تُقرأ أي مراجعة أو فحص، فيبقى الحكم غير معروف.',
-    unobservedTitle: 'غير موجود في الأدلة',
+    verdictNote: 'تُعرض تشغيلات الفحص والمراجعات أدناه كحقائق مقروءة، لا كحكم على السلامة، فيبقى الحكم غير معروف.',
+    unobservedTitle: 'الفحوص والمراجعات وما لم يُقرأ',
     unobserved: { review: 'حالة المراجعة', checks: 'الفحوص', diff: 'الفروق', commits: 'الإيداعات', author: 'المؤلف' },
+    detail: {
+      notRead: {
+        refused: 'غير مقروء: رفض المصدر هذه القراءة',
+        rate_limited: 'غير مقروء: بلغ المصدر حد الطلبات',
+        unavailable: 'غير مقروء: المصدر غير متاح',
+        not_attempted: 'غير مقروء: تُخطّيت في هذه الدورة بعد إخفاق سابق',
+        no_head_commit: 'غير مقروء: إيداع الرأس غير معروف',
+      },
+      commit: (sha) => `الإيداع {${sha}}`,
+      checks: {
+        none: 'لم يُبلَّغ عن أي تشغيل فحص لهذا الإيداع',
+        summary: (passed, failed, pending, skipped, cancelled, other) =>
+          [[passed, 'ناجح'], [failed, 'فاشل'], [pending, 'قيد التنفيذ'], [skipped, 'متجاوَز أو محايد'], [cancelled, 'ملغى'], [other, 'أخرى']]
+            .filter(([n]) => n !== 0).map(([n, w]) => `{${n}} ${w}`).join('، '),
+        lowerBound: (returned, total) => `حدّ أدنى: قُرئ {${returned}} من {${total}} تشغيل فحص`,
+        scope: 'تشغيلات الفحص فقط. حالات الإيداع وقواعد الفحوص المطلوبة غير مقروءة.',
+      },
+      reviews: {
+        none: 'لم تُقدَّم أي مراجعة',
+        summary: (approved, changesRequested, dismissed, commented) =>
+          [[approved, 'موافقة'], [changesRequested, 'طلب تغييرات'], [dismissed, 'مُسقَطة'], [commented, 'تعليق فقط']]
+            .filter(([n]) => n !== 0).map(([n, w]) => `{${n}} ${w}`).join('، '),
+        outdated: (n) => (n === null ? 'لا يُعرف هل تطابق الأحكام إيداع الرأس' : n === 0 ? 'كل الأحكام على إيداع الرأس' : `{${n}} على إيداع أقدم`),
+        lowerBound: (returned) => `حدّ أدنى: قُرئت أول {${returned}} مراجعة`,
+        scope: 'أحكام المراجعين فقط. قواعد المراجعة المطلوبة وإمكانية الدمج غير مقروءة.',
+      },
+    },
     scene: {
       switchLabel: 'عرض الغرفة',
       modeDom: 'القائمة',

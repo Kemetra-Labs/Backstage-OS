@@ -31,7 +31,12 @@ test('the real server serves the observed PR into the room, source-linked, with 
   const inspector = page.getByTestId('review-inspector');
   await expect(inspector.locator(`a[href="https://github.com/example-org/demo-storefront/pull/${seed.prNumber}"]`)).toBeVisible();
   await expect(inspector.locator('[data-health]')).toHaveAttribute('data-health', 'unknown');
-  await expect(inspector.locator('[data-unobserved]')).toHaveCount(5);
+  await expect(inspector.locator('[data-unobserved]')).toHaveCount(3);
+  // BACK-143: the observer's check-run and review reads reached the room as counts. Two passed is not "all passed": one is still
+  // running and one was skipped. Neither the approval nor the passes make the verdict healthy.
+  await expect(inspector.locator('[data-checks="read"]')).toContainText('2 passed, 1 pending, 1 skipped or neutral');
+  await expect(inspector.locator('[data-reviews="read"]')).toContainText('1 approved, 1 requested changes');
+  await expect(inspector.locator('[data-reviews="read"]')).toContainText('1 given on an older commit');
   await expect(page.locator('main [data-health="healthy"]')).toHaveCount(0);
 
   expect(calls.filter((c) => !c.startsWith('GET '))).toEqual(expect.not.arrayContaining([expect.stringMatching(/^(PUT|PATCH|DELETE) /)]));
@@ -62,4 +67,7 @@ test('revoking the source grant makes the room fail closed, and it stays closed 
   await expect(page.getByTestId('review-pr')).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText('Synthetic owner pull request');
   await expect(page.locator('main [data-health="healthy"]')).toHaveCount(0);
+  // BACK-143: the check and review counts left with the grant.
+  await expect(page.locator('[data-checks], [data-reviews]')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('2 passed');
 });

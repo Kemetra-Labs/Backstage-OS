@@ -44,6 +44,45 @@ export interface ListSummary {
   readonly complete: boolean | null;
 }
 
+/**
+ * BACK-143: what one read of a pull request's check runs or reviews gave. `ok` carries counts only (never names or logins);
+ * any other state carries the failure's reason and no counts. A pull request with no such record in the latest read has
+ * `null` there: it was not read, which is not "none found".
+ */
+export type DetailRead<T> = ({ readonly state: 'ok'; readonly evidenceId: string } & T) | { readonly state: Exclude<EvidenceState, 'ok'>; readonly evidenceId: string; readonly reason: string };
+
+export interface CheckCounts {
+  /** The head commit the runs belong to. */
+  readonly headSha: string | null;
+  /** GitHub's total_count, and how many runs the single page returned. `complete` false: the counts are a lower bound. */
+  readonly total: number;
+  readonly returned: number;
+  readonly complete: boolean;
+  readonly passed: number;
+  readonly failed: number;
+  readonly pending: number;
+  readonly skipped: number;
+  readonly cancelled: number;
+  readonly other: number;
+  readonly latestCompletedAt: string | null;
+}
+
+export interface ReviewCounts {
+  readonly headSha: string | null;
+  readonly returned: number;
+  /** false: a full page, so a newer review may exist that was not read. */
+  readonly complete: boolean;
+  /** Reviewers by their latest standing verdict (GitHub's rule). */
+  readonly approved: number;
+  readonly changesRequested: number;
+  readonly dismissed: number;
+  /** Reviewers who only commented. */
+  readonly commented: number;
+  /** Standing approvals or change requests given on a commit other than the head; null when the head is unknown. */
+  readonly outdated: number | null;
+  readonly latestSubmittedAt: string | null;
+}
+
 export interface PortfolioItem {
   readonly evidenceId: string;
   readonly kind: 'pull_request' | 'issue';
@@ -53,6 +92,9 @@ export interface PortfolioItem {
   readonly draft: boolean | null;
   readonly updatedAt: string;
   readonly url: string | null;
+  /** BACK-143: pull requests only; null for an issue, or when the latest read holds no record (not read). */
+  readonly checks: DetailRead<CheckCounts> | null;
+  readonly reviews: DetailRead<ReviewCounts> | null;
 }
 
 export interface SourceSummary extends SourceRef {
@@ -102,7 +144,56 @@ function toItem(r: BatchRow, kind: PortfolioItem['kind']): PortfolioItem | null 
     draft: kind === 'pull_request' ? p['draft'] === true : null,
     updatedAt: p['updatedAt'],
     url: typeof p['url'] === 'string' ? p['url'] : null,
+    checks: null,
+    reviews: null,
   };
+}
+
+// ---- BACK-143: per-pull-request check runs and reviews --------------------------------------------
+
+const count = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const timeOrNull = (v: unknown): string | null | undefined => (v === null ? null : typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : undefined);
+const shaOrNull = (v: unknown): string | null | undefined => (v === null ? null : typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : undefined);
+
+function parseChecks(p: Readonly<Record<string, unknown>>): CheckCounts | null {
+  const [total, returned, passed, failed, pending, skipped, cancelled, other] = ['total', 'returned', 'passed', 'failed', 'pending', 'skipped', 'cancelled', 'other'].map((k) => count(p[k]));
+  const headSha = shaOrNull(p['headSha']);
+  const latest = timeOrNull(p['latestCompletedAt']);
+  if ([total, returned, passed, failed, pending, skipped, cancelled, other].some((n) => n === null) || typeof p['complete'] !== 'boolean' || headSha === undefined || latest === undefined) return null;
+  const c = { total: total!, returned: returned!, passed: passed!, failed: failed!, pending: pending!, skipped: skipped!, cancelled: cancelled!, other: other! };
+  // Every run is in exactly one bucket and a page cannot exceed the total: anything else is not a record we can show.
+  if (c.passed + c.failed + c.pending + c.skipped + c.cancelled + c.other !== c.returned || c.returned > c.total || p['complete'] !== (c.returned === c.total)) return null;
+  return { headSha, ...c, complete: p['complete'], latestCompletedAt: latest };
+}
+
+function parseReviews(p: Readonly<Record<string, unknown>>): ReviewCounts | null {
+  const [returned, approved, changesRequested, dismissed, commented] = ['returned', 'approved', 'changesRequested', 'dismissed', 'commented'].map((k) => count(p[k]));
+  const headSha = shaOrNull(p['headSha']);
+  const latest = timeOrNull(p['latestSubmittedAt']);
+  const outdated = p['outdated'] === null ? null : count(p['outdated']);
+  if ([returned, approved, changesRequested, dismissed, commented].some((n) => n === null) || typeof p['complete'] !== 'boolean' || headSha === undefined || latest === undefined || outdated === undefined) return null;
+  // A reviewer is counted once, and each counted reviewer gave at least one review.
+  if (approved! + changesRequested! + dismissed! + commented! > returned! || (outdated !== null && outdated > approved! + changesRequested!)) return null;
+  return { headSha, returned: returned!, complete: p['complete'], approved: approved!, changesRequested: changesRequested!, dismissed: dismissed!, commented: commented!, outdated, latestSubmittedAt: latest };
+}
+
+/**
+ * The detail record of one part for one pull request in the latest read. No record: null (not read). A record that does not hold
+ * together (wrong shape, an ok status row, two rows for one part) is an `error`/`malformed`, never counts and never ok.
+ */
+function detailOf<T>(batch: readonly BatchRow[], part: 'checks' | 'reviews', number: number, parse: (p: Readonly<Record<string, unknown>>) => T | null): DetailRead<T> | null {
+  const kind = part === 'checks' ? 'pr_checks' : 'pr_reviews';
+  const rows = batch.filter((r) => (r.payload['kind'] === kind || (r.payload['kind'] === 'pr_detail_status' && r.payload['part'] === part)) && r.payload['number'] === number);
+  const row = rows[0];
+  if (!row) return null;
+  const malformed = { state: 'error', evidenceId: row.id, reason: 'malformed' } as const;
+  if (rows.length > 1) return malformed;
+  if (row.payload['kind'] === 'pr_detail_status') {
+    const reason = typeof row.payload['reason'] === 'string' ? row.payload['reason'] : 'malformed';
+    return row.state === 'ok' ? malformed : { state: row.state, evidenceId: row.id, reason };
+  }
+  const counts = row.state === 'ok' ? parse(row.payload) : null;
+  return counts === null ? malformed : { state: 'ok', evidenceId: row.id, ...counts };
 }
 
 function summarizeList(batch: readonly BatchRow[], endpoint: 'pull_requests' | 'issues'): { list: ListSummary; items: PortfolioItem[] } {
@@ -113,7 +204,11 @@ function summarizeList(batch: readonly BatchRow[], endpoint: 'pull_requests' | '
   const items = rows.map((r) => toItem(r, kind));
   // A stored row that no longer reads as an item means the stored list cannot be trusted whole.
   if (items.some((i) => i === null)) return { list: failedList('error', 'malformed'), items: [] };
-  const valid = (items as PortfolioItem[]).sort((a, b) => a.number - b.number);
+  const sorted = (items as PortfolioItem[]).sort((a, b) => a.number - b.number);
+  const valid =
+    kind === 'pull_request'
+      ? sorted.map((i) => ({ ...i, checks: detailOf(batch, 'checks', i.number, parseChecks), reviews: detailOf(batch, 'reviews', i.number, parseReviews) }))
+      : sorted;
   return { list: { state: 'ok', reason: null, count: valid.length, complete: completeness(batch, endpoint) }, items: valid };
 }
 

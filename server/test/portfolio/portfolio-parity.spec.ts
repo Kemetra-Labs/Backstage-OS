@@ -18,9 +18,11 @@ const LIST_FIXTURE = fixture('portfolio-response.json');
 const PROJECT_FIXTURE = fixture('portfolio-project-response.json');
 
 let n = 0;
+// BACK-143: detail rows (check runs, reviews) draw their ids from a second counter, so the demo rows' ids that other tests pin stay put.
+let d = 0;
 const at = (time: string) => `2026-11-25T${time}:00.000Z`;
 const repo = (externalRef: string, time: string) => (state: BatchRow['state'], payload: Record<string, unknown>, suffix = ''): BatchRow => ({
-  id: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+  id: /^#pull\/\d+\/(checks|reviews)$/.test(suffix) ? `00000000-0000-4000-8000-0000000d${String(++d).padStart(4, '0')}` : `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
   state,
   sourceRef: `github:${externalRef}${suffix}`,
   observedAt: at(time),
@@ -28,14 +30,28 @@ const repo = (externalRef: string, time: string) => (state: BatchRow['state'], p
 });
 
 /** One successful read: the repository, then each list's page record and its items. */
-function okRead(externalRef: string, time: string, prs: number[], issues: number[], pageReturned?: { prs: number; issues: number }): BatchRow[] {
+function okRead(externalRef: string, time: string, prs: number[], issues: number[], pageReturned?: { prs: number; issues: number }, details = false): BatchRow[] {
   const r = repo(externalRef, time);
+  const SHA = 'f'.repeat(40);
+  // BACK-143: PR 12 has check runs (one still pending, one skipped: not "all passed") and reviews; PR 14's check read was refused.
+  const detailRows = (num: number): BatchRow[] =>
+    !details ? [] : num === 12
+      ? [
+          r('ok', { kind: 'pr_checks', number: 12, headSha: SHA, total: 5, returned: 5, complete: true, passed: 3, failed: 0, pending: 1, skipped: 1, cancelled: 0, other: 0, latestCompletedAt: at(time) }, '#pull/12/checks'),
+          r('ok', { kind: 'pr_reviews', number: 12, headSha: SHA, returned: 2, complete: true, approved: 1, changesRequested: 0, dismissed: 0, commented: 1, outdated: 0, latestSubmittedAt: at(time) }, '#pull/12/reviews'),
+        ]
+      : num === 14
+        ? [
+            r('denied', { kind: 'pr_detail_status', part: 'checks', number: 14, reason: 'not_visible' }, '#pull/14/checks'),
+            r('ok', { kind: 'pr_reviews', number: 14, headSha: SHA, returned: 0, complete: true, approved: 0, changesRequested: 0, dismissed: 0, commented: 0, outdated: 0, latestSubmittedAt: null }, '#pull/14/reviews'),
+          ]
+        : [];
   const item = (kind: 'pull_request' | 'issue', num: number) =>
     r('ok', { kind, number: num, title: `Demo ${kind} ${num}`, state: 'open', draft: kind === 'pull_request' ? false : null, updatedAt: at(time), url: null }, `#${kind}/${num}`);
   return [
     r('ok', { kind: 'repository', fullName: externalRef, defaultBranch: 'main', archived: false, private: true, pushedAt: null }),
     r('ok', { kind: 'list_page', endpoint: 'pull_requests', returned: pageReturned?.prs ?? prs.length, pageSize: 20 }),
-    ...prs.map((num) => item('pull_request', num)),
+    ...prs.flatMap((num) => [item('pull_request', num), ...detailRows(num)]),
     r('ok', { kind: 'list_page', endpoint: 'issues', returned: pageReturned?.issues ?? issues.length, pageSize: 20 }),
     ...issues.map((num) => item('issue', num)),
   ];
@@ -51,10 +67,11 @@ const project = (id: number, key: string, name: string): ProjectRef => ({ id: `0
 /** Synthetic: kemetra-labs/demo-* repositories, read relative to the app's fixture clock 2026-11-25T12:00Z. */
 function portfolioProjects(withItems: boolean) {
   n = 0; // deterministic row ids, whatever the test order
+  d = 0;
   const fullPage = Array.from({ length: 20 }, (_, i) => i + 1);
   const projects: [ProjectRef, [SourceRef, BatchRow[]][]][] = [
     [project(1, 'demo-checkout', 'Demo Checkout'), [
-      [src(1, 'kemetra-labs/demo-checkout'), okRead('kemetra-labs/demo-checkout', '11:50', [12, 14], [7])],
+      [src(1, 'kemetra-labs/demo-checkout'), okRead('kemetra-labs/demo-checkout', '11:50', [12, 14], [7], undefined, true)],
       // Full pages: the counts are lower bounds ("at least").
       [src(2, 'kemetra-labs/demo-checkout-api'), okRead('kemetra-labs/demo-checkout-api', '11:45', fullPage, [], { prs: 20, issues: 20 })],
     ]],

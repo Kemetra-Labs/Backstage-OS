@@ -58,7 +58,9 @@ test('live /review reads GET /api/portfolio/:id, marks server source, and shows 
   const inspector = page.getByTestId('review-inspector');
   await expect(inspector.locator(`a[href="${PR_URL}"]`)).toBeVisible();
   await expect(inspector.locator('[data-health]')).toHaveAttribute('data-health', 'unknown');
-  await expect(inspector.locator('[data-unobserved]')).toHaveCount(5);
+  await expect(inspector.locator('[data-unobserved]')).toHaveCount(3);
+  // BACK-143: this body carries no check or review record, so both are plainly not read (never "none found").
+  await expect(inspector.locator('[data-checks="not_read"], [data-reviews="not_read"]')).toHaveCount(2);
   await expect(page.locator('main [data-health="healthy"]')).toHaveCount(0);
   expect(unexpectedErrors(page)).toEqual([]);
 });

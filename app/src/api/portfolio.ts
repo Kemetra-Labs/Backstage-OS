@@ -30,6 +30,34 @@ export interface ParsedList {
   readonly complete: boolean | null;
 }
 
+/** BACK-143: the server's per-pull-request read of check runs or reviews. `ok` carries counts; any other state carries a reason. */
+export type ParsedDetail<T> = ({ readonly state: 'ok' } & T) | { readonly state: Exclude<ServerState, 'ok'>; readonly reason: string | null };
+
+export interface ParsedChecks {
+  readonly headSha: string | null;
+  readonly total: number;
+  readonly returned: number;
+  /** false: GitHub holds more runs than the one page read, so every count is a lower bound. */
+  readonly complete: boolean;
+  readonly passed: number;
+  readonly failed: number;
+  readonly pending: number;
+  readonly skipped: number;
+  readonly cancelled: number;
+  readonly other: number;
+}
+
+export interface ParsedReviews {
+  readonly headSha: string | null;
+  readonly returned: number;
+  readonly complete: boolean;
+  readonly approved: number;
+  readonly changesRequested: number;
+  readonly dismissed: number;
+  readonly commented: number;
+  readonly outdated: number | null;
+}
+
 export interface ParsedItem {
   readonly evidenceId: string;
   readonly kind: 'pull_request' | 'issue';
@@ -42,6 +70,9 @@ export interface ParsedItem {
   readonly draft: boolean | null;
   /** BACK-121: the item's last update, ISO 8601; null when missing or not a time. */
   readonly updatedAt: string | null;
+  /** BACK-143: pull requests only. null: no record in the latest read (not read), which is never "none found". */
+  readonly checks: ParsedDetail<ParsedChecks> | null;
+  readonly reviews: ParsedDetail<ParsedReviews> | null;
 }
 
 export interface ParsedSource {
@@ -88,6 +119,38 @@ export function githubUrl(v: unknown): string | null {
   }
 }
 
+const count = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const sha = (v: unknown): string | null | undefined => (v === null ? null : typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : undefined);
+const DETAIL_MALFORMED = { state: 'error', reason: 'malformed' } as const;
+
+function parseChecks(v: Record<string, unknown>): ParsedChecks | null {
+  const [total, returned, passed, failed, pending, skipped, cancelled, other] = ['total', 'returned', 'passed', 'failed', 'pending', 'skipped', 'cancelled', 'other'].map((k) => count(v[k]));
+  const headSha = sha(v['headSha']);
+  if ([total, returned, passed, failed, pending, skipped, cancelled, other].some((n) => n === null) || typeof v['complete'] !== 'boolean' || headSha === undefined) return null;
+  const c = { total: total!, returned: returned!, passed: passed!, failed: failed!, pending: pending!, skipped: skipped!, cancelled: cancelled!, other: other! };
+  // The same invariants the server keeps: one bucket per run, a page within the total, `complete` agreeing with the counts.
+  if (c.passed + c.failed + c.pending + c.skipped + c.cancelled + c.other !== c.returned || c.returned > c.total || v['complete'] !== (c.returned === c.total)) return null;
+  return { headSha, ...c, complete: v['complete'] };
+}
+
+function parseReviews(v: Record<string, unknown>): ParsedReviews | null {
+  const [returned, approved, changesRequested, dismissed, commented] = ['returned', 'approved', 'changesRequested', 'dismissed', 'commented'].map((k) => count(v[k]));
+  const headSha = sha(v['headSha']);
+  const outdated = v['outdated'] === null ? null : count(v['outdated']);
+  if ([returned, approved, changesRequested, dismissed, commented].some((n) => n === null) || typeof v['complete'] !== 'boolean' || headSha === undefined || outdated === undefined) return null;
+  if (approved! + changesRequested! + dismissed! + commented! > returned! || (outdated !== null && outdated > approved! + changesRequested!)) return null;
+  return { headSha, returned: returned!, complete: v['complete'], approved: approved!, changesRequested: changesRequested!, dismissed: dismissed!, commented: commented!, outdated };
+}
+
+/** Absent: not read (null). A body we cannot trust becomes error/malformed, never counts and never ok. */
+function parseDetail<T>(v: unknown, parse: (v: Record<string, unknown>) => T | null): ParsedDetail<T> | null {
+  if (v === undefined || v === null) return null;
+  if (!isObject(v) || typeof v['state'] !== 'string' || !SERVER_STATES.includes(v['state'])) return DETAIL_MALFORMED;
+  if (v['state'] !== 'ok') return { state: v['state'] as Exclude<ServerState, 'ok'>, reason: str(v['reason']) };
+  const counts = parse(v);
+  return counts === null ? DETAIL_MALFORMED : { state: 'ok', ...counts };
+}
+
 function parseItem(v: unknown): ParsedItem | null {
   if (!isObject(v)) return null;
   const evidenceId = str(v['evidenceId']);
@@ -101,6 +164,8 @@ function parseItem(v: unknown): ParsedItem | null {
   return {
     evidenceId, kind, number, title: Array.from(title.replace(BIDI_CONTROLS, '')).slice(0, TITLE_MAX).join(''), url: githubUrl(v['url']),
     state, draft, updatedAt: validTime(v['updatedAt']),
+    checks: kind === 'pull_request' ? parseDetail(v['checks'], parseChecks) : null,
+    reviews: kind === 'pull_request' ? parseDetail(v['reviews'], parseReviews) : null,
   };
 }
 

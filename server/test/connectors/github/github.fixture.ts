@@ -21,9 +21,13 @@ export const repoBody = {
   description: 'Private description that must not be stored',
 };
 
+/** The synthetic head commit of pull request 12 (BACK-143). */
+export const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
+
 export const pullsBody = [
   {
     number: 12,
+    head: { sha: HEAD_SHA, ref: 'feature/portfolio', user: person },
     title: 'Add the portfolio route',
     state: 'open',
     draft: false,
@@ -49,6 +53,25 @@ export const issuesBody = [
   { number: 12, title: 'Add the portfolio route', state: 'open', updated_at: '2026-11-24T08:00:00Z', pull_request: { url: 'x' }, user: person },
 ];
 
+/** Synthetic check runs and reviews (BACK-143). Names, logins and log URLs are present so tests can prove they are dropped. */
+export const checkRunsBody = {
+  total_count: 5,
+  check_runs: [
+    { name: 'build-secret-name', status: 'completed', conclusion: 'success', completed_at: '2026-11-24T08:10:00Z', details_url: 'https://ci.example/log/1', app: { slug: 'github-actions' } },
+    { name: 'lint', status: 'completed', conclusion: 'failure', completed_at: '2026-11-24T08:20:00Z' },
+    { name: 'e2e', status: 'in_progress', conclusion: null, completed_at: null },
+    { name: 'docs', status: 'completed', conclusion: 'skipped', completed_at: '2026-11-24T08:05:00Z' },
+    { name: 'deploy-preview', status: 'completed', conclusion: 'cancelled', completed_at: '2026-11-24T08:06:00Z' },
+  ],
+};
+
+export const reviewsBody = [
+  { id: 1, user: { ...person, id: 11 }, state: 'APPROVED', commit_id: '1111111111111111111111111111111111111111', submitted_at: '2026-11-24T07:00:00Z', body: 'LGTM person@example.com' },
+  { id: 2, user: { ...person, id: 12 }, state: 'CHANGES_REQUESTED', commit_id: HEAD_SHA, submitted_at: '2026-11-24T07:30:00Z' },
+  { id: 3, user: { ...person, id: 12 }, state: 'COMMENTED', commit_id: HEAD_SHA, submitted_at: '2026-11-24T07:40:00Z' },
+  { id: 4, user: { ...person, id: 13 }, state: 'COMMENTED', commit_id: HEAD_SHA, submitted_at: '2026-11-24T07:50:00Z' },
+];
+
 export type Script = Record<string, GitHubResponse | GitHubTransportFailure | Error>;
 
 export const ok = (body: unknown): GitHubResponse => ({ status: 200, body, headers: {} });
@@ -72,4 +95,6 @@ export const happyScript = (): Script => ({
   [`/repos/${OWNER_REPO}`]: ok(repoBody),
   [`/repos/${OWNER_REPO}/pulls`]: ok(pullsBody),
   [`/repos/${OWNER_REPO}/issues`]: ok(issuesBody),
+  [`/repos/${OWNER_REPO}/commits/${HEAD_SHA}/check-runs`]: ok(checkRunsBody),
+  [`/repos/${OWNER_REPO}/pulls/12/reviews`]: ok(reviewsBody),
 });

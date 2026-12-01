@@ -116,7 +116,7 @@ describe('a source summary', () => {
     const s = summarizeSource(source, [repoOk(), issue(7), extra, pr(1)]);
     expect(s.items.map((i) => `${i.kind}/${i.number}`)).toEqual(['pull_request/1', 'pull_request/3', 'issue/7']);
     expect(JSON.stringify(s.items)).not.toContain('secret body');
-    expect(Object.keys(s.items[0]!).sort()).toEqual(['draft', 'evidenceId', 'kind', 'number', 'state', 'title', 'updatedAt', 'url']);
+    expect(Object.keys(s.items[0]!).sort()).toEqual(['checks', 'draft', 'evidenceId', 'kind', 'number', 'reviews', 'state', 'title', 'updatedAt', 'url']);
   });
 
   it('drops an item row whose payload is not a valid item', () => {
@@ -140,5 +140,72 @@ describe('a project summary', () => {
 
   it('with no visible source is unknown, never ok', () => {
     expect(summarizeProject(base, []).state).toBe('unknown');
+  });
+});
+
+// ---- BACK-143: check runs and reviews on a pull request ---------------------------------------------------------------
+const SHA = 'a'.repeat(40);
+const checksRow = (num: number, over: Record<string, unknown> = {}, state: BatchRow['state'] = 'ok') =>
+  row(state, { kind: 'pr_checks', number: num, headSha: SHA, total: 4, returned: 4, complete: true, passed: 1, failed: 1, pending: 1, skipped: 1, cancelled: 0, other: 0, latestCompletedAt: READ, ...over }, `github:kemetra-labs/backstage-os#pull/${num}/checks`);
+const reviewsRow = (num: number, over: Record<string, unknown> = {}, state: BatchRow['state'] = 'ok') =>
+  row(state, { kind: 'pr_reviews', number: num, headSha: SHA, returned: 3, complete: true, approved: 1, changesRequested: 1, dismissed: 0, commented: 1, outdated: 1, latestSubmittedAt: READ, ...over }, `github:kemetra-labs/backstage-os#pull/${num}/reviews`);
+const detailStatus = (state: BatchRow['state'], part: string, num: number, reason: string) => row(state, { kind: 'pr_detail_status', part, number: num, reason });
+const read = (...detail: BatchRow[]) => summarizeSource(source, [repoOk(), page('pull_requests', 1), pr(1), ...detail, page('issues', 1), issue(7)]);
+const item = (s: ReturnType<typeof read>, kind = 'pull_request') => s.items.find((i) => i.kind === kind)!;
+
+describe('check runs and reviews on a pull request (BACK-143)', () => {
+  it('are null (not read) when the latest read holds no record for the pull request, and for an issue always', () => {
+    const s = read();
+    expect(item(s)).toMatchObject({ checks: null, reviews: null });
+    expect(item(s, 'issue')).toMatchObject({ checks: null, reviews: null });
+  });
+
+  it('carry the counts and the evidence id of their own record', () => {
+    const c = checksRow(1);
+    const r = reviewsRow(1);
+    const it = item(read(c, r));
+    expect(it.checks).toEqual({ state: 'ok', evidenceId: c.id, headSha: SHA, total: 4, returned: 4, complete: true, passed: 1, failed: 1, pending: 1, skipped: 1, cancelled: 0, other: 0, latestCompletedAt: READ });
+    expect(it.reviews).toEqual({ state: 'ok', evidenceId: r.id, headSha: SHA, returned: 3, complete: true, approved: 1, changesRequested: 1, dismissed: 0, commented: 1, outdated: 1, latestSubmittedAt: READ });
+  });
+
+  it('a failed detail read shows its state and reason, no counts, and does not change the list or source state', () => {
+    const f = detailStatus('denied', 'checks', 1, 'not_visible');
+    const s = read(f, reviewsRow(1));
+    expect(item(s).checks).toEqual({ state: 'denied', evidenceId: f.id, reason: 'not_visible' });
+    expect(item(s).reviews).toMatchObject({ state: 'ok' });
+    expect(s.state).toBe('ok');
+    expect(s.lists.pullRequests).toEqual({ state: 'ok', reason: null, count: 1, complete: true });
+  });
+
+  it('a detail record for a pull request that is not in the page attaches to nothing', () => {
+    const s = read(checksRow(99), reviewsRow(99));
+    expect(item(s)).toMatchObject({ checks: null, reviews: null });
+  });
+
+  it.each([
+    ['counts that do not add up', checksRow(1, { passed: 5 })],
+    ['a page larger than the total', checksRow(1, { returned: 4, total: 3, passed: 1, failed: 1, pending: 1, skipped: 0 })],
+    ['complete that contradicts the counts', checksRow(1, { complete: false })],
+    ['a negative count', checksRow(1, { failed: -1, passed: 3 })],
+    ['a fractional count', checksRow(1, { passed: 1.5 })],
+    ['a sha that is not a commit id', checksRow(1, { headSha: 'main' })],
+    ['a completion time that is not a time', checksRow(1, { latestCompletedAt: 'soon' })],
+    ['a record that is not ok', checksRow(1, {}, 'error')],
+    ['reviewers that outnumber the reviews', reviewsRow(1, { returned: 1 })],
+    ['outdated above the standing verdicts', reviewsRow(1, { outdated: 3 })],
+    ['a missing field', reviewsRow(1, { approved: undefined })],
+  ])('%s is shown as error/malformed, never as counts', (_name, bad) => {
+    const it = item(read(bad));
+    const shown = bad.payload['kind'] === 'pr_checks' ? it.checks : it.reviews;
+    expect(shown).toEqual({ state: 'error', evidenceId: bad.id, reason: 'malformed' });
+  });
+
+  it('a status record that claims ok contradicts itself: error/malformed', () => {
+    const f = detailStatus('ok', 'reviews', 1, 'denied');
+    expect(item(read(f)).reviews).toEqual({ state: 'error', evidenceId: f.id, reason: 'malformed' });
+  });
+
+  it('two records for one part cannot be told apart: error/malformed, not either of them', () => {
+    expect(item(read(checksRow(1), checksRow(1, { passed: 0, failed: 2 }))).checks).toMatchObject({ state: 'error', reason: 'malformed' });
   });
 });

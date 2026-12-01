@@ -25,12 +25,29 @@ const FOREIGN_PROJECT = 'Foreign Project (synthetic)';
 const OWNER_PR = { number: 42, title: 'Synthetic owner pull request', draft: false };
 const FOREIGN_PR = { number: 77, title: 'Synthetic foreign pull request', draft: false };
 const REPO_IDS = { owner: 515151, foreign: 626262 } as const;
+// BACK-143: each synthetic PR also has check runs (2 passed, 1 in progress, 1 skipped: not "all passed") and reviews (an approval on
+// an older commit, a change request on the head). They are read through the same observer and the real allowlisted paths.
+const HEAD_SHA = 'c0ffee0123456789c0ffee0123456789c0ffee01';
+const OLD_SHA = '1'.repeat(40);
 
 async function observeSynthetic(repo: EvidenceRepository, ws: string, sourceId: string, ref: string, repositoryId: number, pr: typeof OWNER_PR): Promise<void> {
   const script = {
     [`/repos/${ref}`]: ok({ id: repositoryId, full_name: ref, private: true, default_branch: 'main', archived: false, pushed_at: new Date().toISOString() }),
-    [`/repos/${ref}/pulls`]: ok([{ ...pr, state: 'open', updated_at: new Date(Date.now() - 90 * 60_000).toISOString(), html_url: `https://github.com/${ref}/pull/${pr.number}` }]),
+    [`/repos/${ref}/pulls`]: ok([{ ...pr, state: 'open', head: { sha: HEAD_SHA }, updated_at: new Date(Date.now() - 90 * 60_000).toISOString(), html_url: `https://github.com/${ref}/pull/${pr.number}` }]),
     [`/repos/${ref}/issues`]: ok([]),
+    [`/repos/${ref}/commits/${HEAD_SHA}/check-runs`]: ok({
+      total_count: 4,
+      check_runs: [
+        { status: 'completed', conclusion: 'success', completed_at: new Date().toISOString() },
+        { status: 'completed', conclusion: 'success', completed_at: new Date().toISOString() },
+        { status: 'in_progress', conclusion: null },
+        { status: 'completed', conclusion: 'skipped', completed_at: new Date().toISOString() },
+      ],
+    }),
+    [`/repos/${ref}/pulls/${pr.number}/reviews`]: ok([
+      { user: { id: 1 }, state: 'APPROVED', commit_id: OLD_SHA, submitted_at: new Date(Date.now() - 80 * 60_000).toISOString() },
+      { user: { id: 2 }, state: 'CHANGES_REQUESTED', commit_id: HEAD_SHA, submitted_at: new Date(Date.now() - 70 * 60_000).toISOString() },
+    ]),
   };
   await repo.ingest(ws, await observeRepository(new ScriptedTransport(script), { sourceId, externalRef: ref, repositoryId }, new Date()));
 }
