@@ -7,7 +7,7 @@ import { GitHubTransportFailure } from '../../src/connectors/github/github.trans
 import { runWithWorkspaceContext } from '../../src/db/workspace-context';
 import type { EvidenceRepository } from '../../src/evidence/evidence.repository';
 import { PortfolioRepository, PROJECT_LIMIT } from '../../src/portfolio/portfolio.repository';
-import { happyScript, OWNER_REPO, REPO_ID, ScriptedTransport, type Script } from '../connectors/github/github.fixture';
+import { happyScript, HEAD_SHA, ok, OWNER_REPO, REPO_ID, repoBody, ScriptedTransport, type Script } from '../connectors/github/github.fixture';
 import { expectNotFound, expectSessionRequired, startOwnerApp, type OwnerApp } from '../db/owner-app';
 
 let t: OwnerApp | undefined;
@@ -175,5 +175,68 @@ describe('GET /portfolio', () => {
     expect(res.body).toMatchObject({ id: projectId, key: 'backstage-os' });
     expectNotFound(await request(server()).get('/portfolio/00000000-0000-4000-8000-000000000000').set('Cookie', cookie));
     expectNotFound(await request(server()).get('/portfolio/not-a-uuid').set('Cookie', cookie));
+  });
+});
+
+describe('check runs and reviews of a pull request (BACK-143)', () => {
+  const server = () => t!.app.getHttpServer();
+  /** The happy script for another repository of the same shape. */
+  const scriptFor = (ref: string): Script =>
+    Object.fromEntries(Object.entries(happyScript()).map(([k, v]) => [k.replace(OWNER_REPO, ref), k === `/repos/${OWNER_REPO}` ? ok({ ...repoBody, full_name: ref }) : v]));
+  const pr = async () => (await project()).sources[0]!.items.find((i) => i.kind === 'pull_request')!;
+
+  it('are served with the pull request from the latest read, as counts', async () => {
+    await read(happyScript(), '2026-11-26T10:00:00Z');
+    const item = await pr();
+    expect(item.checks).toMatchObject({ state: 'ok', headSha: HEAD_SHA, total: 5, passed: 1, failed: 1, pending: 1, skipped: 1, cancelled: 1, complete: true });
+    expect(item.reviews).toMatchObject({ state: 'ok', approved: 1, changesRequested: 1, commented: 1, outdated: 1, complete: true });
+  });
+
+  it('a refused check read shows as denied with no counts, and the source and the list stay ok', async () => {
+    const script = happyScript();
+    script[`/repos/${OWNER_REPO}/commits/${HEAD_SHA}/check-runs`] = { status: 404, body: { message: 'Not Found' }, headers: {} };
+    await read(script, '2026-11-26T11:00:00Z');
+    const p = await project();
+    const item = await pr();
+    expect(item.checks).toMatchObject({ state: 'denied', reason: 'not_visible' });
+    expect(item.checks).not.toHaveProperty('passed');
+    expect(item.reviews).toMatchObject({ state: 'ok' });
+    expect(p.sources[0]).toMatchObject({ state: 'ok', reason: null, lists: { pullRequests: { state: 'ok', count: 1 } } });
+  });
+
+  it('a newer read that failed to read them does not keep the older counts: a status, never the previous result', async () => {
+    const script = happyScript();
+    delete script[`/repos/${OWNER_REPO}/commits/${HEAD_SHA}/check-runs`];
+    delete script[`/repos/${OWNER_REPO}/pulls/12/reviews`];
+    // An unscripted path is a transport bug; the observer records transport_error, so this is a status, not stale counts.
+    await read(script, '2026-11-26T12:00:00Z');
+    const item = await pr();
+    expect(item.checks).toMatchObject({ state: 'error', reason: 'transport_error' });
+    expect(item.reviews).toMatchObject({ state: 'error', reason: 'transport_error' });
+  });
+
+  it('every record shown is in the evidence access log: the pull request, its checks and its reviews', async () => {
+    await read(happyScript(), '2026-11-26T13:00:00Z');
+    const item = await pr();
+    const ids = [item.evidenceId, item.checks!.evidenceId, item.reviews!.evidenceId];
+    expect(new Set(ids).size).toBe(3);
+    const res = await request(server()).get(`/portfolio/${projectId}`).set('Cookie', cookie);
+    expect(res.status).toBe(200);
+    const served = res.body.sources[0].items.find((i: { kind: string }) => i.kind === 'pull_request');
+    expect(served.checks).toMatchObject({ state: 'ok', evidenceId: item.checks!.evidenceId, passed: 1 });
+    const { rows } = await db!.admin.query<{ n: string }>(
+      `SELECT count(DISTINCT target_id) AS n FROM kawalys.audit_events WHERE action = 'evidence.read' AND target_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    expect(rows[0]!.n).toBe('3');
+  });
+
+  it('are hidden with the source when its grant is revoked', async () => {
+    const extra = await evidence.connectSource(ws, owner, { projectId, provider: 'github', externalRef: 'kemetra-labs/second-detail' });
+    await read(scriptFor('kemetra-labs/second-detail'), '2026-11-26T14:00:00Z', extra, 'kemetra-labs/second-detail');
+    const shown = async () => (await project()).sources.find((s) => s.id === extra)?.items.some((i) => i.checks !== null || i.reviews !== null);
+    expect(await shown()).toBe(true);
+    await evidence.disconnectSource(ws, owner, extra);
+    expect(await shown()).toBeUndefined();
   });
 });

@@ -8,6 +8,10 @@
 // - observedAt is the time of the read; the item's own update time is kept as payload.updatedAt.
 //   A status record is therefore "fresh" too: readers must let `state` win over freshness.
 // - Only allow-listed fields are kept (X04): no bodies, logins, emails, avatars or descriptions.
+// - BACK-143: for each open PR of the page the observer also reads the head commit's check runs and the PR's reviews, and stores
+//   COUNTS only (no check names, no reviewer logins). A failure of one detail read is its own `pr_detail_status` row: it never
+//   touches the list's state and is never `ok`. A denied or rate-limited detail read ends that detail kind for the rest of the
+//   run (the remaining PRs are `not_attempted`), so a missing permission costs one request, not forty.
 import type { ObservationInput } from '../../evidence/evidence.repository';
 import type { EvidenceState } from '../../evidence/evidence.types';
 import { GitHubTokenError, GitHubTransportFailure, type GitHubReadTransport, type GitHubResponse } from './github.transport';
@@ -16,6 +20,8 @@ import { GitHubTokenError, GitHubTransportFailure, type GitHubReadTransport, typ
 export const REPO_REF = /^[a-z0-9](?:[a-z0-9-]{0,38})\/(?!\.{1,2}$)[a-z0-9._-]{1,100}$/;
 
 export const PAGE_SIZE = 20;
+/** BACK-143: one page of check runs / reviews per pull request. A full page (or total_count above it) is a lower bound, never the whole. */
+export const DETAIL_PAGE_SIZE = 100;
 const TITLE_MAX = 300;
 const ITEM_STATES = new Set(['open', 'closed']);
 
@@ -32,7 +38,9 @@ export type StatusReason =
   | 'malformed'
   | 'ref_mismatch'
   | 'id_mismatch'
-  | 'invalid_ref';
+  | 'invalid_ref'
+  | 'not_attempted'
+  | 'no_head_commit';
 
 export interface GitHubSource {
   readonly sourceId: string;
@@ -152,7 +160,7 @@ function repositoryPayload(body: unknown, ref: string, repositoryId: number): Re
 
 function itemPayload(kind: 'pull_request' | 'issue', item: unknown, ref: string): Record<string, unknown> {
   if (!isObject(item)) throw new Malformed();
-  const { number, title, state, updated_at, html_url, draft } = item;
+  const { number, title, state, updated_at, html_url, draft, head } = item;
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Malformed();
   if (typeof title !== 'string' || typeof state !== 'string' || !ITEM_STATES.has(state)) throw new Malformed();
   // `textClipped` is always stated, so a row with no flag is recognisably older than the flag (COG-08 review 5).
@@ -160,7 +168,15 @@ function itemPayload(kind: 'pull_request' | 'issue', item: unknown, ref: string)
   const tail = { updatedAt: isoDate(updated_at), url: ownUrl(html_url, ref) };
   // Only a boolean from the provider is evidence; anything else stays unknown (null), never "not a draft"
   // (COG-08 second review: a missing flag made a task that needed an open PR look ready).
-  return kind === 'pull_request' ? { ...base, draft: typeof draft === 'boolean' ? draft : null, ...tail } : { ...base, ...tail };
+  return kind === 'pull_request' ? { ...base, draft: typeof draft === 'boolean' ? draft : null, headSha: headSha(head), ...tail } : { ...base, ...tail };
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/** The PR's head commit id, only when it is a full lower-case sha1; anything else is unknown (null), so no check read is attempted. */
+function headSha(head: unknown): string | null {
+  const sha = isObject(head) ? head['sha'] : undefined;
+  return typeof sha === 'string' && SHA.test(sha) ? sha : null;
 }
 
 /** A page longer than requested is not a page we asked for: it is refused, not truncated. */
@@ -201,9 +217,146 @@ async function observeList(transport: GitHubReadTransport, ref: string, spec: (t
   }
 }
 
+
+// ---- BACK-143: check runs and reviews of the page's pull requests ---------------------------------
+
+type DetailPart = 'checks' | 'reviews';
+
+const detailStatus = (part: DetailPart, number: number, reason: StatusReason) => ({ kind: 'pr_detail_status', part, number, reason });
+
+/** A failure of these kinds ends that detail kind for the rest of the run (no retry): the source refused, limited or is down. */
+const HALTING: ReadonlySet<StatusReason> = new Set(['denied', 'not_visible', 'rate_limited', 'unavailable', 'network', 'timeout', 'transport_error']);
+
+const CHECK_FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+const CHECK_SKIPPED = new Set(['skipped', 'neutral']);
+
+/**
+ * A commit's check runs as counts. Every run lands in exactly one bucket, and only `completed` + `success` is `passed`: queued,
+ * in-progress and waiting runs are `pending`; skipped and neutral are `skipped`; an unknown status or conclusion is `other`.
+ * `complete` is false when GitHub holds more runs than this page returned (a lower bound, never the whole).
+ */
+function checksPayload(body: unknown, number: number, sha: string): Record<string, unknown> {
+  if (!isObject(body)) throw new Malformed();
+  const total = body['total_count'];
+  const runs = body['check_runs'];
+  if (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0 || !Array.isArray(runs) || runs.length > DETAIL_PAGE_SIZE || runs.length > total) {
+    throw new Malformed();
+  }
+  const n = { passed: 0, failed: 0, pending: 0, skipped: 0, cancelled: 0, other: 0 };
+  let latest: number | null = null;
+  for (const run of runs) {
+    if (!isObject(run) || typeof run['status'] !== 'string') throw new Malformed();
+    const conclusion = run['conclusion'];
+    if (conclusion !== null && conclusion !== undefined && typeof conclusion !== 'string') throw new Malformed();
+    if (run['status'] !== 'completed') n.pending += 1;
+    else if (conclusion === 'success') n.passed += 1;
+    else if (typeof conclusion === 'string' && CHECK_FAILED.has(conclusion)) n.failed += 1;
+    else if (typeof conclusion === 'string' && CHECK_SKIPPED.has(conclusion)) n.skipped += 1;
+    else if (conclusion === 'cancelled') n.cancelled += 1;
+    else n.other += 1;
+    const done = optionalIsoDate(run['completed_at']);
+    if (done !== null) latest = Math.max(latest ?? 0, Date.parse(done));
+  }
+  return {
+    kind: 'pr_checks',
+    number,
+    headSha: sha,
+    total,
+    returned: runs.length,
+    complete: runs.length === total,
+    ...n,
+    latestCompletedAt: latest === null ? null : new Date(latest).toISOString(),
+  };
+}
+
+const REVIEW_VERDICTS = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
+const REVIEW_STATES = new Set([...REVIEW_VERDICTS, 'COMMENTED', 'PENDING']);
+
+/**
+ * A pull request's reviews as counts of the latest verdict per reviewer (GitHub's own rule: a later comment does not undo an earlier
+ * approval or change request; a dismissal does). No reviewer identity is stored. `outdated` counts the standing verdicts that were
+ * given on a commit other than the head (null when the head is unknown). `complete` is false for a full page: the list is
+ * chronological, so a newer review may be on a page that was not read.
+ */
+function reviewsPayload(body: unknown, number: number, sha: string | null): Record<string, unknown> {
+  if (!Array.isArray(body) || body.length > DETAIL_PAGE_SIZE) throw new Malformed();
+  const reviewers = new Map<string, { verdict: string | null; at: number; commit: string | null; commented: boolean }>();
+  let latest: number | null = null;
+  body.forEach((review, index) => {
+    if (!isObject(review) || typeof review['state'] !== 'string' || !REVIEW_STATES.has(review['state'])) throw new Malformed();
+    const state = review['state'];
+    // A pending review is the reader's own unsubmitted draft: not a review anyone has given.
+    if (state === 'PENDING') return;
+    const submitted = isoDate(review['submitted_at']);
+    const at = Date.parse(submitted);
+    latest = Math.max(latest ?? 0, at);
+    const user = review['user'];
+    const key = isObject(user) && typeof user['id'] === 'number' && Number.isSafeInteger(user['id']) ? `u${user['id']}` : `anon${index}`;
+    const entry = reviewers.get(key) ?? { verdict: null, at: 0, commit: null, commented: false };
+    if (state === 'COMMENTED') entry.commented = true;
+    else if (REVIEW_VERDICTS.has(state) && at >= entry.at) {
+      entry.verdict = state;
+      entry.at = at;
+      entry.commit = typeof review['commit_id'] === 'string' ? review['commit_id'] : null;
+    }
+    reviewers.set(key, entry);
+  });
+  const all = [...reviewers.values()];
+  const standing = all.filter((r) => r.verdict === 'APPROVED' || r.verdict === 'CHANGES_REQUESTED');
+  return {
+    kind: 'pr_reviews',
+    number,
+    headSha: sha,
+    returned: body.length,
+    complete: body.length < DETAIL_PAGE_SIZE,
+    approved: all.filter((r) => r.verdict === 'APPROVED').length,
+    changesRequested: all.filter((r) => r.verdict === 'CHANGES_REQUESTED').length,
+    dismissed: all.filter((r) => r.verdict === 'DISMISSED').length,
+    commented: all.filter((r) => r.verdict === null && r.commented).length,
+    outdated: sha === null ? null : standing.filter((r) => r.commit !== sha).length,
+    latestSubmittedAt: latest === null ? null : new Date(latest).toISOString(),
+  };
+}
+
+/**
+ * Checks and reviews of each pull request the page returned, one request each, sequentially: at most 2 x PAGE_SIZE requests, no
+ * retry. Every PR gets exactly one record per part: counts (`ok`) or a `pr_detail_status` that is never ok.
+ */
+async function observeDetails(transport: GitHubReadTransport, ref: string, prs: readonly { number: number; headSha: string | null }[], make: Make): Promise<ObservationInput[]> {
+  const out: ObservationInput[] = [];
+  const halted: Record<DetailPart, boolean> = { checks: false, reviews: false };
+  for (const pr of prs) {
+    for (const part of ['checks', 'reviews'] as const) {
+      const sourceRef = `github:${ref}#pull/${pr.number}/${part}`;
+      const fail = (state: EvidenceState, reason: StatusReason) => make(state, sourceRef, detailStatus(part, pr.number, reason));
+      if (part === 'checks' && pr.headSha === null) {
+        out.push(fail('unknown', 'no_head_commit'));
+        continue;
+      }
+      if (halted[part]) {
+        out.push(fail('unknown', 'not_attempted'));
+        continue;
+      }
+      const path = part === 'checks' ? `/repos/${ref}/commits/${pr.headSha}/check-runs?per_page=${DETAIL_PAGE_SIZE}` : `/repos/${ref}/pulls/${pr.number}/reviews?per_page=${DETAIL_PAGE_SIZE}`;
+      const answer = await read(transport, path);
+      if (!answer.ok) {
+        if (HALTING.has(answer.reason)) halted[part] = true;
+        out.push(fail(answer.state, answer.reason));
+        continue;
+      }
+      try {
+        out.push(make('ok', sourceRef, part === 'checks' ? checksPayload(answer.body, pr.number, pr.headSha!) : reviewsPayload(answer.body, pr.number, pr.headSha)));
+      } catch {
+        out.push(fail('error', 'malformed'));
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Observe one GitHub repository through a read-only transport: the repository, then its open pull
- * requests and issues (one page each). Never throws for an upstream failure: every failure is a
+ * requests and issues (one page each), then the check runs and reviews of those pull requests (BACK-143). Never throws for an upstream failure: every failure is a
  * `source_status` Observation that is never `ok`. A failed repository read stops the run; a failed
  * list is isolated from the other list. The result is ready for EvidenceRepository.ingest().
  */
@@ -225,6 +378,13 @@ export async function observeRepository(transport: GitHubReadTransport, source: 
   }
 
   const out: ObservationInput[] = [make('ok', root, repoPayload)];
-  for (const spec of LISTS) out.push(...(await observeList(transport, ref, spec, make)));
+  for (const spec of LISTS) {
+    const records = await observeList(transport, ref, spec, make);
+    out.push(...records);
+    if (spec.kind === 'pull_request') {
+      const prs = records.flatMap((r) => (r.payload['kind'] === 'pull_request' ? [{ number: r.payload['number'] as number, headSha: r.payload['headSha'] as string | null }] : []));
+      out.push(...(await observeDetails(transport, ref, prs, make)));
+    }
+  }
   return out;
 }

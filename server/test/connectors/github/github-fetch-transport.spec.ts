@@ -42,6 +42,45 @@ describe('createFetchTransport', () => {
     expect(t.calls[1]!.url).toBe(`https://api.github.com/repos/${REPO}/issues?state=open&per_page=20`);
   });
 
+  it('allows a commit\'s check runs and a pull request\'s reviews (BACK-143), with a query', async () => {
+    const t = make(() => json(200, {}));
+    const sha = 'a'.repeat(40);
+    await t.transport.get(`/repos/${REPO}/commits/${sha}/check-runs?per_page=100`);
+    await t.transport.get(`/repos/${REPO}/pulls/12/reviews?per_page=100`);
+    expect(t.calls.map((c) => c.url)).toEqual([
+      `https://api.github.com/repos/${REPO}/commits/${sha}/check-runs?per_page=100`,
+      `https://api.github.com/repos/${REPO}/pulls/12/reviews?per_page=100`,
+    ]);
+  });
+
+  const SHA = 'a'.repeat(40);
+  it.each([
+    ['a short sha', `/repos/${REPO}/commits/abc123/check-runs`],
+    ['a branch name instead of a sha', `/repos/${REPO}/commits/main/check-runs`],
+    ['an upper-case sha', `/repos/${REPO}/commits/${'A'.repeat(40)}/check-runs`],
+    ['a 41-character sha', `/repos/${REPO}/commits/${'a'.repeat(41)}/check-runs`],
+    ['the commit itself', `/repos/${REPO}/commits/${SHA}`],
+    ['the commit status endpoint', `/repos/${REPO}/commits/${SHA}/status`],
+    ['check suites', `/repos/${REPO}/commits/${SHA}/check-suites`],
+    ['check run annotations', `/repos/${REPO}/check-runs/1/annotations`],
+    ['check runs of another repository', `/repos/other/repo/commits/${SHA}/check-runs`],
+    ['reviews of a non-numeric pull request', `/repos/${REPO}/pulls/abc/reviews`],
+    ['reviews of pull request zero', `/repos/${REPO}/pulls/0/reviews`],
+    ['reviews with a leading zero', `/repos/${REPO}/pulls/012/reviews`],
+    ['an eleven-digit pull request number', `/repos/${REPO}/pulls/12345678901/reviews`],
+    ['review comments', `/repos/${REPO}/pulls/12/comments`],
+    ['a single review', `/repos/${REPO}/pulls/12/reviews/5`],
+    ['review dismissals', `/repos/${REPO}/pulls/12/reviews/5/dismissals`],
+    ['a trailing slash', `/repos/${REPO}/pulls/12/reviews/`],
+    ['an encoded dot-dot out of the sha path', `/repos/${REPO}/commits/${SHA}/%2e%2e/%2e%2e/%2e%2e/pulls/12/reviews`],
+    ['a dot-dot to another repository', `/repos/${REPO}/pulls/12/reviews/../../../../other/repo/pulls/1/reviews`],
+    ['an encoded slash in the number', `/repos/${REPO}/pulls/1%2f..%2f12/reviews`],
+  ])('refuses %s, before any request', async (_name, path) => {
+    const t = make(() => json(200, {}));
+    await expect(t.transport.get(path)).rejects.toThrow('path not allowed');
+    expect(t.calls).toEqual([]);
+  });
+
   it.each([
     ['another repository', '/repos/other/repo'],
     ['a prefix of the repository name', `/repos/${REPO}-fork`],

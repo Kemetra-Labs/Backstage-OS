@@ -21,7 +21,7 @@ import { OWNER } from '../../auth/_helpers';
 import { startKawalysDb, stopKawalysDb, type KawalysDb } from '../../db/kawalys-db';
 import { approveAll } from '../../evidence/approve-all-policy';
 import { fakeFetch, json } from './fake-fetch';
-import { happyScript, OWNER_REPO, REPO_ID } from './github.fixture';
+import { happyScript, HEAD_SHA, OWNER_REPO, REPO_ID } from './github.fixture';
 import { makeTestKey } from './test-key';
 
 const APPROVED = `backstage-os=github:${OWNER_REPO}#${REPO_ID}`;
@@ -152,7 +152,7 @@ describe('the scheduler inside createApp', () => {
     expect(scheduler.started).toBe(true);
     expect(errors).toEqual([]);
     expect(await scheduler.runOnce()).toBe('ran');
-    expect(f.calls.filter((c) => c.init.method === 'GET')).toHaveLength(3);
+    expect(f.calls.filter((c) => c.init.method === 'GET')).toHaveLength(5); // repository, pulls, check runs, reviews, issues
     const mint = f.calls.find((c) => c.init.method === 'POST')!;
     expect(mint.url).toBe('https://api.github.com/app/installations/456/access_tokens');
     expect(mint.init.body).toBe(`{"repository_ids":[${REPO_ID}],"permissions":{"metadata":"read","pull_requests":"read","issues":"read"}}`);
@@ -343,7 +343,7 @@ describe('source:refresh (manual one-shot refresh, checklist step 4.3)', () => {
     expect(() => githubAppForRefresh({ KAWALYS_GITHUB_APP_ID: '123' })).toThrow(ConfigError);
   });
 
-  it('runs ONE pass through the guarded runner: the approved source is ingested (1 mint, 3 GETs), a revoked one is refused with zero calls, no token in output', async () => {
+  it('runs ONE pass through the guarded runner: the approved source is ingested (1 mint, 5 GETs), a revoked one is refused with zero calls, no token in output', async () => {
     const live = await freshSource('refresh-live', 'acme/refresh-live', 9101);
     const gone = await freshSource('refresh-gone', 'acme/refresh-gone', 9102);
     await disconnectOwnedSource({ repo: gone.repo, target, sourceId: gone.sourceId });
@@ -363,6 +363,9 @@ describe('source:refresh (manual one-shot refresh, checklist step 4.3)', () => {
     expect(liveFetch.calls.filter((c) => c.init.method === 'GET').map((c) => new URL(c.url).pathname)).toEqual([
       '/repos/acme/refresh-live',
       '/repos/acme/refresh-live/pulls',
+      // This fake serves neither detail path (a source without the Checks permission answers 404): both are refused, not ok.
+      `/repos/acme/refresh-live/commits/${HEAD_SHA}/check-runs`,
+      '/repos/acme/refresh-live/pulls/12/reviews',
       '/repos/acme/refresh-live/issues',
     ]);
     expect(out).toContain(`${gone.sourceId} refused`);

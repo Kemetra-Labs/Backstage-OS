@@ -2,7 +2,7 @@
 // It answers one question (BACK-119 preflight §5) from the synthetic `GET /portfolio/:projectId` body: which pull requests are
 // open, which are drafts, how long each has gone without an update, and whether the list is complete as of the read.
 // EN and AR, the ok / stale / down source states (review seed ?github=stale|error), keyboard selection, a narrow viewport,
-// every persona, and axe. Nothing is requested; unobserved review, checks, diff, commits and author stay "not read".
+// every persona, and axe. Nothing is requested; checks and reviews show the counts the read gave (BACK-143), and diff, commits and author stay "not read".
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { BANNED, LANGS, PERSONAS, expectSoundLayout, openRoute } from './helpers';
@@ -12,8 +12,8 @@ const SRC_B = '00000000-0000-4000-8000-0000000000b2';
 const PR_ROUTE = `/review/${SRC_A}/12`;
 
 const T = {
-  en: { h1: 'Code Review Room', demo: 'Demo data', notRead: 'Not read', exact: 'Whole list', lowerBound: 'At least', unavailable: 'Unavailable', pick: 'Pick a pull request' },
-  ar: { h1: 'غرفة مراجعة الشيفرة', demo: 'بيانات تجريبية', notRead: 'غير مقروء', exact: 'القائمة كاملة', lowerBound: 'على الأقل', unavailable: 'غير متاحة', pick: 'اختر طلب دمج' },
+  en: { h1: 'Code Review Room', demo: 'Demo data', notRead: 'Not read', exact: 'Whole list', lowerBound: 'At least', unavailable: 'Unavailable', pick: 'Pick a pull request', checksSummary: '3 passed, 1 pending, 1 skipped or neutral', reviewsSummary: '1 approved, 1 comment only', refused: 'Not read: the source refused this read', noReviews: 'No reviews submitted' },
+  ar: { h1: 'غرفة مراجعة الشيفرة', demo: 'بيانات تجريبية', notRead: 'غير مقروء', exact: 'القائمة كاملة', lowerBound: 'على الأقل', unavailable: 'غير متاحة', pick: 'اختر طلب دمج', checksSummary: '3 ناجح، 1 قيد التنفيذ، 1 متجاوَز أو محايد', reviewsSummary: '1 موافقة، 1 تعليق فقط', refused: 'غير مقروء: رفض المصدر هذه القراءة', noReviews: 'لم تُقدَّم أي مراجعة' },
 } as const;
 
 const room = (page: Page) => page.getByTestId('review-room');
@@ -59,12 +59,28 @@ for (const lang of LANGS) {
     await expect(verdict.locator('[data-health]')).toHaveAttribute('data-health', 'unknown');
     await expect(verdict.locator('[data-dim="source"] dd')).toHaveText('GitHub');
     await expect(verdict.locator('[data-dim="freshness"]')).toHaveClass(/fresh-current/);
-    // Review, checks, diff, commits and author are not in the evidence: each is said as not read, never guessed.
+    // Diff, commits and author are not in the evidence: each is said as not read, never guessed.
     const missing = inspector(page).locator('[data-unobserved]');
-    await expect(missing).toHaveCount(5);
+    await expect(missing).toHaveCount(3);
     for (const text of await missing.locator('dd').allTextContents()) expect(text).toBe(t.notRead);
+    // BACK-143: PR 12 has check runs (one pending, one skipped: not "all passed") and reviews; counts only, the verdict stays unknown.
+    await expect(inspector(page).locator('[data-checks="read"]')).toContainText(t.checksSummary);
+    await expect(inspector(page).locator('[data-reviews="read"]')).toContainText(t.reviewsSummary);
+    await expect(inspector(page).locator('[data-health]')).toHaveAttribute('data-health', 'unknown');
     await expect(inspector(page).locator('[data-record]')).toHaveAttribute('data-record', 'observed');
     expect(errors).toEqual([]);
+  });
+
+  test(`review room ${lang}: a refused check read says why, and a pull request with no record says plain not read (BACK-143)`, async ({ page }) => {
+    const errors = await openRoute(page, `/review/${SRC_A}/14`, { lang });
+    await expect(inspector(page).locator('[data-checks="not_read"]')).toContainText(t.notRead);
+    await expect(inspector(page).locator('[data-checks="not_read"]')).toHaveText(t.refused);
+    await expect(inspector(page).locator('[data-reviews="read"]')).toContainText(t.noReviews);
+    await expect(page.locator('main [data-health="healthy"]')).toHaveCount(0);
+    const other = await openRoute(page, `/review/${SRC_B}/1`, { lang });
+    await expect(inspector(page).locator('[data-checks="not_read"]')).toHaveText(t.notRead);
+    await expect(inspector(page).locator('[data-reviews="not_read"]')).toHaveText(t.notRead);
+    expect([...errors, ...other]).toEqual([]);
   });
 
   test(`review room ${lang} stale (?github=stale): every repository stale, every verdict unknown, never healthy`, async ({ page }) => {
@@ -74,6 +90,9 @@ for (const lang of LANGS) {
     await expect(inspector(page).locator('[data-dim="freshness"]')).toHaveClass(/fresh-stale/);
     await expect(inspector(page).locator('[data-health]')).toHaveAttribute('data-health', 'unknown');
     await expect(page.locator('main [data-health="healthy"], main [data-read="current"]')).toHaveCount(0);
+    // BACK-143: counts from a stale read are not shown as current ones.
+    await expect(inspector(page).locator('[data-checks="not_read"]')).toHaveText(t.notRead);
+    await expect(inspector(page).locator('[data-reviews="not_read"]')).toHaveText(t.notRead);
     expect(errors).toEqual([]);
   });
 

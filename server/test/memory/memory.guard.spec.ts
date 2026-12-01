@@ -8,7 +8,7 @@ import type { ObservationInput } from '../../src/evidence/evidence.repository';
 import { observeConfluenceSpaces } from '../../src/connectors/confluence/confluence.observer';
 import { observeRepository } from '../../src/connectors/github/github.observer';
 import { observeJiraProjects } from '../../src/connectors/jira/jira.observer';
-import { CONTENT_FIELDS, coveringFailureRefs, isItemKind, MARKER_KINDS, scopeReadOf, type ItemKind } from '../../src/memory/memory.policy';
+import { CONTENT_FIELDS, coveringFailureRefs, isItemKind, MARKER_KINDS, scopeReadOf, UNREAD_KINDS, type ItemKind } from '../../src/memory/memory.policy';
 import * as confluence from '../connectors/confluence/confluence.fixture';
 import * as github from '../connectors/github/github.fixture';
 import * as jira from '../connectors/jira/jira.fixture';
@@ -25,9 +25,11 @@ async function emitted(): Promise<ObservationInput[]> {
 }
 
 describe('memory policy matches the observers', () => {
-  it('every kind the observers emit is an item kind or a read marker, and every item kind is emitted', async () => {
+  it('every kind the observers emit is an item kind, a read marker or a kind memory deliberately does not read, and every item kind is emitted', async () => {
     const kinds = new Set((await emitted()).map((o) => o.payload['kind']));
-    for (const k of kinds) expect([k, isItemKind(k) || MARKER_KINDS.has(k as string)]).toEqual([k, true]);
+    for (const k of kinds) expect([k, isItemKind(k) || MARKER_KINDS.has(k as string) || UNREAD_KINDS.has(k as string)]).toEqual([k, true]);
+    // A kind memory does not read must not also be one it does: the sets are disjoint.
+    for (const k of UNREAD_KINDS) expect([k, isItemKind(k) || MARKER_KINDS.has(k)]).toEqual([k, false]);
     for (const k of Object.keys(CONTENT_FIELDS)) expect([k, kinds.has(k)]).toEqual([k, true]);
   });
 

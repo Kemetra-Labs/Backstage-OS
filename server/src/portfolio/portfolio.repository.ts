@@ -110,7 +110,7 @@ export class PortfolioRepository {
       const { rows: evidence } = await c.query<EvidenceRow>(LATEST_READ, [user, sources.map((s) => s.source_id)]);
       const projects = assemble(sources, evidence, options.withItems);
       // BACK-183: the items returned are evidence a person is shown; logged in this transaction (fail closed).
-      if (log) await insertEvidenceReads(c, workspaceId, user, projects.flatMap((p) => p.sources.flatMap((s) => s.items.map((i) => i.evidenceId))), log);
+      if (log) await insertEvidenceReads(c, workspaceId, user, projects.flatMap((p) => p.sources.flatMap((s) => s.items.flatMap((i) => [i.evidenceId, ...(i.checks ? [i.checks.evidenceId] : []), ...(i.reviews ? [i.reviews.evidenceId] : [])]))), log);
       return { projects, capped };
     });
   }

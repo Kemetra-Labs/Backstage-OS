@@ -34,7 +34,35 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:50:00.000Z",
-          "url": null
+          "url": null,
+          "checks": {
+            "state": "ok",
+            "evidenceId": "00000000-0000-4000-8000-0000000d0001",
+            "headSha": "ffffffffffffffffffffffffffffffffffffffff",
+            "total": 5,
+            "returned": 5,
+            "passed": 3,
+            "failed": 0,
+            "pending": 1,
+            "skipped": 1,
+            "cancelled": 0,
+            "other": 0,
+            "complete": true,
+            "latestCompletedAt": "2026-11-25T11:50:00.000Z"
+          },
+          "reviews": {
+            "state": "ok",
+            "evidenceId": "00000000-0000-4000-8000-0000000d0002",
+            "headSha": "ffffffffffffffffffffffffffffffffffffffff",
+            "returned": 2,
+            "complete": true,
+            "approved": 1,
+            "changesRequested": 0,
+            "dismissed": 0,
+            "commented": 1,
+            "outdated": 0,
+            "latestSubmittedAt": "2026-11-25T11:50:00.000Z"
+          }
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000004",
@@ -44,7 +72,25 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:50:00.000Z",
-          "url": null
+          "url": null,
+          "checks": {
+            "state": "denied",
+            "evidenceId": "00000000-0000-4000-8000-0000000d0003",
+            "reason": "not_visible"
+          },
+          "reviews": {
+            "state": "ok",
+            "evidenceId": "00000000-0000-4000-8000-0000000d0004",
+            "headSha": "ffffffffffffffffffffffffffffffffffffffff",
+            "returned": 0,
+            "complete": true,
+            "approved": 0,
+            "changesRequested": 0,
+            "dismissed": 0,
+            "commented": 0,
+            "outdated": 0,
+            "latestSubmittedAt": null
+          }
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000006",
@@ -54,7 +100,9 @@
           "state": "open",
           "draft": null,
           "updatedAt": "2026-11-25T11:50:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         }
       ]
     },
@@ -88,7 +136,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000010",
@@ -98,7 +148,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000011",
@@ -108,7 +160,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000012",
@@ -118,7 +172,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000013",
@@ -128,7 +184,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000014",
@@ -138,7 +196,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000015",
@@ -148,7 +208,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000016",
@@ -158,7 +220,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000017",
@@ -168,7 +232,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000018",
@@ -178,7 +244,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000019",
@@ -188,7 +256,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000020",
@@ -198,7 +268,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000021",
@@ -208,7 +280,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000022",
@@ -218,7 +292,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000023",
@@ -228,7 +304,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000024",
@@ -238,7 +316,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000025",
@@ -248,7 +328,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000026",
@@ -258,7 +340,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000027",
@@ -268,7 +352,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         },
         {
           "evidenceId": "00000000-0000-4000-8000-000000000028",
@@ -278,7 +364,9 @@
           "state": "open",
           "draft": false,
           "updatedAt": "2026-11-25T11:45:00.000Z",
-          "url": null
+          "url": null,
+          "checks": null,
+          "reviews": null
         }
       ]
     }

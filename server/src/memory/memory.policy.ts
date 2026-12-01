@@ -35,6 +35,13 @@ export const CONTENT_FIELDS: Readonly<Record<ItemKind, readonly string[]>> = {
 export const ITEM_KINDS: ReadonlySet<string> = new Set(Object.keys(CONTENT_FIELDS));
 export const MARKER_KINDS: ReadonlySet<string> = new Set<MarkerKind>(['source_status', 'list_page']);
 
+/**
+ * BACK-143: kinds the GitHub observer emits that memory deliberately does not read: per-pull-request check-run and review counts and
+ * their failure records. They carry no provider order key, so they cannot be collapsed or versioned here, and memory's queries
+ * select by ITEM_KINDS and MARKER_KINDS only, so these never reach it. A kind must be in one of the three sets (memory.guard.spec.ts).
+ */
+export const UNREAD_KINDS: ReadonlySet<string> = new Set(['pr_checks', 'pr_reviews', 'pr_detail_status']);
+
 export const isItemKind = (kind: unknown): kind is ItemKind => typeof kind === 'string' && ITEM_KINDS.has(kind);
 
 /** The repository record has no provider order: its current value is the latest provider read. */
