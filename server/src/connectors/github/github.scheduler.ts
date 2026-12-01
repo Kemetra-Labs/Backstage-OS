@@ -21,6 +21,8 @@ export interface SchedulerDeps {
   readonly owner: () => Promise<RefreshActor | null>;
   readonly makeTransport: (target: GitHubTarget) => GitHubReadTransport;
   readonly intervalMs: number;
+  /** BACK-204: deployment environments to observe; absent or empty reads none. */
+  readonly deploymentEnvironments?: readonly string[];
   /** Timer seam so a test can drive ticks without waiting. Default: setInterval (unref'd) and clearInterval. */
   readonly timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
   readonly now?: () => Date;
@@ -114,6 +116,7 @@ export class GithubRefreshScheduler implements OnModuleDestroy, OnApplicationShu
         sourceId,
         makeTransport: this.deps.makeTransport,
         now: this.deps.now ?? (() => new Date()),
+        deploymentEnvironments: this.deps.deploymentEnvironments ?? [],
       });
     } catch (err) {
       this.logFailure(err);

@@ -12,6 +12,9 @@
 //   COUNTS only (no check names, no reviewer logins). A failure of one detail read is its own `pr_detail_status` row: it never
 //   touches the list's state and is never `ok`. A denied or rate-limited detail read ends that detail kind for the rest of the
 //   run (the remaining PRs are `not_attempted`), so a missing permission costs one request, not forty.
+// - BACK-204 H1: for each CONFIGURED deployment environment (none by default) the observer reads GitHub deployment records and
+//   their statuses. "Deployed" comes only from a deployment whose latest status is `success`. A passing check, a merged PR or a
+//   deployment that is queued, in progress, failed or inactive never counts as deployed, and no deployment is ever inferred.
 import type { ObservationInput } from '../../evidence/evidence.repository';
 import type { EvidenceState } from '../../evidence/evidence.types';
 import { GitHubTokenError, GitHubTransportFailure, type GitHubReadTransport, type GitHubResponse } from './github.transport';
@@ -24,6 +27,11 @@ export const PAGE_SIZE = 20;
 export const DETAIL_PAGE_SIZE = 100;
 const TITLE_MAX = 300;
 const ITEM_STATES = new Set(['open', 'closed']);
+
+/** BACK-204: deployments listed per environment, newest first. More than this many attempts without a success is "unknown". */
+export const DEPLOYMENT_PAGE_SIZE = 10;
+/** BACK-204: status reads per environment while looking for the current successful deployment (bounds requests per run). */
+export const DEPLOYMENT_STATUS_READS = 3;
 
 export type Endpoint = 'repository' | 'pull_requests' | 'issues';
 export type StatusReason =
@@ -40,7 +48,9 @@ export type StatusReason =
   | 'id_mismatch'
   | 'invalid_ref'
   | 'not_attempted'
-  | 'no_head_commit';
+  | 'no_head_commit'
+  | 'no_deployment'
+  | 'no_successful_deployment';
 
 export interface GitHubSource {
   readonly sourceId: string;
@@ -48,6 +58,8 @@ export interface GitHubSource {
   readonly externalRef: string;
   /** The immutable numeric repository id pinned in the approved identity (BACK-52 Q); a body with another id is refused. */
   readonly repositoryId: number;
+  /** BACK-204: deployment environments to read (validated aws-lab / release-* names). Absent or empty: no deployment read. */
+  readonly deploymentEnvironments?: readonly string[];
 }
 
 type Outcome = { readonly ok: true; readonly body: unknown } | { readonly ok: false; readonly state: EvidenceState; readonly reason: StatusReason };
@@ -354,9 +366,125 @@ async function observeDetails(transport: GitHubReadTransport, ref: string, prs: 
   return out;
 }
 
+// ---- BACK-204 H1: what is deployed, from GitHub deployment records ---------------------------------
+
+const DEPLOYMENT_STATES = new Set(['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending', 'success', 'waiting']);
+
+const deploymentStatus = (environment: string, reason: StatusReason, extra: Record<string, unknown> = {}) => ({ kind: 'deployment_status', environment, reason, ...extra });
+
+interface DeploymentRecord {
+  readonly id: number;
+  readonly sha: string;
+  readonly ref: string;
+  readonly createdAt: string;
+}
+
+/** One deployment of the list, kept only when it belongs to the environment that was asked for. */
+function deploymentItem(item: unknown, environment: string): DeploymentRecord {
+  if (!isObject(item)) throw new Malformed();
+  const { id, sha, ref, environment: env, created_at } = item;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw new Malformed();
+  if (typeof sha !== 'string' || !SHA.test(sha) || typeof ref !== 'string' || env !== environment) throw new Malformed();
+  return { id, sha, ref: clip(ref), createdAt: isoDate(created_at) };
+}
+
+/** The latest status of one deployment (GitHub lists statuses newest first), or null when it has none yet. */
+function latestStatus(body: unknown): { state: string; at: string } | null {
+  if (!Array.isArray(body) || body.length > 1) throw new Malformed();
+  const first: unknown = body[0];
+  if (first === undefined) return null;
+  if (!isObject(first) || typeof first['state'] !== 'string' || !DEPLOYMENT_STATES.has(first['state'])) throw new Malformed();
+  return { state: first['state'], at: isoDate(first['created_at']) };
+}
+
+/**
+ * One record per configured environment. `deployment` (ok) names the newest deployment whose latest status is `success`, plus
+ * the newest attempt when that is a different deployment (so a newer failed or running deploy is visible, never hidden). Every
+ * other outcome is a `deployment_status` that is never ok: none listed, no success among the first DEPLOYMENT_STATUS_READS
+ * attempts, or a failed read. A refused, limited or unreachable read ends deployments for the rest of the run (`not_attempted`).
+ */
+async function observeDeployments(transport: GitHubReadTransport, ref: string, environments: readonly string[], make: Make): Promise<ObservationInput[]> {
+  const out: ObservationInput[] = [];
+  let halted = false;
+  for (const environment of environments) {
+    const sourceRef = `github:${ref}#deployments/${environment}`;
+    const fail = (state: EvidenceState, reason: StatusReason, extra?: Record<string, unknown>) => make(state, sourceRef, deploymentStatus(environment, reason, extra));
+    if (halted) {
+      out.push(fail('unknown', 'not_attempted'));
+      continue;
+    }
+    const listed = await read(transport, `/repos/${ref}/deployments?environment=${encodeURIComponent(environment)}&per_page=${DEPLOYMENT_PAGE_SIZE}`);
+    if (!listed.ok) {
+      if (HALTING.has(listed.reason)) halted = true;
+      out.push(fail(listed.state, listed.reason));
+      continue;
+    }
+    let deployments: DeploymentRecord[];
+    try {
+      if (!Array.isArray(listed.body) || listed.body.length > DEPLOYMENT_PAGE_SIZE) throw new Malformed();
+      deployments = listed.body.map((d) => deploymentItem(d, environment));
+    } catch {
+      out.push(fail('error', 'malformed'));
+      continue;
+    }
+    const newest = deployments[0];
+    if (newest === undefined) {
+      out.push(fail('unknown', 'no_deployment'));
+      continue;
+    }
+    let newestState: string | null = null;
+    let current: { deployment: DeploymentRecord; at: string } | undefined;
+    let failure: { state: EvidenceState; reason: StatusReason } | undefined;
+    for (const deployment of deployments.slice(0, DEPLOYMENT_STATUS_READS)) {
+      const answer = await read(transport, `/repos/${ref}/deployments/${deployment.id}/statuses?per_page=1`);
+      if (!answer.ok) {
+        if (HALTING.has(answer.reason)) halted = true;
+        failure = { state: answer.state, reason: answer.reason };
+        break;
+      }
+      let status: { state: string; at: string } | null;
+      try {
+        status = latestStatus(answer.body);
+      } catch {
+        failure = { state: 'error', reason: 'malformed' };
+        break;
+      }
+      if (deployment === newest) newestState = status?.state ?? null;
+      if (status?.state === 'success') {
+        current = { deployment, at: status.at };
+        break;
+      }
+    }
+    if (failure !== undefined) {
+      out.push(fail(failure.state, failure.reason));
+      continue;
+    }
+    const newestAttempt = { deploymentId: newest.id, sha: newest.sha, createdAt: newest.createdAt, state: newestState };
+    if (current === undefined) {
+      out.push(fail('unknown', 'no_successful_deployment', { newestAttempt, listed: deployments.length }));
+      continue;
+    }
+    const d = current.deployment;
+    out.push(
+      make('ok', sourceRef, {
+        kind: 'deployment',
+        environment,
+        deploymentId: d.id,
+        sha: d.sha,
+        ref: d.ref,
+        createdAt: d.createdAt,
+        succeededAt: current.at,
+        newestAttempt: d === newest ? null : newestAttempt,
+      }),
+    );
+  }
+  return out;
+}
+
 /**
  * Observe one GitHub repository through a read-only transport: the repository, then its open pull
- * requests and issues (one page each), then the check runs and reviews of those pull requests (BACK-143). Never throws for an upstream failure: every failure is a
+ * requests and issues (one page each), then the check runs and reviews of those pull requests (BACK-143), then the configured
+ * deployment environments (BACK-204; none by default). Never throws for an upstream failure: every failure is a
  * `source_status` Observation that is never `ok`. A failed repository read stops the run; a failed
  * list is isolated from the other list. The result is ready for EvidenceRepository.ingest().
  */
@@ -386,5 +514,6 @@ export async function observeRepository(transport: GitHubReadTransport, source: 
       out.push(...(await observeDetails(transport, ref, prs, make)));
     }
   }
+  out.push(...(await observeDeployments(transport, ref, source.deploymentEnvironments ?? [], make)));
   return out;
 }

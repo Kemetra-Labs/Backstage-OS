@@ -53,6 +53,8 @@ export interface RefreshOnceDeps {
   readonly target: RefreshActor;
   readonly makeTransport: (target: GitHubTarget) => GitHubReadTransport;
   readonly now: () => Date;
+  /** BACK-204: deployment environments to observe; absent or empty reads none. */
+  readonly deploymentEnvironments?: readonly string[];
 }
 
 /** The error class name when it is a plain identifier, else 'unknown': never the message, which could carry a secret. */
@@ -63,10 +65,11 @@ function errorName(err: unknown): string {
 /** One pass over the workspace's GitHub sources, oldest first, each through the guarded runner. A throw fails that source only. */
 export async function refreshGithubSourcesOnce(deps: RefreshOnceDeps): Promise<RefreshLine[]> {
   const { repo, policy, target, makeTransport, now } = deps;
+  const deploymentEnvironments = deps.deploymentEnvironments ?? [];
   const lines: RefreshLine[] = [];
   for (const { sourceId } of await repo.githubSourcesForRefresh(target.workspaceId)) {
     try {
-      const outcome = await refreshSource({ repo, policy, workspaceId: target.workspaceId, actor: target.actor, sourceId, makeTransport, now });
+      const outcome = await refreshSource({ repo, policy, workspaceId: target.workspaceId, actor: target.actor, sourceId, makeTransport, now, deploymentEnvironments });
       lines.push({ sourceId, outcome });
     } catch (err) {
       lines.push({ sourceId, outcome: { status: 'failed', error: errorName(err) } });
@@ -92,7 +95,7 @@ async function main(): Promise<void> {
     const target = await ownerRefreshActor(database.authPool, new WorkspaceResolver(database.appPool, database.authPool));
     if (target === null) throw new RefreshRefusedError('no owner is bound yet: the owner must sign in once first');
     const repo = new EvidenceRepository(database.appPool, policy);
-    const lines = await refreshGithubSourcesOnce({ repo, policy, target, makeTransport: githubTransportFactory(app, globalFetch), now: () => new Date() });
+    const lines = await refreshGithubSourcesOnce({ repo, policy, target, makeTransport: githubTransportFactory(app, globalFetch), now: () => new Date(), deploymentEnvironments: app.deploymentEnvironments });
     if (lines.length === 0) console.log('no github source is connected');
     for (const line of lines) console.log(formatRefreshLine(line));
     if (lines.some((l) => l.outcome.status === 'failed')) process.exitCode = 1;

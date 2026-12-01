@@ -53,6 +53,17 @@ describe('createAppTokenProvider', () => {
     expect(headers['Authorization']).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
   });
 
+  it('asks for deployments: read only when deployments are switched on (BACK-204), and never for contents', async () => {
+    for (const deployments of [undefined, false, true]) {
+      const f = fakeFetch(() => minted(FAKE_TOKEN, inOneHour()));
+      const p = createAppTokenProvider({ fetch: f.fetch, appId: APP_ID, installationId: INSTALLATION_ID, privateKeyPem: key.pem, repositoryId: REPOSITORY_ID, now: () => T0, ...(deployments === undefined ? {} : { deployments }) });
+      await p.current();
+      const body = JSON.parse(f.calls[0]!.init.body as string) as { permissions: Record<string, string> };
+      expect(body.permissions).toEqual({ metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read', ...(deployments === true ? { deployments: 'read' } : {}) });
+      expect(body.permissions).not.toHaveProperty('contents');
+    }
+  });
+
   it('signs an RS256 App JWT: iss = app id, iat 60 s back, exp 9 minutes ahead (verified with the public key)', async () => {
     const t = setup(() => minted(FAKE_TOKEN, inOneHour()));
     await t.provider.current();

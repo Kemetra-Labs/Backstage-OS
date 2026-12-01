@@ -44,6 +44,8 @@ export interface RefreshDeps {
   readonly sourceId: string;
   readonly makeTransport: (target: GitHubTarget) => GitHubReadTransport;
   readonly now: () => Date;
+  /** BACK-204: deployment environments to observe (GithubAppConfig.deploymentEnvironments). Absent: none. */
+  readonly deploymentEnvironments?: readonly string[];
 }
 
 /** The approved GitHub identity for this project key and reference, only when it pins a repository id. */
@@ -78,7 +80,7 @@ export async function refreshSource(deps: RefreshDeps): Promise<RefreshResult> {
     },
   };
 
-  const observations = await observeRepository(guarded, { sourceId, externalRef: approved.externalRef, repositoryId: approved.repositoryId }, deps.now());
+  const observations = await observeRepository(guarded, { sourceId, externalRef: approved.externalRef, repositoryId: approved.repositoryId, deploymentEnvironments: deps.deploymentEnvironments ?? [] }, deps.now());
   // Whatever was read before the revoke is dropped, not stored: the revoked batch is not evidence.
   if (revoked) return { status: 'revoked_mid_run' };
   try {

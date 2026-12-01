@@ -1,6 +1,6 @@
 // GitHub App and refresh-interval configuration (BACK-52 slice A). Names only in errors, never values.
 import { ConfigError } from '../../src/config/database-config';
-import { loadGithubAppConfig, loadRefreshMinutes } from '../../src/config/github-app';
+import { loadDeploymentEnvironments, loadGithubAppConfig, loadRefreshMinutes } from '../../src/config/github-app';
 import { makeTestKey, type TestKey } from '../connectors/github/test-key';
 
 let key: TestKey;
@@ -22,7 +22,7 @@ describe('loadGithubAppConfig', () => {
   });
 
   it('parses a complete configuration', () => {
-    expect(loadGithubAppConfig(full())).toEqual({ appId: 123, installationId: 456, privateKeyPem: key.pem.trim() });
+    expect(loadGithubAppConfig(full())).toEqual({ appId: 123, installationId: 456, privateKeyPem: key.pem.trim(), deploymentEnvironments: [] });
   });
 
   it('accepts the PEM in single-line form with escaped newlines, and a PKCS#1 key', () => {
@@ -80,6 +80,40 @@ describe('loadGithubAppConfig', () => {
       expect(message).toContain('KAWALYS_GITHUB_APP_PRIVATE_KEY');
       expect(message).not.toContain('SECRETBYTES');
     }
+  });
+});
+
+describe('loadDeploymentEnvironments (BACK-204)', () => {
+  const load = (v?: string) => loadDeploymentEnvironments(v === undefined ? {} : { KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS: v });
+
+  it('is off ([]) when unset or blank', () => {
+    expect(load()).toEqual([]);
+    expect(load('  ')).toEqual([]);
+  });
+
+  it('accepts aws-lab and release-* names, trimmed, in order', () => {
+    expect(load('aws-lab, release-backend-core ,release-pos')).toEqual(['aws-lab', 'release-backend-core', 'release-pos']);
+  });
+
+  it('is carried on the App configuration', () => {
+    expect(loadGithubAppConfig(full({ KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS: 'aws-lab' }))?.deploymentEnvironments).toEqual(['aws-lab']);
+  });
+
+  it.each(['ci-gate', 'production', 'aws-lab,', 'release-', 'Release-pos', 'release-pos-', 'aws-lab,aws-lab', 'aws-lab;release-pos', `release-${'a'.repeat(70)}`])(
+    'refuses %j without echoing it',
+    (v) => {
+      expect(() => load(v)).toThrow(ConfigError);
+      try {
+        load(v);
+      } catch (err) {
+        expect((err as Error).message).toContain('KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS');
+        if (v.length > 8) expect((err as Error).message).not.toContain(v);
+      }
+    },
+  );
+
+  it('refuses more than 8 names', () => {
+    expect(() => load(Array.from({ length: 9 }, (_, i) => `release-r${i}`).join(','))).toThrow(ConfigError);
   });
 });
 

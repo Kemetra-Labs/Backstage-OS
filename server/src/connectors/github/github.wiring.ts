@@ -28,6 +28,7 @@ export function githubTransportFactory(config: GithubAppConfig, doFetch: FetchFn
         installationId: config.installationId,
         privateKeyPem: config.privateKeyPem,
         repositoryId,
+        deployments: config.deploymentEnvironments.length > 0,
         now,
       });
       providers.set(repositoryId, tokens);

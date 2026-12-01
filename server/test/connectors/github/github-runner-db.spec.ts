@@ -228,7 +228,7 @@ describe('no secret leaks anywhere (real fetch transport and token provider over
       const answer = body[new URL(c.url).pathname];
       return json(200, (answer as GitHubResponse).body);
     });
-    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem }, f.fetch, now);
+    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem, deploymentEnvironments: [] }, f.fetch, now);
     const fr = await fresh();
     const result = await refreshSource({ repo, policy: approved(), workspaceId: fr.ws, actor: owner, sourceId: fr.sourceId, makeTransport, now });
     expect(result).toEqual({ status: 'ingested', count: 7 });
@@ -250,7 +250,7 @@ describe('no secret leaks anywhere (real fetch transport and token provider over
       if (c.url.includes('/access_tokens')) return json(201, { token: FAKE_TOKEN, expires_at: new Date(now().getTime() + 3_600_000).toISOString() });
       throw new TypeError(`socket hang up while sending ${FAKE_TOKEN}`);
     });
-    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem }, f.fetch, now);
+    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem, deploymentEnvironments: [] }, f.fetch, now);
     const fr = await fresh();
     expect(await refreshSource({ repo, policy: approved(), workspaceId: fr.ws, actor: owner, sourceId: fr.sourceId, makeTransport, now })).toEqual({ status: 'ingested', count: 1 });
     const listed = await repo.list(fr.ws, owner, { sourceId: fr.sourceId });
@@ -261,7 +261,7 @@ describe('no secret leaks anywhere (real fetch transport and token provider over
   it('a refused mint is recorded as denied and nothing is read', async () => {
     const key = await makeTestKey();
     const f = fakeFetch(() => json(401, { message: `Bad credentials ${FAKE_TOKEN}` }));
-    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem }, f.fetch, now);
+    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem, deploymentEnvironments: [] }, f.fetch, now);
     const fr = await fresh();
     expect(await refreshSource({ repo, policy: approved(), workspaceId: fr.ws, actor: owner, sourceId: fr.sourceId, makeTransport, now })).toEqual({ status: 'ingested', count: 1 });
     const listed = await repo.list(fr.ws, owner, { sourceId: fr.sourceId });
@@ -286,7 +286,7 @@ describe('a revoke while the installation token is being minted', () => {
       }
       return json(200, {});
     });
-    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem }, f.fetch, now);
+    const makeTransport = githubTransportFactory({ appId: 1, installationId: 2, privateKeyPem: key.pem, deploymentEnvironments: [] }, f.fetch, now);
     const fr = await fresh();
     const result = refreshSource({ repo, policy: approved(), workspaceId: fr.ws, actor: owner, sourceId: fr.sourceId, makeTransport, now });
     await started; // the pre-call check has passed; the mint is held
