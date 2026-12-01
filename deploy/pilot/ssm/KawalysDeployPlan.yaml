@@ -83,6 +83,9 @@ mainSteps:
           # fits 1500 s: 120 + 300 + 30 + 320 = 770 s. A file with several long statements, or several files, can exceed it;
           # then SSM stops the script, on_exit sees the migration ran and the run ends owner_decision (never reversed).
           ADMIN_VARS=(KAWALYS_ADMIN_DATABASE_URL KAWALYS_ROLE_PASSWORD_MIGRATOR KAWALYS_ROLE_PASSWORD_APP KAWALYS_ROLE_PASSWORD_AUTH)
+          # BACK-52 GitHub read-only source: public settings in the checked-out commit, the App key in AWS Secrets Manager.
+          GITHUB_SETTINGS_REL=deploy/pilot/github-source.env
+          GITHUB_VARS=(KAWALYS_APPROVED_SOURCES KAWALYS_GITHUB_APP_ID KAWALYS_GITHUB_INSTALLATION_ID KAWALYS_GITHUB_APP_PRIVATE_KEY KAWALYS_GITHUB_REFRESH_MINUTES)
 
           SHA_RE='^[0-9a-f]{40}$'
           BFF_RE='^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$'
@@ -96,6 +99,10 @@ mainSteps:
           LSN_RE='^[0-9A-F]{1,8}/[0-9A-F]{1,8}$'
           TIME_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
           NUM_RE='^[0-9]+$'
+          GH_ID_RE='^[1-9][0-9]{0,14}$'
+          # Exactly one pinned GitHub entry: <project-key>=github:<owner>/<repo>#<repository id>.
+          GH_SOURCE_RE='^[a-z0-9][a-z0-9-]{0,62}=github:[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}#[1-9][0-9]{0,14}$'
+          GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]{1,512}$'
 
           # fd 3 keeps the real stdout for KAWALYS_* lines, opened first so on_exit can always print KAWALYS_DONE; other output
           # goes to stderr until the root-only log is open, then to the log.
@@ -117,6 +124,8 @@ mainSteps:
           RP_TIME=""
           RP_LSN=""
           MIGRATOR_URL=""
+          GH_SETTINGS=()
+          GH_KEY=""
 
           say() { printf '%s\n' "$*" >&3; }
           gate() { say "KAWALYS_GATE name=$1 result=$2"; }
@@ -201,6 +210,47 @@ mainSteps:
             shift
             [[ -n "$MIGRATOR_URL" ]] || return 1
             KAWALYS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" compose "$relenv" --profile ops run --rm -e KAWALYS_MIGRATOR_DATABASE_URL ops "$@"
+          }
+          # BACK-52: the optional GitHub read-only source. The public settings come from the checked-out release commit (on
+          # origin/main); the App private key comes from AWS Secrets Manager with the node role, read once per deploy into a
+          # shell variable. No settings file, or no secret ARN in it: GitHub stays off and aws is never called. Anything
+          # invalid, a conflicting value in .env.pilot, or an unreadable key refuses BEFORE pull, so the live release is
+          # untouched. The key is never printed, logged, written to a file or put in argv; only `up` sees it (start_with_github).
+          load_github() {
+            local file="$REPO/$GITHUB_SETTINGS_REL" arn app inst src region var
+            [[ -f "$file" ]] || return 0
+            arn="$(env_value "$file" KAWALYS_GITHUB_KEY_SECRET_ARN)"
+            [[ -n "$arn" ]] || return 0
+            for var in "${GITHUB_VARS[@]}"; do
+              [[ -z "$(env_value "$ENV_PILOT" "$var")" ]] || refuse github_settings_conflict
+            done
+            app="$(env_value "$file" KAWALYS_GITHUB_APP_ID)"
+            inst="$(env_value "$file" KAWALYS_GITHUB_INSTALLATION_ID)"
+            src="$(env_value "$file" KAWALYS_APPROVED_SOURCES)"
+            [[ "$app" =~ $GH_ID_RE ]] && [[ "$inst" =~ $GH_ID_RE ]] && [[ "$src" =~ $GH_SOURCE_RE ]] || refuse github_settings_invalid
+            [[ "$arn" =~ $GH_ARN_RE ]] || refuse github_settings_invalid
+            region="${BASH_REMATCH[1]}"
+            command -v aws >/dev/null || refuse host_tool_missing
+            echo "github: reading the App key from Secrets Manager ($arn)"
+            GH_KEY="$(aws secretsmanager get-secret-value --region "$region" --secret-id "$arn" --query SecretString --output text \
+              </dev/null 2>/dev/null)" || GH_KEY=""
+            if [[ "$GH_KEY" != "-----BEGIN "*"PRIVATE KEY-----"* ]]; then
+              GH_KEY=""
+              refuse github_key_unavailable
+            fi
+            GH_SETTINGS=("KAWALYS_GITHUB_APP_ID=$app" "KAWALYS_GITHUB_INSTALLATION_ID=$inst" "KAWALYS_APPROVED_SOURCES=$src")
+            echo "github: settings and key loaded (app $app, installation $inst)"
+          }
+          # `up` for the new release, with the GitHub settings and key exported in a subshell only (shell values override the
+          # env files in compose interpolation). Rollbacks and the auto-revert start the previous release without them: GitHub off.
+          start_with_github() {
+            (
+              if [[ -n "$GH_KEY" ]]; then
+                export "${GH_SETTINGS[@]}"
+                export KAWALYS_GITHUB_APP_PRIVATE_KEY="$GH_KEY"
+              fi
+              compose "$RELEASE_ENV" up -d bff web
+            )
           }
           # db-admin status: applied=<name> lines, lsn=, time=. Every value is re-validated before it can reach stdout.
           read_status() {
@@ -415,6 +465,7 @@ mainSteps:
             bash "$REPO/deploy/pilot/preflight-deploy.sh" "$PREFLIGHT_TMP" </dev/null || { rm -f "$PREFLIGHT_TMP"; refuse preflight_failed; }
             rm -f "$PREFLIGHT_TMP"
             PREFLIGHT_TMP=""
+            load_github
             gate preflight pass
 
             GATE=pull
@@ -474,7 +525,8 @@ mainSteps:
             # From here the start is under way: any failure goes through fail_after_start (owner decision or rollback).
             STARTED=yes
             install_release_env "$candidate" || fail_after_start release_env_write_failed
-            compose "$RELEASE_ENV" up -d bff web || fail_after_start up_failed
+            start_with_github || { GH_KEY=""; fail_after_start up_failed; }
+            GH_KEY=""
             gate start pass
 
             GATE=ready
