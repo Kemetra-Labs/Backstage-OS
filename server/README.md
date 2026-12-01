@@ -3,15 +3,17 @@
 A minimal NestJS service that returns **synthetic** data only. It exists to prove the error and
 request-id conventions before any real backend work. With no `KAWALYS_*` variable set it has no database, no connectors and no secrets, and every
 protected route is denied. It carries the owner-only authentication foundation (BACK-47, BACK-56, PR #76), and a PostgreSQL foundation, durable
-sessions and an evidence API (BACK-55) that are active only when both database URLs are set. All of it is tested locally and nothing is provisioned:
-no Descope project, no database, no hosting. Nothing in the prototype (`index.html`, `js/`, `css/`) or `app/` calls the server yet.
+sessions and an evidence API (BACK-55) that are active only when both database URLs are set. All of it is tested locally and nothing is deployed.
+The repository configures no Descope project and no GitHub App. One Neon database (`kawalys-pg18`, BACK-114) has its roles and schema
+in place, is empty, and is not wired to any running service. The legacy static prototype was removed (PR #257). `app/` calls this server only
+in live mode (`VITE_KAWALYS_LIVE=1`).
 
 The `x-kawalys-demo-persona` header is a **display switch, not authorization**: any caller can set it. The auth
 guard never reads it.
 
 ## Commands
 
-Node 24 is required (`.nvmrc`, `engines`). Run from `server/`. CI runs `npm run check` here on Node 24, in the required job (BACK-74). The suite also passes on Node 22 locally (npm prints an EBADENGINE warning).
+Node 24 is required (`.nvmrc`, `engines`). Run from `server/`. CI runs `npm run check` here on Node 24, in the `server` job of `.github/workflows/ci.yml` (BACK-74). The required `gate` job reads that job's result. The suite also passes on Node 22 locally (npm prints an EBADENGINE warning).
 
 ```bash
 npm ci
@@ -297,10 +299,10 @@ At most 500 rows are returned.
 
 ## GitHub observation mapper (BACK-52 mock slice)
 
-Code and canned-response tests only. **No transport, no network, no token, no GitHub App.** A real transport waits for the BACK-52 gates: X02/X04 and owner authorization of one exact repository and its scopes.
+Code and canned-response tests cover the mapper. The read-only transport now exists (`src/connectors/github/github.fetch-transport.ts`, `github.app-token.ts`, `github.scheduler.ts`, `github.wiring.ts`) and is **inactive by default**: it runs only when a database and the GitHub App settings (`KAWALYS_GITHUB_APP_ID`, `KAWALYS_GITHUB_APP_PRIVATE_KEY`, `KAWALYS_GITHUB_INSTALLATION_ID`) and `KAWALYS_GITHUB_REFRESH_MINUTES` are all set. The repository holds no real installation or token. Real-repository use still waits for the BACK-52 gates: X02/X04 and owner authorization of one exact repository and its scopes.
 
-- `src/connectors/github/github.transport.ts`: the read-only port (`get` only, so a write cannot be expressed) and `GitHubTransportFailure` (`network` or `timeout`). Nothing in `src/` implements it.
-- `src/connectors/github/github.observer.ts`: `observeRepository(transport, { sourceId, externalRef }, now)` reads the repository, then up to 20 open pull requests and 20 open issues (issues that are pull requests are skipped). It returns `ObservationInput[]` for `EvidenceRepository.ingest()`. Nothing calls it yet. Each list that was read also gets a `list_page` record, `{ endpoint, returned, pageSize }`. `returned` is the raw page length, so it includes the pull requests that `/issues` lists. A full page means there may be more.
+- `src/connectors/github/github.transport.ts`: the read-only port (`get` only, so a write cannot be expressed) and `GitHubTransportFailure` (`network` or `timeout`). The fetch transport in `src/connectors/github/github.fetch-transport.ts` implements it.
+- `src/connectors/github/github.observer.ts`: `observeRepository(transport, { sourceId, externalRef }, now)` reads the repository, then up to 20 open pull requests and 20 open issues (issues that are pull requests are skipped). It returns `ObservationInput[]` for `EvidenceRepository.ingest()`. Its only caller is the runner in `src/connectors/github/github.runner.ts`, which the inactive refresh scheduler drives. Each list that was read also gets a `list_page` record, `{ endpoint, returned, pageSize }`. `returned` is the raw page length, so it includes the pull requests that `/issues` lists. A full page means there may be more.
 - `observedAt` is the time of the read. The item's own update time is `payload.updatedAt`.
 - Only allow-listed fields are stored (X04). Items keep number, title, state, draft and `updatedAt`. The repository keeps `fullName`, `defaultBranch`, `archived`, `private` and `pushedAt`. No bodies, logins, emails, avatars or descriptions.
 - Text is cut to 300 whole characters. NUL is removed and an unpaired surrogate is replaced, because PostgreSQL `jsonb` rejects both and `ingest()` is all-or-nothing.
