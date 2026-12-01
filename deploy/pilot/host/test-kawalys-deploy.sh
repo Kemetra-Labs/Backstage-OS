@@ -711,12 +711,32 @@ common refused
 check 'has "KAWALYS_FAIL reason=github_key_unavailable"' "a value that is not a PEM key refuses"
 check '! called "pull"' "refused before pull"
 
-setup github_two_sources_refused
-gh_settings 5978049 187128514 "$GH_SOURCE,retail-tower=github:kemetra-labs/retail-tower-erp#1" "$GH_ARN"
+setup github_two_sources_deploy
+GH_TWO="$GH_SOURCE,retail-tower=github:kemetra-labs/retail-tower-erp#1430288487"
+gh_settings 5978049 187128514 "$GH_TWO" "$GH_ARN"
+run deploy
+common deployed
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_TWO refresh= :: "' \
+  "two pinned sources (BACK-204) reach up unchanged"
+
+setup github_three_sources_refused
+gh_settings 5978049 187128514 "$GH_TWO,third=github:kemetra-labs/third#7" "$GH_ARN"
 run deploy
 common refused
-check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "more than one source refuses"
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "more than two sources refuses"
 check '! called "^aws "' "no aws call for invalid settings"
+
+setup github_second_source_unpinned_refused
+gh_settings 5978049 187128514 "$GH_SOURCE,retail-tower=github:kemetra-labs/retail-tower-erp" "$GH_ARN"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "a second source without a pinned id refuses"
+
+setup github_trailing_comma_refused
+gh_settings 5978049 187128514 "$GH_SOURCE," "$GH_ARN"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "an empty second entry refuses"
 
 setup github_unpinned_source_refused
 gh_settings 5978049 187128514 "backstage-os=github:kemetra-labs/backstage-os" "$GH_ARN"

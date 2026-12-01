@@ -100,8 +100,10 @@ mainSteps:
           TIME_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$'
           NUM_RE='^[0-9]+$'
           GH_ID_RE='^[1-9][0-9]{0,14}$'
-          # Exactly one pinned GitHub entry: <project-key>=github:<owner>/<repo>#<repository id>.
-          GH_SOURCE_RE='^[a-z0-9][a-z0-9-]{0,62}=github:[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}#[1-9][0-9]{0,14}$'
+          # One or two pinned GitHub entries, comma-separated: <project-key>=github:<owner>/<repo>#<repository id>. Two since BACK-204
+          # (owner decision Q1, 2026-12-01: Kawalys itself plus the Retail-Tower-Erp registry pilot); a third needs a new decision.
+          GH_ENTRY='[a-z0-9][a-z0-9-]{0,62}=github:[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}#[1-9][0-9]{0,14}'
+          GH_SOURCE_RE="^${GH_ENTRY}(,${GH_ENTRY})?\$"
           GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]{1,512}$'
 
           # fd 3 keeps the real stdout for KAWALYS_* lines, opened first so on_exit can always print KAWALYS_DONE; other output
