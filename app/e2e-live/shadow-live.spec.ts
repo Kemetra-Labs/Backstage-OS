@@ -35,9 +35,16 @@ test('BACK-156: the live plan reads the server for the scope, is labelled live a
   await expect(page.getByTestId('plan-incomplete')).toBeVisible();
   expect(plans).toHaveLength(1);
   expect(new URL(plans[0]!).searchParams.get('scope')).toBe('BACK');
+  // BACK-165 T1: every task row explains its state in fixed wording (or says it cannot), and the panel says no AI model is used.
+  const rows = page.locator('[data-plan-task]');
+  const n = await rows.count();
+  for (let i = 0; i < n; i++) await expect(rows.nth(i).getByTestId('plan-explain')).toHaveAttribute('data-explain', /^(ok|unavailable)$/);
+  if (n > 0) await expect(page.getByTestId('plan-explain-source')).toContainText('No AI model is used');
+  await expect(panel).not.toContainText(/healthy/i);
   await openLive(page, '/shadow', { project: seed.projectId, scope: 'BACK', lang: 'ar' });
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.getByTestId('plan-incomplete')).toContainText('قد تكون الخطة ناقصة');
+  if (n > 0) await expect(page.getByTestId('plan-explain-source')).toContainText('دون أي نموذج ذكاء اصطناعي');
   expect(unexpectedErrors(page)).toEqual([]);
 });
 

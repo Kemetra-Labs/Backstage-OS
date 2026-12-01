@@ -1,6 +1,6 @@
 # BACK-164 (M13-01): AI explanations, provider and data policy, evaluation gates
 
-Status: **decision pack, 2026-12-01. Nothing here is ratified.** Every option below waits for an owner disposition. This document authorizes no provider, credential, dependency, schema change, model call, spend or rollout. It is the input to BACK-164's decision closeout and, if a model-backed branch is chosen, the frozen contract for [BACK-165](https://rahmaqanater.atlassian.net/browse/BACK-165).
+Status: **decided, 2026-12-01.** The owner accepted the recommended disposition of D01 to D05 (section 8). This document still authorizes no provider, credential, dependency, schema change, model call, spend or rollout: each of those keeps its own approval at BACK-165 (section 9, item 4). It is the input to BACK-164's decision closeout and, if a model-backed branch is chosen, the frozen contract for [BACK-165](https://rahmaqanater.atlassian.net/browse/BACK-165).
 
 Evidence tags, as in `docs/planning/BACK-168/stage-a.md`: **SOURCE-VERIFIED** (read in this repository at `21a6ee2` or in a primary document on 2026-12-01), **REPORTED** (secondary summary, not read at the primary source), **PROPOSED** (this pack's recommendation), **NOT RUN** (no test or model call was made). Nothing in this pack is TESTED.
 
@@ -195,6 +195,20 @@ Retries: at most one retry on a transient provider error, 8 s total deadline, ca
 | D03 | Provider, residency, credentials, spend | P0 none · **P1 Bedrock eu-central-1** · P2 Anthropic API with ZDR; cap USD 20/month | **P1, P2 as fallback**, terms reread at trigger |
 | D04 | Security scope | Section 6 + independent review before the BACK-165 server merge | **Accept** |
 | D05 | Evaluation | Section 7 gates and numbers · amend numbers | **Accept**, owner may change numbers before cases are built |
+
+### 8.1 Owner dispositions (recorded 2026-12-01)
+
+Ahmed (owner) accepted every recommendation above on 2026-12-01, through the project coordinator's decision card. Recorded as decided:
+
+| ID | Disposition |
+| --- | --- |
+| D01 | **B.** No model now. T1 deterministic templated "why this state" explanations over the live plan-readiness route (BACK-156), in the `#/shadow` live plan panel. One gated model candidate (T2) later, only if it beats T1 on the frozen benchmark |
+| D02 | **Section 4 as written**, for the T2 candidate when it is built |
+| D03 | **P1** Amazon Bedrock in `eu-central-1`, **P2** Anthropic API with zero data retention as fallback; terms reread at the trigger. No BYOK (P3), no subscription proxy (P4). Spend cap **USD 20 per month** |
+| D04 | **Accepted:** section 6, with an independent security review before the BACK-165 server merge |
+| D05 | **Accepted:** section 7 gates and numbers, frozen 30-case held-out EN/AR benchmark |
+
+Delivery: T1 (section 9, item 1) ships in the app with no server change, no provider call, no new dependency and no infrastructure change (BACK-165, `app/src/view/planExplain.ts`, wording version `explain-t1-v1`). Items 2 to 4 of section 9 are not started and keep their separate approvals.
 
 Choosing A closes BACK-164 with the deterministic baseline retained. Reopen trigger: a recorded comprehension complaint on T1 from real use, or a ratified T3/T4/T5 need.
 

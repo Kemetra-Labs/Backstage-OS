@@ -2,13 +2,36 @@
 // The view is read-only: no control here has an action label. Each string is one [English, Arabic] pair, so the
 // two languages cannot drift apart in shape; SHADOW_COPY picks one side per language.
 import type { Lang } from '../../contract/types';
+import type { UnverifiedLifecycle } from '../../view/planExplain';
 import type { DependencyOutcome, HitStatus, PlanKind, PlanRefusal, ReasoningKind, SearchOutcome, TaskState } from '../../view/shadowView';
+
+/**
+ * BACK-165 T1 templates: one sentence per line of `explainTask` (view/planExplain.ts). Fixed wording, no model. Keys arrive
+ * already checked as plain Jira keys and are isolated in {braces}. No template calls an unverified fact ready, done or healthy.
+ */
+export interface ExplainCopy {
+  readonly heading: string;
+  readonly source: (version: string) => string;
+  readonly unavailable: string;
+  readonly done: (key: string) => string;
+  readonly lifecycle: Readonly<Record<UnverifiedLifecycle, (key: string) => string>>;
+  readonly notRead: (key: string) => string;
+  readonly readyNoBlockers: (key: string) => string;
+  readonly readyAllDone: (key: string) => string;
+  readonly blocked: (key: string) => string;
+  readonly unverified: (key: string) => string;
+  readonly depSatisfied: (dep: string) => string;
+  readonly depUnsatisfied: (dep: string, key: string) => string;
+  readonly depUnknown: (dep: string) => string;
+}
 
 export interface ShadowCopy {
   readonly title: string;
   readonly lede: string;
   readonly marker: string;
   readonly versions: (memory: string, retrieval: string, reasoning: string) => string;
+  /** BACK-165 T1: the templated "why this state" explanation under each live plan task. */
+  readonly explain: ExplainCopy;
   readonly search: {
     readonly title: string;
     readonly caption: string;
@@ -64,7 +87,7 @@ export interface ShadowCopy {
 type Pair = readonly [en: string, ar: string];
 type Pairs<T> = { readonly [K in keyof T]: T[K] extends string ? Pair : Pairs<T[K]> };
 
-const PAIRS: Pairs<Omit<ShadowCopy, 'versions'>> = {
+const PAIRS: Pairs<Omit<ShadowCopy, 'versions' | 'explain'>> = {
   title: ['Cognitive core (shadow)', 'النواة المعرفية (عرض ظلّي)'],
   lede: [
     'What the search and reasoning engine returns for a synthetic set of items. It is shown for review only and changes nothing.',
@@ -205,10 +228,55 @@ const VERSIONS: Readonly<Record<Lang, ShadowCopy['versions']>> = {
   ar: (m, r, q) => `السياسات: {${m}}، {${r}}، {${q}}`,
 };
 
-/** One language, with `versions` kept in its place in the interface order. */
+const EXPLAIN: Readonly<Record<Lang, ExplainCopy>> = {
+  en: {
+    heading: 'Why this state',
+    source: (v) => `Fixed wording ({${v}}) built only from the plan answer above. No AI model is used.`,
+    unavailable: 'No explanation: this answer does not match a known pattern, so nothing is guessed.',
+    done: (k) => `{${k}} is done: its Jira status is verified as complete.`,
+    lifecycle: {
+      stale: (k) => `{${k}} is unknown: the last Jira reading of it is stale, so its status is not trusted.`,
+      conflict: (k) => `{${k}} is unknown: the Jira readings of it disagree.`,
+      'insufficient-history': (k) => `{${k}} is unknown: not enough of its history has been read.`,
+      'no-value': (k) => `{${k}} is unknown: its Jira status has a value the plan cannot use.`,
+      unread: (k) => `{${k}} is unknown: its Jira status could not be read.`,
+    },
+    notRead: (k) => `{${k}} is open, but its blockers have not been read yet, so it is not ready.`,
+    readyNoBlockers: (k) => `{${k}} is ready: it is open and declares no blockers.`,
+    readyAllDone: (k) => `{${k}} is ready: it is open and every declared blocker is verified done.`,
+    blocked: (k) => `{${k}} is blocked: it is open and waits on at least one blocker that is not done.`,
+    unverified: (k) => `{${k}} is not ready: it is open, but at least one blocker could not be verified.`,
+    depSatisfied: (d) => `{${d}} is verified done.`,
+    depUnsatisfied: (d, k) => `{${d}} is not done, so it blocks {${k}}.`,
+    depUnknown: (d) => `{${d}} could not be verified (missing, hidden, stale or unreadable), so it is not counted as done.`,
+  },
+  ar: {
+    heading: 'لماذا هذه الحالة',
+    source: (v) => `صياغة ثابتة ({${v}}) مبنية فقط على إجابة الخطة أعلاه، دون أي نموذج ذكاء اصطناعي.`,
+    unavailable: 'لا يوجد تفسير: هذه الإجابة لا تطابق نمطًا معروفًا، لذا لا يُخمَّن شيء.',
+    done: (k) => `{${k}} منجزة: حالتها في {Jira} متحقق منها كمكتملة.`,
+    lifecycle: {
+      stale: (k) => `حالة {${k}} غير معروفة: آخر قراءة لها من {Jira} قديمة، لذا لا يُعتمد على حالتها.`,
+      conflict: (k) => `حالة {${k}} غير معروفة: قراءات {Jira} لها متعارضة.`,
+      'insufficient-history': (k) => `حالة {${k}} غير معروفة: لم يُقرأ ما يكفي من سجلها.`,
+      'no-value': (k) => `حالة {${k}} غير معروفة: لحالتها في {Jira} قيمة لا تستطيع الخطة استخدامها.`,
+      unread: (k) => `حالة {${k}} غير معروفة: تعذرت قراءة حالتها في {Jira}.`,
+    },
+    notRead: (k) => `{${k}} مفتوحة، لكن عوائقها لم تُقرأ بعد، لذا ليست جاهزة.`,
+    readyNoBlockers: (k) => `{${k}} جاهزة: مفتوحة ولا تعلن أي عائق.`,
+    readyAllDone: (k) => `{${k}} جاهزة: مفتوحة وكل عائق معلن متحقق من إنجازه.`,
+    blocked: (k) => `{${k}} محجوبة: مفتوحة وتنتظر عائقًا واحدًا على الأقل غير منجز.`,
+    unverified: (k) => `{${k}} ليست جاهزة: مفتوحة، لكن تعذر التحقق من عائق واحد على الأقل.`,
+    depSatisfied: (d) => `{${d}} متحقق من إنجازها.`,
+    depUnsatisfied: (d, k) => `{${d}} غير منجزة، لذا تحجب {${k}}.`,
+    depUnknown: (d) => `تعذر التحقق من {${d}} (مفقودة أو مخفية أو قديمة أو غير مقروءة)، لذا لا تُحسب منجزة.`,
+  },
+};
+
+/** One language, with `versions` and `explain` kept in their place in the interface order. */
 const copyIn = (i: 0 | 1, lang: Lang): ShadowCopy => {
   const { title, lede, marker, ...rest } = side(PAIRS, i);
-  return { title, lede, marker, versions: VERSIONS[lang], ...rest };
+  return { title, lede, marker, versions: VERSIONS[lang], explain: EXPLAIN[lang], ...rest };
 };
 
 export const SHADOW_COPY: Readonly<Record<Lang, ShadowCopy>> = { en: copyIn(0, 'en'), ar: copyIn(1, 'ar') };
