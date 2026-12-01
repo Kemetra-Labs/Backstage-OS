@@ -13,16 +13,32 @@ import { FakeIdentityVerifier, OWNER } from '../auth/_helpers';
 import { startKawalysDb, stopKawalysDb, type KawalysDb } from '../db/kawalys-db';
 import { effectiveE2eEnv } from './e2e-env';
 import { approveAll } from '../evidence/approve-all-policy';
+import { observeRepository } from '../../src/connectors/github/github.observer';
+import { ok, ScriptedTransport } from '../connectors/github/github.fixture';
 
 const HOST = '127.0.0.1';
 const PORT = 8787;
 const HOOK_PORT = 8788;
 const FOREIGN_PROJECT = 'Foreign Project (synthetic)';
+// BACK-120: the seeded repositories' synthetic pull requests. They go through the real GitHub observer (the same code a real
+// read runs) over a scripted transport, so the stored rows are exactly what GET /portfolio/:projectId serves; no network.
+const OWNER_PR = { number: 42, title: 'Synthetic owner pull request', draft: false };
+const FOREIGN_PR = { number: 77, title: 'Synthetic foreign pull request', draft: false };
+const REPO_IDS = { owner: 515151, foreign: 626262 } as const;
+
+async function observeSynthetic(repo: EvidenceRepository, ws: string, sourceId: string, ref: string, repositoryId: number, pr: typeof OWNER_PR): Promise<void> {
+  const script = {
+    [`/repos/${ref}`]: ok({ id: repositoryId, full_name: ref, private: true, default_branch: 'main', archived: false, pushed_at: new Date().toISOString() }),
+    [`/repos/${ref}/pulls`]: ok([{ ...pr, state: 'open', updated_at: new Date(Date.now() - 90 * 60_000).toISOString(), html_url: `https://github.com/${ref}/pull/${pr.number}` }]),
+    [`/repos/${ref}/issues`]: ok([]),
+  };
+  await repo.ingest(ws, await observeRepository(new ScriptedTransport(script), { sourceId, externalRef: ref, repositoryId }, new Date()));
+}
 
 // The signed-in owner holds an active grant on a synthetic source in the foreign workspace and the foreign investigation has
 // linked evidence. A grant is the only thing that would let the owner read a source's evidence, so the workspace boundary
 // (RLS plus the workspace filter), not a missing grant, is what hides this project, investigation and evidence.
-async function seedForeign(db: KawalysDb, ownerUserId: string): Promise<{ investigationId: string; projectName: string; projectId: string }> {
+async function seedForeign(db: KawalysDb, ownerUserId: string): Promise<{ investigationId: string; projectName: string; projectId: string; prNumber: number }> {
   const user = randomUUID();
   const ws = randomUUID();
   await db.admin.query('INSERT INTO kawalys.users (id) VALUES ($1)', [user]);
@@ -45,11 +61,12 @@ async function seedForeign(db: KawalysDb, ownerUserId: string): Promise<{ invest
       payload: { synthetic: true, kind: 'workflow_run', workflow: 'foreign-ci', branch: 'main', conclusion: 'success' },
     },
   ]);
+  await observeSynthetic(repo, ws, sourceId, 'foreign-org/foreign-repo', REPO_IDS.foreign, FOREIGN_PR);
   // The owner needs a user row and an active grant in the foreign workspace (no membership: grants alone gate evidence reads).
   await runWithWorkspaceContext(db.app, ws, (c) =>
     c.query('INSERT INTO source_grants (workspace_id, source_id, user_id) VALUES ($1, $2, $3)', [ws, sourceId, ownerUserId]),
   );
-  return { investigationId, projectName: FOREIGN_PROJECT, projectId };
+  return { investigationId, projectName: FOREIGN_PROJECT, projectId, prNumber: FOREIGN_PR.number };
 }
 
 // TEST-ONLY hook (BACK-127): the live suite revokes and restores the owner's grants on the seeded project's sources, to prove a
@@ -130,7 +147,10 @@ async function main(): Promise<void> {
   try {
     const seeded = await seedLocal({ app: pools.app, auth: pools.auth }, OWNER);
     const foreign = await seedForeign(pools, seeded.userId);
-    writeFileSync(seedFile, JSON.stringify({ investigationId: seeded.investigationId, projectId: seeded.projectId, projectName: SEED.projectName, foreign }));
+    const { rows: [own] } = await pools.admin.query<{ id: string; workspace_id: string }>('SELECT id, workspace_id FROM kawalys.sources WHERE project_id = $1', [seeded.projectId]);
+    if (!own) throw new Error('e2e server: the seeded source is missing');
+    await observeSynthetic(new EvidenceRepository(pools.app, approveAll()), own.workspace_id, own.id, SEED.repository, REPO_IDS.owner, OWNER_PR);
+    writeFileSync(seedFile, JSON.stringify({ investigationId: seeded.investigationId, projectId: seeded.projectId, projectName: SEED.projectName, prNumber: OWNER_PR.number, sourceId: own.id, foreign }));
     app = await createApp([], { verifier: new FakeIdentityVerifier() }, { database: { appPool: pools.app, authPool: pools.auth } });
     await app.listen(PORT, HOST);
     await startGrantHook(pools, seeded.projectId);
