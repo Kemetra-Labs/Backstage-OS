@@ -31,6 +31,7 @@ import {
 import type { SimItem, SimSourceState } from '../../../sim/types';
 import { nextSelectionIndex } from '../../../view/reviewContinuity';
 import type { Vec3 } from '../../../view/sceneLayout';
+import { StationPropLayer, useStationPropGroups } from './props/StationProps';
 import { useWebglContextGuard } from './useWebglContextGuard';
 
 interface Props {
@@ -205,6 +206,7 @@ function FactoryContents({
   rails,
   arcs,
   sourceState,
+  stationProps,
   onSelectItem,
   onHover,
 }: {
@@ -214,6 +216,7 @@ function FactoryContents({
   readonly rails: readonly FactoryArcLayout[];
   readonly arcs: readonly FactoryArcLayout[];
   readonly sourceState: SimSourceState;
+  readonly stationProps: ReturnType<typeof useStationPropGroups>;
   readonly onSelectItem: (id: string | null) => void;
   readonly onHover: (id: string | null) => void;
 }) {
@@ -227,6 +230,7 @@ function FactoryContents({
       <directionalLight position={[6, 10, 7]} intensity={0.92} />
       <directionalLight position={[-6, 5, -5]} intensity={0.38} />
       <BoundedOrbit />
+      <StationPropLayer pads={pads} props={stationProps} sourceState={sourceState} />
 
       {pads.map((pad) => (
         <group key={pad.id} position={[pad.position[0], pad.position[1], pad.position[2]]}>
@@ -297,6 +301,7 @@ export default function FactoryDeliveryCanvas({
   const { canvasEl, setCanvasEl } = useWebglContextGuard(onContextLost);
   const chipRefs = useRef(new Map<string, HTMLButtonElement>());
 
+  const stationProps = useStationPropGroups();
   const activeId = selectedItemId ?? scene.items[0]?.id ?? null;
   const layout = useMemo(() => layoutFactoryScene(scene, activeId), [scene, activeId]);
   const orderedIds = useMemo(() => scene.items.map((i) => i.id), [scene.items]);
@@ -332,6 +337,7 @@ export default function FactoryDeliveryCanvas({
         data-stations={layout.pads.length}
         data-nodes={layout.items.length}
         data-agents={layout.agents.length}
+        data-props={stationProps.length}
       >
         <Canvas
           frameloop="demand"
@@ -353,6 +359,7 @@ export default function FactoryDeliveryCanvas({
             rails={layout.rails}
             arcs={layout.arcs}
             sourceState={scene.sourceState}
+            stationProps={stationProps}
             onSelectItem={onSelectItem}
             onHover={setHoveredId}
           />

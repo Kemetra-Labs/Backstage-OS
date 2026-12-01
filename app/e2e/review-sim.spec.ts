@@ -8,7 +8,7 @@ import { LANGS, expectSoundLayout, openRoute } from './helpers';
 test('default /review keeps observed reads and fetches zero simulation 3D chunk', async ({ page }) => {
   const simRequests: string[] = [];
   page.on('request', (req) => {
-    if (/FactoryDeliveryCanvas/i.test(req.url())) simRequests.push(req.url());
+    if (/FactoryDeliveryCanvas|\.glb(?:\?|$)/i.test(req.url())) simRequests.push(req.url());
   });
   const errors = await openRoute(page, '/review', { lang: 'en' });
   await expect(page.getByTestId('review-list')).toBeVisible();
@@ -85,6 +85,7 @@ test('sim 3D ?sim=factory&scene=webgl2: mounts Delivery Bay, steps timeline, and
     await expect(stage).toHaveAttribute('data-stations', '4');
     await expect(stage).toHaveAttribute('data-nodes', '1');
     await expect(stage).toHaveAttribute('data-agents', '1');
+    await expect(stage).toHaveAttribute('data-props', '4');
 
     await page.getByTestId('sim-next').click();
     await expect(page.getByTestId('sim-inspector').locator('[data-task-state]')).toHaveAttribute('data-task-state', 'blocked');
@@ -106,7 +107,7 @@ test('sim 3D ?sim=factory&scene=webgl2: mounts Delivery Bay, steps timeline, and
 test('sim 3D prefers-reduced-motion: automatically falls back to 2D Delivery Bay without fetching 3D canvas', async ({ page }) => {
   const sim3dRequests: string[] = [];
   page.on('request', (req) => {
-    if (/FactoryDeliveryCanvas/i.test(req.url())) sim3dRequests.push(req.url());
+    if (/FactoryDeliveryCanvas|\.glb(?:\?|$)/i.test(req.url())) sim3dRequests.push(req.url());
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = await openRoute(page, '/review', { lang: 'en', sim: 'factory', scene: 'webgl2' });
