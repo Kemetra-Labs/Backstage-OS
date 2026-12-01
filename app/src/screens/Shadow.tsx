@@ -9,7 +9,8 @@ import fixture from '../fixture/shadow-cognition.json';
 import type { ShadowCopy } from '../i18n/screens/shadow';
 import { hostCopy } from '../i18n/host';
 import { LIVE, planScopeFrom, projectIdFrom, readCognitionPlan, readCognitionSearches, searchQueriesFrom } from '../live/reads';
-import { readLivePlan, readLiveSearches, readShadow, type LivePlanView, type ShadowSearch, type ShadowTask } from '../view/shadowView';
+import { EXPLAIN_VERSION, explainTask, lineText } from '../view/planExplain';
+import { readLivePlan, readLiveSearches, readShadow, type LivePlanTask, type LivePlanView, type ShadowSearch, type ShadowTask } from '../view/shadowView';
 
 const VIEW = readShadow(fixture);
 
@@ -116,6 +117,19 @@ function FixtureShadow({ c }: { readonly c: ShadowCopy }) {
   );
 }
 
+/** BACK-165 T1: why one live plan task is in its state, in fixed EN/AR wording. A task that matches no known pattern says so. */
+export function PlanExplanation({ c, task }: { readonly c: ShadowCopy['explain']; readonly task: LivePlanTask }) {
+  const e = explainTask(task);
+  if (e.kind !== 'ok') return <p className="note" data-testid="plan-explain" data-explain="unavailable">{c.unavailable}</p>;
+  return (
+    <ul className="plain-list" data-testid="plan-explain" data-explain="ok" aria-label={c.heading}>
+      {e.lines.map((l, i) => (
+        <li key={i} data-line={l.code}><Text s={lineText(c, l)} /></li>
+      ))}
+    </ul>
+  );
+}
+
 /** BACK-156 C4: the live plan, read for `?project=` and `?scope=`. Every outcome is said in words; unknown is never ready. */
 function LivePlanBody({ c, view }: { readonly c: ShadowCopy; readonly view: Extract<LivePlanView, { kind: 'ok' }> }) {
   const p = c.live.plan;
@@ -165,14 +179,18 @@ function LivePlanBody({ c, view }: { readonly c: ShadowCopy; readonly view: Extr
                       )}
                     </td>
                     <td>
-                      <Val v={t.lifecycle} />
-                      {t.supporting > 0 && <span className="note"> · {p.mentions}: <Val v={String(t.supporting)} /></span>}
+                      <PlanExplanation c={c.explain} task={t} />
+                      <span className="note">
+                        <Val v={t.lifecycle} />
+                        {t.supporting > 0 && <> · {p.mentions}: <Val v={String(t.supporting)} /></>}
+                      </span>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <p className="note" data-testid="plan-explain-source"><Text s={c.explain.source(EXPLAIN_VERSION)} /></p>
         </>
       )}
     </>
