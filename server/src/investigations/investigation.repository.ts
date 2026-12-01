@@ -40,16 +40,21 @@ export class InvestigationRepository {
 
   /** Visible investigations, optionally of one project; an unknown or invisible project gives []. */
   async list(workspaceId: string, user: string, filter: { projectId?: string }): Promise<InvestigationRecord[]> {
-    if (filter.projectId !== undefined && !UUID.test(filter.projectId)) return [];
+    return (await this.listPage(workspaceId, user, filter)).items;
+  }
+
+  /** list() plus `capped` (BACK-223): true exactly when more VISIBLE investigations exist than INVESTIGATION_LIMIT; no total. */
+  async listPage(workspaceId: string, user: string, filter: { projectId?: string }): Promise<{ items: InvestigationRecord[]; capped: boolean }> {
+    if (filter.projectId !== undefined && !UUID.test(filter.projectId)) return { items: [], capped: false };
     return runWithWorkspaceContext(this.pool, workspaceId, async (c) => {
       const { rows } = await c.query<Row>(
         `SELECT i.id, i.project_id, i.title, i.status, i.created_at FROM investigations i
           WHERE ($2::uuid IS NULL OR i.project_id = $2) AND ${PROJECT_VISIBLE('i.project_id')}
           ORDER BY i.created_at DESC, i.id
-          LIMIT ${INVESTIGATION_LIMIT}`,
+          LIMIT ${INVESTIGATION_LIMIT + 1}`,
         [user, filter.projectId ?? null],
       );
-      return rows.map(toRecord);
+      return { items: rows.slice(0, INVESTIGATION_LIMIT).map(toRecord), capped: rows.length > INVESTIGATION_LIMIT };
     });
   }
 

@@ -88,6 +88,7 @@ export interface InvestigationCopy {
     readonly noRecords: string;
     readonly noDecisions: string;
     readonly incomplete: string;
+    readonly capped: (cap: number) => string;
     readonly unreadable: { readonly title: string; readonly body: string };
     /**
      * BACK-148 (decision L): the case project's Observations that are not part of this case, read with
@@ -248,6 +249,7 @@ const en: InvestigationCopy = {
     noRecords: 'No evidence record is listed. That is not the same as nothing being wrong.',
     noDecisions: 'No decision is recorded for this case.',
     incomplete: 'Part of this answer could not be read and is left out, so this list is incomplete.',
+    capped: (cap) => `Only the newest {${cap}} records of this case are shown; older ones may exist, so this list is incomplete.`,
     unreadable: {
       title: 'These records could not be read',
       body: 'The answer was not in a form we can read, so nothing is shown. It is unknown, not healthy.',
@@ -416,6 +418,7 @@ const ar: InvestigationCopy = {
     noRecords: 'لا يوجد سجل دليل مدرج. وهذا لا يعني أن كل شيء على ما يرام.',
     noDecisions: 'لا يوجد قرار مسجّل لهذه الحالة.',
     incomplete: 'تعذّرت قراءة جزء من هذه الإجابة فاستُبعد، لذا القائمة غير مكتملة.',
+    capped: (cap) => `تُعرض أحدث {${cap}} سجلًا فقط من هذه الحالة؛ قد توجد سجلات أقدم، لذا القائمة غير مكتملة.`,
     unreadable: {
       title: 'تعذّرت قراءة هذه السجلات',
       body: 'لم تكن الإجابة بصيغة نستطيع قراءتها، لذا لا يُعرض شيء. الحالة غير معروفة، وليست سليمة.',

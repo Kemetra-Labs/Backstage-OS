@@ -131,7 +131,7 @@ describe('HTTP', () => {
     expect(res.status).toBe(200);
     expect((res.body.items as { id: string }[]).map((i) => i.id)).toEqual([freshInvestigation]);
     const { project } = await hiddenInvestigation('hidden-e');
-    expect((await request(server()).get('/investigations').query({ projectId: project }).set('Cookie', cookie)).body).toEqual({ items: [] });
+    expect((await request(server()).get('/investigations').query({ projectId: project }).set('Cookie', cookie)).body).toEqual({ items: [], capped: false });
   });
 
   it('returns one investigation with its evidence, type and state passed through as badges', async () => {
@@ -148,7 +148,7 @@ describe('HTTP', () => {
     expectNotFound(await request(server()).get('/investigations/not-a-uuid').set('Cookie', cookie));
     expectNotFound(await request(server()).get(`/investigations/${investigation}`).set('Cookie', cookie));
     const repeated = await request(server()).get(`/investigations?projectId=${projectId}&projectId=${projectId}`).set('Cookie', cookie);
-    expect(repeated.body).toEqual({ items: [] });
+    expect(repeated.body).toEqual({ items: [], capped: false });
   });
 
   it('POST a decision on an invisible investigation is 404, the same as GET', async () => {

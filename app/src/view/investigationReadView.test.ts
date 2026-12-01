@@ -141,12 +141,12 @@ describe('decisions are never approved without their owning link', () => {
 describe('failure forms are said in words, never as an empty success', () => {
   it.each([null, 'x', [], {}, { id: 'i' }, { evidence: [] }, { id: 'i', evidence: 'x' }])('a malformed investigation body (%j) is unreadable', (body) => {
     for (const persona of ['owner', 'technical'] as const) {
-      expect(view(persona, body)).toEqual({ records: [], decisions: [], state: 'unreadable', incomplete: true, demo: true });
+      expect(view(persona, body)).toEqual({ records: [], decisions: [], state: 'unreadable', incomplete: true, capped: false, demo: true });
     }
   });
 
   it('an investigation with no record and no decision is an explicit empty view, not unreadable', () => {
-    expect(view('technical', { ...INVESTIGATION, evidence: [] }, { items: [], nextCursor: null })).toEqual({ records: [], decisions: [], state: 'empty', incomplete: false, demo: true });
+    expect(view('technical', { ...INVESTIGATION, evidence: [] }, { items: [], nextCursor: null })).toEqual({ records: [], decisions: [], state: 'empty', incomplete: false, capped: false, demo: true });
   });
 
   it('records that cannot be read are left out and the view says it is incomplete', () => {
@@ -285,5 +285,30 @@ describe('what a decision cites (BACK-148)', () => {
   it('a resolved record of this case reads as in the case', () => {
     expect(cites([CORRELATION])[0]!.where).toBe('case');
     expect(cites([FAR], { [FAR]: { ...obsItems()[0]!, id: FAR, investigationId: CASE_ID } }, { items: [] })[0]!.where).toBe('case');
+  });
+});
+
+describe('BACK-223: the server cap is said, never shown as the whole set', () => {
+  const body = (capped: unknown) => {
+    const { capped: _fixtureFlag, ...rest } = INVESTIGATION;
+    return capped === undefined ? rest : { ...rest, capped };
+  };
+  const room = (capped: unknown) => investigationReadView('technical', body(capped), DECISIONS, FIXTURE_NOW, 'live')!;
+
+  it('capped: true is incomplete and capped; capped: false is complete', () => {
+    expect(room(true)).toMatchObject({ state: 'ok', capped: true, incomplete: true });
+    expect(room(false)).toMatchObject({ state: 'ok', capped: false, incomplete: false });
+  });
+
+  it('a missing or malformed flag is unknown: incomplete, never complete', () => {
+    for (const flag of [undefined, null, 'false', 0, 1]) expect(room(flag)).toMatchObject({ capped: false, incomplete: true });
+  });
+
+  it('project observations follow the flag, not the row count; a full page that is not capped is exact', () => {
+    const one = (PROJECT_OBSERVATIONS as { items: unknown[] }).items[0];
+    const full = { items: Array.from({ length: EVIDENCE_LIST_LIMIT }, (_, i) => ({ ...(one as object), id: `00000000-0000-4000-8000-${String(2000 + i).padStart(12, '0')}`, investigationId: null })) };
+    expect(projectObservationsView('technical', INVESTIGATION, { ...full, capped: false }, FIXTURE_NOW, 'live')!.atLeast).toBe(false);
+    expect(projectObservationsView('technical', INVESTIGATION, { items: [], capped: true }, FIXTURE_NOW, 'live')!.atLeast).toBe(true);
+    expect(projectObservationsView('technical', INVESTIGATION, full, FIXTURE_NOW, 'live')!.atLeast).toBe(true); // no flag: a full page stays a lower bound
   });
 });

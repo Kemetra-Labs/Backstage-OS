@@ -68,6 +68,11 @@ export interface InvestigationReadView {
   readonly state: InvestigationReadState;
   /** Part of an answer could not be read and was left out: say so, never show the list as complete. */
   readonly incomplete: boolean;
+  /**
+   * BACK-223: the server cut the case's evidence at its cap (`capped: true`), so older records may be missing. A body that does
+   * not say (`capped` absent or not a boolean) is unknown, so it is `incomplete` too, never shown as the whole set.
+   */
+  readonly capped: boolean;
   /** True for the synthetic fixtures, so every state, failures included, is marked as demo data; false for live bodies. */
   readonly demo: boolean;
 }
@@ -163,7 +168,7 @@ export function investigationReadView(
   if (persona === 'nontechnical') return null;
   const technical = persona === 'technical';
   const synthetic = origin === 'fixture';
-  const empty = { records: [], decisions: [], demo: synthetic };
+  const empty = { records: [], decisions: [], capped: false, demo: synthetic };
   if (!isObject(body) || !str(body['id']) || !Array.isArray(body['evidence'])) return { ...empty, state: 'unreadable', incomplete: true };
 
   const invId = body['id'] as string;
@@ -222,7 +227,9 @@ export function investigationReadView(
     records,
     decisions: decisionRows,
     state: nothing ? (dropped > 0 ? 'unreadable' : 'empty') : 'ok',
-    incomplete: dropped > 0 || morePages,
+    // `capped` is the server's word that its cap cut the list; a missing or malformed flag is unknown, never complete.
+    incomplete: dropped > 0 || morePages || typeof body['capped'] !== 'boolean' || body['capped'] === true,
+    capped: body['capped'] === true,
     demo: synthetic,
   };
 }
@@ -252,7 +259,10 @@ export interface ProjectObservationsView {
   readonly state: 'ok' | 'unreadable';
   /** The project's Observations that are not part of this case, newest first (the server's order). */
   readonly rows: readonly RecordRow[];
-  /** The server returned a full page (EVIDENCE_LIST_LIMIT rows): the count is a lower bound and older ones may be missing. */
+  /**
+   * The server said its cap cut the list (`capped: true`, BACK-223): the count is a lower bound and older ones may be missing.
+   * A body without the flag falls back to "a full page (EVIDENCE_LIST_LIMIT rows) is a lower bound".
+   */
   readonly atLeast: boolean;
   /** A record did not parse and was left out. */
   readonly incomplete: boolean;
@@ -287,5 +297,7 @@ export function projectObservationsView(
     if (row) rows.push(row);
     else dropped += 1;
   }
-  return { state: 'ok', rows, atLeast: items.length >= EVIDENCE_LIST_LIMIT, incomplete: dropped > 0, demo: synthetic };
+  const flag = isObject(body) ? body['capped'] : undefined;
+  const atLeast = typeof flag === 'boolean' ? flag : items.length >= EVIDENCE_LIST_LIMIT;
+  return { state: 'ok', rows, atLeast, incomplete: dropped > 0, demo: synthetic };
 }

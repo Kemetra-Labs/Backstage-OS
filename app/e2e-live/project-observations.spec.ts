@@ -93,7 +93,7 @@ test('another project, an unknown project and a malformed filter look the same: 
   const unknown = '00000000-0000-4000-8000-000000000000';
   for (const q of [`projectId=${seed.foreign.projectId}&type=Observation`, `projectId=${unknown}&type=Observation`, `projectId=${seed.projectId}&type=observation`, `projectId=${seed.projectId}&type=Observation&type=Correlation`]) {
     const r = await apiGet(page, `/api/evidence?${q}`);
-    expect({ q, status: r.status, body: r.body }).toEqual({ q, status: 200, body: { items: [] } });
+    expect({ q, status: r.status, body: r.body }).toEqual({ q, status: 200, body: { items: [], capped: false } });
   }
   expect((await apiGet(page, `/api/evidence/${unknown}`)).status).toBe(404);
   await expect(page.locator('body')).not.toContainText(seed.foreign.projectName);

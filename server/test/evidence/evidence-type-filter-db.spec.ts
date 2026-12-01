@@ -79,7 +79,7 @@ describe('GET /evidence?type= (BACK-148, decision L2)', () => {
   it('a malformed, unknown, misspelt, empty or repeated type matches nothing, like the other filters', async () => {
     for (const q of ['type=Rumour', 'type=observation', 'type=OBSERVATION', 'type=', 'type=Observation%20', "type=Observation'--", 'type=Observation&type=Hypothesis', 'type=Observation&type=Observation']) {
       const res = await getEvidence(`projectId=${projectId}&${q}`);
-      expect({ q, status: res.status, body: res.body as unknown }).toEqual({ q, status: 200, body: { items: [] } });
+      expect({ q, status: res.status, body: res.body as unknown }).toEqual({ q, status: 200, body: { items: [], capped: false } });
     }
   });
 

@@ -34,6 +34,7 @@ function harness() {
   const limiter = evidenceReadLimiter(() => now);
   const evidenceRepo = {
     list: async () => { touched++; return [RECORD]; },
+    listPage: async () => { touched++; return { items: [RECORD], capped: false }; },
     get: async () => { touched++; return RECORD; },
     recentDecisions: async () => { touched++; return { items: [RECORD], nextCursor: null }; },
   } as unknown as EvidenceRepository;
@@ -102,10 +103,10 @@ describe('the shared evidence read budget (BACK-183 residual M2)', () => {
 
   it('under the budget the answers are unchanged', async () => {
     const h = harness();
-    expect(await h.routes['GET /evidence'](reqOf())).toEqual({ items: [RECORD] });
+    expect(await h.routes['GET /evidence'](reqOf())).toEqual({ items: [RECORD], capped: false });
     expect(await h.routes['GET /evidence/:id'](reqOf())).toEqual(RECORD);
     expect(await h.routes['GET /decisions'](reqOf())).toEqual({ items: [RECORD], nextCursor: null });
-    expect(await h.routes['GET /investigations/:id'](reqOf())).toEqual({ id: ID, title: 't', status: 'open', evidence: [RECORD] });
+    expect(await h.routes['GET /investigations/:id'](reqOf())).toEqual({ id: ID, title: 't', status: 'open', evidence: [RECORD], capped: false });
     expect(await h.routes['GET /portfolio/:id'](reqOf())).toEqual({ id: ID });
   });
 
