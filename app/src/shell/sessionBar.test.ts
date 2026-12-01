@@ -2,13 +2,13 @@
 // view is prop-driven, so this holds whatever the build's live switch is.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AppContext, type AppState } from '../app/AppContext';
 import { hostCopy } from '../i18n/host';
 import { SIGN_IN_PATH, type SessionSnapshot, type SessionStatus } from '../live/session';
-import { SessionBarView } from './SessionBar';
+import { recheckKeepingFocus, SessionBarView } from './SessionBar';
 
-const STATUSES: readonly SessionStatus[] = ['checking', 'signedIn', 'signedOut', 'ended', 'unavailable', 'error'];
+const STATUSES: readonly SessionStatus[] = ['checking', 'signedIn', 'signedOut', 'ended', 'unavailable', 'error', 'rateLimited'];
 
 function render(status: SessionStatus, lang: 'en' | 'ar' = 'en', signOutFailed = false): string {
   const shell = hostCopy('SHELL', lang);
@@ -80,6 +80,20 @@ describe('SessionBarView', () => {
     }
   });
 
+  it('BACK-224: rate limited is unknown in words with Check again (focusable, a real button), never signed in or a spinner', () => {
+    for (const lang of ['en', 'ar'] as const) {
+      const html = render('rateLimited', lang);
+      expect(html, lang).toContain('data-session="rateLimited"');
+      expect(html, lang).toContain('data-state="error"');
+      expect(html, lang).not.toContain('aria-busy');
+      expect(html, lang).not.toContain('data-locked="true"'); // nobody was signed in: nothing protected to lock
+      expect(html, lang).toMatch(/<button type="button" class="btn btn-quiet">(Check again|تحقّق مرة أخرى)<\/button>/);
+      expect(html, lang).not.toMatch(/Signed in as|مسجّل الدخول بصفتك/);
+    }
+    expect(text(render('rateLimited'))).toContain('Sign-in status unknown');
+    expect(text(render('rateLimited'))).toContain('slow down');
+  });
+
   it('checking is a loading status', () => {
     const html = render('checking');
     expect(html).toContain('data-state="loading"');
@@ -135,5 +149,33 @@ describe('SessionBarView locked notice (BACK-127 G, E)', () => {
       expect(render(s), s).not.toContain('data-locked="true"');
       expect(text(render(s)), s).not.toContain('This screen is locked');
     }
+  });
+});
+
+describe('recheckKeepingFocus (BACK-224)', () => {
+  const body = {} as HTMLElement;
+  const run = async (active: unknown) => {
+    const focus = vi.fn();
+    const recheck = vi.fn(async () => undefined);
+    await recheckKeepingFocus({ recheck }, { activeElement: active as Element | null, body: body as HTMLBodyElement }, { focus });
+    return { focus, recheck };
+  };
+
+  it('focus dropped to the page (the pressed button was replaced): it returns to the bar, after the check', async () => {
+    const { focus, recheck } = await run(body);
+    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('the button stayed (still focused): focus is not moved', async () => {
+    expect((await run({ tagName: 'BUTTON' })).focus).not.toHaveBeenCalled();
+  });
+
+  it('focus is elsewhere on purpose (the owner moved on): it is left alone', async () => {
+    expect((await run({ tagName: 'A' })).focus).not.toHaveBeenCalled();
+  });
+
+  it('no bar element: nothing throws', async () => {
+    await expect(recheckKeepingFocus({ recheck: async () => undefined }, { activeElement: body, body: body as HTMLBodyElement }, null)).resolves.toBeUndefined();
   });
 });

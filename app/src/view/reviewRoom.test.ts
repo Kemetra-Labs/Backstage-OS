@@ -252,3 +252,36 @@ describe('check runs and reviews (BACK-143)', () => {
     expect(prs(v)).toEqual([]);
   });
 });
+
+// BACK-224: the adapter pairs each source with its parsed list by position. A pull request must stay under the repository that
+// listed it, whatever the sources' states, order or number overlap; a misattribution here would show another repository's change.
+describe('source association (BACK-224): every pull request stays under the source that listed it', () => {
+  const unusable = src({ id: 'never', externalRef: 'kemetra-labs/never', state: 'unknown', reason: 'never_read', lastReadAt: null, items: [pr(7, { evidenceId: 'e-never-7' })] });
+  const a = src({ id: 'a', externalRef: 'kemetra-labs/a', items: [pr(1, { evidenceId: 'e-a-1' }), pr(2, { evidenceId: 'e-a-2' })] });
+  const b = src({ id: 'b', externalRef: 'kemetra-labs/b', items: [pr(1, { evidenceId: 'e-b-1' }), pr(9, { evidenceId: 'e-b-9' })] });
+
+  it.each([
+    ['a, b', [a, b]],
+    ['b, a', [b, a]],
+    ['unusable first', [unusable, a, b]],
+    ['unusable between', [a, unusable, b]],
+    ['unusable last', [b, a, unusable]],
+  ] as const)('%s: rows follow the source order and each PR carries its own source id and evidence id', (_name, sources) => {
+    const v = reviewRoomView(body([...sources]), FIXTURE_NOW);
+    expect(v.sources.map((s) => s.row.id)).toEqual(sources.map((s) => s.id));
+    for (const s of v.sources) {
+      const input = sources.find((x) => x.id === s.row.id)!;
+      expect(s.prs.every((p) => p.sourceId === s.row.id), s.row.id).toBe(true);
+      for (const p of s.prs) expect(input.items.some((i) => i.evidenceId === p.id && i.number === p.number), `${s.row.id}#${p.number}`).toBe(true);
+    }
+    // The same number under two repositories is two pull requests, found by source, never one.
+    expect(findPr(v, 'a', 1)?.id).toBe('e-a-1');
+    expect(findPr(v, 'b', 1)?.id).toBe('e-b-1');
+  });
+
+  it('a source that was never read lists no pull request and says not read, whatever its position', () => {
+    const v = reviewRoomView(body([unusable, a]), FIXTURE_NOW);
+    expect(v.sources[0]!.prs).toEqual([]);
+    expect(v.sources[1]!.prs.map((p) => p.id)).toEqual(['e-a-1', 'e-a-2']);
+  });
+});

@@ -28,9 +28,10 @@ const SIGN_OUT_PATH = '/api/auth/session';
 
 /**
  * checking: the first check is in flight. ended: the owner was signed in and a later check said not_found. unavailable: the
- * server could not be reached, so the state is unknown. error: any other answer, including a malformed 200.
+ * server could not be reached, so the state is unknown. error: any other answer, including a malformed 200. rateLimited
+ * (BACK-224): the first check was answered 429, so the state is unknown until the owner chooses Check again.
  */
-export type SessionStatus = 'checking' | 'signedIn' | 'signedOut' | 'ended' | 'unavailable' | 'error';
+export type SessionStatus = 'checking' | 'signedIn' | 'signedOut' | 'ended' | 'unavailable' | 'error' | 'rateLimited';
 
 export interface SessionSnapshot {
   readonly status: SessionStatus;
@@ -46,6 +47,8 @@ export interface SessionSnapshot {
 }
 
 type CheckResult = 'signedIn' | 'signedOut' | 'unavailable' | 'error';
+/** What one check can answer: a 429 is an answer only to the store (runCheck), never to checkSession. */
+type ReadResult = CheckResult | 'rateLimited';
 
 /**
  * The key a live panel reads under. It changes on a (re-)sign-in (generation) and when the session is signed out or ended, so the
@@ -67,7 +70,7 @@ const ownerOf = (body: unknown): { readonly id: string } | null => {
 };
 
 interface Checked {
-  readonly result: CheckResult;
+  readonly result: ReadResult;
   /** The user id of a successful check (null otherwise). Held only in a private field of the store: see SessionStore. */
   readonly userId: string | null;
 }
@@ -78,15 +81,18 @@ async function readCheck(path: string, signal?: AbortSignal, fetcher?: Fetcher):
     const owner = ownerOf(r.body);
     return owner ? { result: 'signedIn', userId: owner.id } : { result: 'error', userId: null };
   }
-  // Aborted, or rate limited (429): no answer. The caller keeps the state it has.
-  if (r.aborted || r.failure === 'rate_limited') return null;
+  // Aborted: no answer. The caller keeps the state it has.
+  if (r.aborted) return null;
+  // Rate limited (429): no answer about the session. The store keeps the state it has, except before any answer (BACK-224).
+  if (r.failure === 'rate_limited') return { result: 'rateLimited', userId: null };
   if (r.failure === 'not_found') return { result: 'signedOut', userId: null };
   return { result: r.failure === 'unavailable' ? 'unavailable' : 'error', userId: null };
 }
 
 /** GET /api/auth/me. null when aborted. */
 export async function checkSession(signal?: AbortSignal, fetcher?: Fetcher): Promise<CheckResult | null> {
-  return (await readCheck(SESSION_CHECK_PATH, signal, fetcher))?.result ?? null;
+  const r = (await readCheck(SESSION_CHECK_PATH, signal, fetcher))?.result ?? null;
+  return r === 'rateLimited' ? null : r;
 }
 
 /** The least time between two return-to-tab checks (BACK-127 E(a)). */
@@ -211,9 +217,16 @@ export class SessionStore {
     const epoch = this.epoch;
     const checked = await readCheck(path, undefined, this.fetcher);
     if (checked === null || epoch !== this.epoch) return;
-    this.lastAnsweredAt = this.now();
     const { result } = checked;
     const was = this.snapshot.status;
+    if (result === 'rateLimited') {
+      // No answer, so the revalidate floor is not reset and a signed-in owner is not logged out by a rate limit. Only a session that
+      // never got a first answer would otherwise sit in `checking` for good: it says so and waits for an explicit Check again. No
+      // automatic retry (the server sends no Retry-After, and a retry must not hammer it or wake an idle database).
+      if (was === 'checking' || was === 'rateLimited') this.set({ status: 'rateLimited' });
+      return;
+    }
+    this.lastAnsweredAt = this.now();
     if (result === 'signedIn' && checked.userId !== null) {
       // A different user id means another person is behind this session: their drafts go, and the generation moves so every panel
       // drops the previous user's records, before anything renders.
@@ -245,6 +258,14 @@ export class SessionStore {
 /** A live panel's held answer for `key`, or loading: an answer read under another key (an old generation, or before a lock) is never used. */
 export function heldFor<T>(held: { readonly key: string; readonly read: LiveRead<T> } | null, key: string): LiveRead<T> {
   return held !== null && held.key === key ? held.read : { status: 'loading' };
+}
+
+/**
+ * Whether live panels must not start a read: the first check is in flight or was rate limited (BACK-224), or the session is locked.
+ * Fixture mode (null) never waits.
+ */
+export function readsWait(s: SessionSnapshot | null): boolean {
+  return s !== null && (s.status === 'checking' || s.status === 'rateLimited' || s.locked);
 }
 
 /** Whether the owner's records must not be on screen: locked, signed out or ended. Fixture mode (null) never hides. */

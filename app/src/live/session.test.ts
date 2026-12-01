@@ -629,3 +629,54 @@ describe('fix round: revalidate floor and rate limit (M1, M5, M6)', () => {
     }
   });
 });
+
+describe('BACK-224: a rate-limited first check is a recoverable state, not an endless "checking"', () => {
+  it('an initial 429 ends checking in rateLimited with one request, and shows no protected content', async () => {
+    const { store, calls } = await started({ [ME]: [[429, '']] });
+    expect(store.getSnapshot()).toMatchObject({ status: 'rateLimited', generation: 0, locked: false, signOutFailed: false });
+    expect(calls).toEqual([ME]); // no automatic retry: nothing hammers the server
+  });
+
+  it('Check again recovers to signedIn and moves the generation, so every panel reads once', async () => {
+    const { store, calls } = await started({ [ME]: [[429, ''], [200, OWNER]] });
+    await store.recheck();
+    expect(store.getSnapshot()).toMatchObject({ status: 'signedIn', generation: 1, locked: false });
+    expect(calls).toEqual([ME, ME]);
+  });
+
+  it('a second 429 stays rateLimited; a 401 afterwards reads as signed out (never ended: nobody was signed in)', async () => {
+    const { store } = await started({ [ME]: [[429, ''], [429, ''], [401, '']] });
+    await store.recheck();
+    expect(store.getSnapshot().status).toBe('rateLimited');
+    await store.recheck();
+    expect(store.getSnapshot()).toMatchObject({ status: 'signedOut', locked: false });
+  });
+
+  it('a network failure or an unreadable answer after a 429 replaces it with its own, truthful state', async () => {
+    const a = await started({ [ME]: [[429, ''], 'network'] });
+    await a.store.recheck();
+    expect(a.store.getSnapshot().status).toBe('unavailable');
+    const b = await started({ [ME]: [[429, ''], [200, '{}']] });
+    await b.store.recheck();
+    expect(b.store.getSnapshot().status).toBe('error');
+  });
+
+  it('a 429 on a later check keeps the state it had (a signed-in owner is not logged out by a rate limit)', async () => {
+    const { store } = await started({ [ME]: [[200, OWNER], [429, '']] });
+    await store.recheck();
+    expect(store.getSnapshot()).toMatchObject({ status: 'signedIn', locked: false });
+  });
+
+  it('a 429 on Check again from "unavailable" keeps the state it had', async () => {
+    const { store } = await started({ [ME]: ['network', [429, '']] });
+    await store.recheck();
+    expect(store.getSnapshot().status).toBe('unavailable');
+  });
+
+  it('records stay hidden for a rate-limited, never-signed-in session only because there are none; a sign-out still clears drafts', async () => {
+    const { store } = await started({ [ME]: [[429, '']], [OUT]: [[204, '']] });
+    store.setDraft('k', 'x');
+    await store.signOut();
+    expect(store.getDraft('k')).toBeUndefined();
+  });
+});
