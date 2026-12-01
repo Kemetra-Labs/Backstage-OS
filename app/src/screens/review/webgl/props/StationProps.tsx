@@ -1,7 +1,7 @@
 // SIM-04: Load the flat Kenney station props. A refused or failed file leaves that station as a box pad.
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { useThree } from '@react-three/fiber';
-import { Mesh, MeshStandardMaterial, type BufferGeometry, type Group, type Material } from 'three';
+import { FileLoader, Mesh, MeshStandardMaterial, type BufferGeometry, type Group, type Material } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { StationPadLayout } from '../../../../sim/factoryScene';
 import type { SimSourceState, StationId } from '../../../../sim/types';
@@ -37,12 +37,17 @@ function disposeProp(prop: StationProp): void {
   prop.material.dispose();
 }
 
+async function readPropBytes(url: string): Promise<ArrayBuffer | null> {
+  const fileLoader = new FileLoader();
+  fileLoader.setResponseType('arraybuffer');
+  const data: unknown = await fileLoader.loadAsync(url);
+  return data instanceof ArrayBuffer ? data : null;
+}
+
 async function loadProp(loader: GLTFLoader, id: StationId, url: string): Promise<StationProp | null> {
   try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const buffer = await response.arrayBuffer();
-    if (!isFlatMaterialGlb(buffer)) return null;
+    const buffer = await readPropBytes(url);
+    if (!buffer || !isFlatMaterialGlb(buffer)) return null;
     const gltf = await loader.parseAsync(buffer, '');
     const material = new MeshStandardMaterial({ color: PROP_COLOR_CURRENT, roughness: 0.72, metalness: 0.16 });
     const replaced = new Set<Material>();
