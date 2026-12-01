@@ -18,7 +18,7 @@ fakes; CI, not re-run here), **REPORTED** (committed record), **UNKNOWN**, **NOT
 
 | Decision | What the owner approved, 28 Nov 2026 (plan §6 and its status line) |
 | --- | --- |
-| P | GitHub App installation token, **down-scoped on every mint** to one repository id and `metadata`, `pull_requests` and `issues` read. Not a personal access token. |
+| P | GitHub App installation token, **down-scoped on every mint** to one repository id and `metadata`, `pull_requests`, `issues` and `checks` read (`checks` added 2026-12-01 for BACK-143 check runs; `contents` deliberately not requested). Not a personal access token. |
 | Q | The numeric repository id is **pinned in `KAWALYS_APPROVED_SOURCES`**. No schema change. |
 | S | Refreshes come from an **in-process scheduler**, off unless `KAWALYS_GITHUB_REFRESH_MINUTES` is set (15 minimum). No new route. |
 | T | The initial binding is made by the **operator command `npm run source:connect`**, through the BACK-131 policy. No route. |
@@ -59,7 +59,7 @@ the BFF refuses to start.
 - [ ] Settings → Developer settings → GitHub Apps → New GitHub App, owned by the account or organisation that owns the repository.
 - [ ] Webhook: **untick "Active"**. Subscribe to no events. No callback URL. "Request user authorization (OAuth) during
   installation" off.
-- [ ] **Repository permissions:** Metadata **Read-only**, Pull requests **Read-only**, Issues **Read-only**. Everything
+- [ ] **Repository permissions:** Metadata **Read-only**, Pull requests **Read-only**, Issues **Read-only**, Checks **Read-only**. Contents **No access**. Everything
   else **No access**. **No organization and no account permissions.**
 - [ ] "Where can this GitHub App be installed?": **Only on this account**.
 - [ ] Create it and record the **App ID** (public).
@@ -67,7 +67,7 @@ the BFF refuses to start.
   deleted, never pasted into chat, Jira or the repo.
 - [ ] Install App → **Only select repositories** → the one repository. Record the **installation id**: the number at the end
   of the installation settings URL (`…/installations/<id>`).
-- [ ] Record: App ID, installation id, the permissions screen as text (three Read-only lines), "1 repository selected", UTC time.
+- [ ] Record: App ID, installation id, the permissions screen as text (four Read-only lines), "1 repository selected", UTC time.
 
 ## 3. Settings for release 7 (owner, in `/opt/kawalys/.env.pilot`, 0600, using `sudoedit`)
 
@@ -115,7 +115,7 @@ Use the `dcm` helper from BACK-128 §4, with all **three** compose files.
 | # | Proof | How (live) | State |
 | --- | --- | --- | --- |
 | A1 | **One real permitted observation** | Sign in; open Portfolio, or the investigation room's evidence list, for the project key; at least one repository, PR or issue observation from that repository with its source time and status `ok`. Record the observation type, count and time, not the content | NOT RUN |
-| A2 | **Down-scoped token permissions** | Live: the App's permission screen shows exactly three Read-only permissions, and the installation shows one selected repository (step 2 record). The per-mint down-scope (`repository_ids: [<id>]`, three read permissions) is **TESTED** (`github-app-token.spec.ts`). **No live check of a minted token is possible**: nothing logs or exposes the mint response, by design | Ceiling: NOT RUN. Per-token: TESTED only |
+| A2 | **Down-scoped token permissions** | Live: the App's permission screen shows exactly four Read-only permissions, and the installation shows one selected repository (step 2 record). The per-mint down-scope (`repository_ids: [<id>]`, four read permissions) is **TESTED** (`github-app-token.spec.ts`). **No live check of a minted token is possible**: nothing logs or exposes the mint response, by design | Ceiling: NOT RUN. Per-token: TESTED only |
 | A3 | **Revoke → zero calls** | The owner chooses the mechanism (G0.4): **(a)** remove the entry from `KAWALYS_APPROVED_SOURCES` and recreate `bff`. The runner refuses before building a transport (SOURCE-VERIFIED, `github.runner.ts`). Possible today once G0.2 is done, but it withdraws the approval and does not revoke the grant. **(b)** The operator command `source-disconnect.js <source id>` (G0.4): a real grant revoke, one-way through operator commands. **(c)** Uninstall or suspend the App in GitHub. The mint is then refused (`denied`), but **one token request per tick still reaches GitHub**, so this is not "zero calls". Live evidence for (a) or (b) is indirect: no new observations over two or more intervals after the revoke. GitHub shows no read log for an App. The strict proof is **TESTED**: zero transport calls after a committed revoke, including mid-run and during the mint (`github-runner-db.spec.ts`, `github-activation-db.spec.ts`) | NOT RUN (mechanism undecided) |
 | A4 | **No token in logs** | The command below must print `0`. Record the count only; never print matching lines. Also **TESTED**: the token and key appear in no audit row, observation payload or log line, on happy and failing runs (`github-runner-db.spec.ts`) | NOT RUN |
 

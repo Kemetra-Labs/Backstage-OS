@@ -45,7 +45,7 @@ describe('createAppTokenProvider', () => {
     expect(init.method).toBe('POST');
     expect(init.redirect).toBe('manual');
     expect(init.signal).toBeInstanceOf(AbortSignal);
-    expect(init.body).toBe('{"repository_ids":[4242],"permissions":{"metadata":"read","pull_requests":"read","issues":"read"}}');
+    expect(init.body).toBe('{"repository_ids":[4242],"permissions":{"metadata":"read","pull_requests":"read","issues":"read","checks":"read"}}');
     const headers = init.headers as Record<string, string>;
     expect(headers['Accept']).toBe('application/vnd.github+json');
     expect(headers['X-GitHub-Api-Version']).toBe('2022-11-28');
