@@ -138,7 +138,7 @@ export interface InvestigationCopy {
     readonly locked: { readonly title: string; readonly body: string };
     readonly rereading: string;
     /** Why submit is off while the session is not signed in; the draft is kept. */
-    readonly needSession: Readonly<Record<'checking' | 'signedOut' | 'ended' | 'unavailable' | 'error', string>>;
+    readonly needSession: Readonly<Record<'checking' | 'signedOut' | 'ended' | 'unavailable' | 'error' | 'rateLimited', string>>;
     readonly result: Readonly<Record<'recorded' | 'invalid' | 'not_found' | 'rate_limited' | 'unavailable' | 'error' | 'citationsChanged' | 'idempotency_conflict', { readonly title: string; readonly body: string }>>;
   };
 }
@@ -298,6 +298,7 @@ const en: InvestigationCopy = {
       ended: 'Your session ended, so nothing can be recorded. Your draft is kept; sign in again, then choose Check again.',
       unavailable: 'The server could not be reached, so we cannot tell whether you are signed in. Your draft is kept.',
       error: 'The sign-in status is unknown. Your draft is kept.',
+      rateLimited: 'The server asked us to slow down, so we cannot tell whether you are signed in. Your draft is kept; wait a minute, then choose Check again.',
     },
     result: {
       recorded: { title: 'Decision recorded', body: 'The decision is saved, with who recorded it. It is recorded only: nothing is run and nothing is approved.' },
@@ -467,6 +468,7 @@ const ar: InvestigationCopy = {
       ended: 'انتهت جلستك، لذا لا يمكن تسجيل شيء. مسودتك محفوظة؛ سجّل الدخول مرة أخرى ثم اختر «تحقّق مرة أخرى».',
       unavailable: 'تعذّر الوصول إلى الخادم، لذا لا نعرف إن كنت مسجّل الدخول. مسودتك محفوظة.',
       error: 'حالة تسجيل الدخول غير معروفة. مسودتك محفوظة.',
+      rateLimited: 'طلب الخادم الإبطاء، لذا لا نعرف إن كنت مسجّل الدخول. مسودتك محفوظة؛ انتظر دقيقة ثم اختر «تحقّق مرة أخرى».',
     },
     result: {
       recorded: { title: 'سُجّل القرار', body: 'حُفظ القرار مع اسم من سجّله. هو مسجَّل فقط: لا يُنفَّذ شيء ولا يُعتمد شيء.' },

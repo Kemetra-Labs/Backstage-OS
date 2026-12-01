@@ -77,6 +77,8 @@ export interface ShellCopy {
       readonly ended: { readonly title: string; readonly body: string };
       readonly unavailable: { readonly title: string; readonly body: string };
       readonly error: { readonly title: string; readonly body: string };
+      /** BACK-224: the first check was rate limited (429): the state is unknown and the owner chooses Check again. */
+      readonly rateLimited: { readonly title: string; readonly body: string };
       readonly signIn: string;
       readonly checkAgain: string;
       /** BACK-127: the locked notice (the session was signed in and cannot be confirmed, or a sign-out did not reach the server). */
@@ -186,6 +188,7 @@ const en: ShellCopy = {
       ended: { title: 'Your session ended', body: 'Sign in again on the sign-in page, then choose Check again. Your unsent draft stays in this tab and comes back when you sign in as the same person.' },
       unavailable: { title: 'Sign-in status unknown', body: 'The server could not be reached, so we cannot tell whether you are signed in.' },
       error: { title: 'Sign-in status unknown', body: 'The server gave an answer we could not read, so you are not shown as signed in.' },
+      rateLimited: { title: 'Sign-in status unknown', body: 'The server asked us to slow down, so we cannot tell whether you are signed in. Wait a minute, then choose Check again.' },
       signIn: 'Open the sign-in page (new tab)',
       checkAgain: 'Check again',
       locked: {
@@ -298,6 +301,7 @@ const ar: ShellCopy = {
       ended: { title: 'انتهت جلستك', body: 'سجّل الدخول مرة أخرى من صفحة تسجيل الدخول، ثم اختر «تحقّق مرة أخرى». تبقى مسودتك غير المُرسلة في هذه العلامة وتعود عندما تسجّل الدخول بصفتك الشخص نفسه.' },
       unavailable: { title: 'حالة تسجيل الدخول غير معروفة', body: 'تعذّر الوصول إلى الخادم، لذا لا نعرف إن كنت مسجّل الدخول.' },
       error: { title: 'حالة تسجيل الدخول غير معروفة', body: 'أعطى الخادم إجابة لم نتمكن من قراءتها، لذا لا تظهر مسجّل الدخول.' },
+      rateLimited: { title: 'حالة تسجيل الدخول غير معروفة', body: 'طلب الخادم الإبطاء، لذا لا نعرف إن كنت مسجّل الدخول. انتظر دقيقة ثم اختر «تحقّق مرة أخرى».' },
       signIn: 'فتح صفحة تسجيل الدخول (علامة تبويب جديدة)',
       checkAgain: 'تحقّق مرة أخرى',
       locked: {

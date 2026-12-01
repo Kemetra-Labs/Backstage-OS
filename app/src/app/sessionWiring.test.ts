@@ -4,7 +4,7 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { formGate } from '../live/decisions';
-import { hidesRecords, heldFor, SessionStore, type SessionSnapshot } from '../live/session';
+import { hidesRecords, heldFor, readsWait, SessionStore, type SessionSnapshot } from '../live/session';
 import { SessionContext, useSessionDraft } from './SessionContext';
 import { useLiveRead } from './useLiveRead';
 
@@ -74,6 +74,26 @@ describe('useLiveRead (BACK-127)', () => {
     await store.recheck();
     expect(text(createElement(Probe))).toContain('"failure":"locked"');
     expect(text(createElement(Probe))).not.toContain('"loading"');
+  });
+
+  it('BACK-224: a rate-limited first check says rate_limited in words (never loading) and makes no read; Check again then reads once', async () => {
+    const store = await storeWith([429, ''], [200, id('0a')]);
+    const text = (e: ReactElement) => html(store, e).replace(/&quot;/g, '"');
+    expect(store.getSnapshot().status).toBe('rateLimited');
+    expect(text(createElement(Probe))).toContain('"failure":"rate_limited"');
+    expect(text(createElement(Probe))).not.toContain('"loading"');
+    expect(readsWait(store.getSnapshot())).toBe(true); // the effect starts nothing
+    await store.recheck();
+    expect(store.getSnapshot()).toMatchObject({ status: 'signedIn', generation: 1 });
+    expect(readsWait(store.getSnapshot())).toBe(false); // and now every panel reads, once, under the new generation
+  });
+
+  it('readsWait: checking, rate limited and locked wait; every other state and fixture mode do not', () => {
+    const snap = (status: SessionSnapshot['status'], locked = false): SessionSnapshot => ({ status, generation: 0, signOutFailed: false, locked });
+    expect(readsWait(null)).toBe(false);
+    for (const s of ['checking', 'rateLimited'] as const) expect(readsWait(snap(s)), s).toBe(true);
+    expect(readsWait(snap('unavailable', true))).toBe(true);
+    for (const s of ['signedIn', 'signedOut', 'ended', 'unavailable', 'error'] as const) expect(readsWait(snap(s)), s).toBe(false);
   });
 
   it('a held answer is used only for the key it was read under: a late answer for an old key is ignored', () => {

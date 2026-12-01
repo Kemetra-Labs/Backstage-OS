@@ -80,10 +80,11 @@ export function SessionBarView({ snapshot, onRecheck, onSignOut, barRef }: ViewP
         );
       }
       case 'unavailable':
-      case 'error': {
+      case 'error':
+      case 'rateLimited': {
         const s = c[snapshot.status];
         return (
-          <StateBlock kind={snapshot.status} title={s.title} body={s.body}>
+          <StateBlock kind={snapshot.status === 'rateLimited' ? 'error' : snapshot.status} title={s.title} body={s.body}>
             <p className="session-actions">{checkAgain}</p>
           </StateBlock>
         );
@@ -108,5 +109,8 @@ export function SessionBar() {
   if (!store || !snapshot) return null;
   // The Sign out button is replaced when the state changes; keep keyboard focus in the bar instead of dropping it to the page.
   const signOut = () => { void store.signOut().then(() => bar.current?.focus()); };
-  return <SessionBarView snapshot={snapshot} onRecheck={() => void store.recheck()} onSignOut={signOut} barRef={bar} />;
+  // BACK-224: the Check again button the owner pressed is replaced when the answer changes the state (for example to signed in), which
+  // would drop keyboard focus to the page. If that happened, focus returns to the bar; a button that stayed keeps its focus.
+  const recheck = () => { void store.recheck().then(() => { if (document.activeElement === document.body) bar.current?.focus(); }); };
+  return <SessionBarView snapshot={snapshot} onRecheck={recheck} onSignOut={signOut} barRef={bar} />;
 }

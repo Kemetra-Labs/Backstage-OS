@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LiveRead } from '../live/reads';
-import { heldFor, liveReadKey } from '../live/session';
+import { heldFor, liveReadKey, readsWait } from '../live/session';
 import { useSession, useSessionStore } from './SessionContext';
 
 /**
@@ -17,13 +17,17 @@ import { useSession, useSessionStore } from './SessionContext';
  * Locked (BACK-127): while the session is locked the key carries `#locked` (the held answer is dropped, an in-flight read for the
  * old key is aborted and ignored) and no read is started, so nothing is requested or shown that the server can no longer vouch for.
  * Locked panels say so in words (failed, `locked`). Unlocking is always a new generation or a sign-out, so the panel reads again.
+ *
+ * Rate limited (BACK-224): when the first session check got a 429 the panels make no read and say `rate_limited` until the owner chooses
+ * Check again.
  */
 export function useLiveRead<T>(load: ((signal: AbortSignal) => Promise<LiveRead<T> | null>) | null, key: string): LiveRead<T> | null {
   const session = useSessionStore();
   const snapshot = useSession();
   const fullKey = liveReadKey(key, snapshot);
   const locked = snapshot?.locked === true;
-  const waiting = snapshot?.status === 'checking' || locked;
+  const rateLimited = snapshot?.status === 'rateLimited';
+  const waiting = readsWait(snapshot);
   const [held, setHeld] = useState<{ readonly key: string; readonly read: LiveRead<T> } | null>(null);
   useEffect(() => {
     if (!load || waiting) return undefined;
@@ -44,5 +48,8 @@ export function useLiveRead<T>(load: ((signal: AbortSignal) => Promise<LiveRead<
   if (!load) return null;
   // Locked: said in words (LiveState 'locked'), never a spinner for a read that is not made.
   if (locked) return { status: 'failed', failure: 'locked' };
+  // BACK-224: the first session check was rate limited. No read is made (nothing hammers the server) and the panel says so in words,
+  // never a spinner; Check again in the session bar moves the generation, so every panel then reads once.
+  if (rateLimited) return { status: 'failed', failure: 'rate_limited' };
   return heldFor(held, fullKey);
 }
