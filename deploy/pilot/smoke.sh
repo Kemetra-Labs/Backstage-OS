@@ -108,6 +108,8 @@ check "managed: bff publishes no ports" managed_json_check '!(c.services.bff.por
 check "managed: web publishes 80 and 443 only" managed_json_check 'c.services.web.ports.map(p=>+p.target).sort((a,b)=>a-b).join()==="80,443"'
 check "managed: bff healthcheck is the liveness probe (8787/process)" managed_json_check 'c.services.bff.healthcheck.test.join(" ").includes("8787/process")'
 check "managed: bff and web keep the hardening (cap_drop ALL, no-new-privileges, web read_only, web user 10001:10001)" managed_json_check '["bff","web"].every(n=>c.services[n].cap_drop.includes("ALL")&&c.services[n].security_opt.includes("no-new-privileges:true"))&&c.services.web.read_only===true&&c.services.web.user==="10001:10001"'
+check "managed: ops is hardened too (cap_drop ALL, no-new-privileges; BACK-206)" managed_json_check 'c.services.ops.cap_drop.includes("ALL")&&c.services.ops.security_opt.includes("no-new-privileges:true")&&!c.services.ops.cap_add' --profile ops
+check "managed: web has a healthcheck on the Caddy admin API (BACK-206)" managed_json_check 'c.services.web.healthcheck.test.join(" ").includes("127.0.0.1:2019")'
 check "managed: bff has trust-proxy, allowed origins and NODE_ENV defaulting to production" managed_json_check 'c.services.bff.environment.NODE_ENV==="production"&&!!c.services.bff.environment.KAWALYS_TRUST_PROXY&&c.services.bff.environment.KAWALYS_ALLOWED_ORIGINS'
 grep -v -E '^(KAWALYS_ADMIN_DATABASE_URL|KAWALYS_ROLE_PASSWORD_[A-Z]+)=' "$TMP/managed.env" > "$TMP/managed-runtime.env"
 check "managed: config succeeds with runtime vars only (no admin URL or role passwords, no ops profile)" quiet docker compose -f "$MANAGED_FILE" --env-file "$TMP_NATIVE/managed-runtime.env" config
@@ -279,6 +281,8 @@ check "a Host with a non-numeric port -> 404 (BACK-172)" test "$(bff_host_probe 
 check "listed Host (the site host) -> 200 (BACK-172)" test "$(bff_host_probe localhost)" = 200
 check "listed Host with a port -> 200 (BACK-172)" test "$(bff_host_probe localhost:18443)" = 200
 check "bff container healthcheck is healthy with the allowlist on (BACK-172)" test "$(docker inspect --format '{{.State.Health.Status}}' "$(dc ps -q bff)" | tr -d '\r\n')" = healthy
+check "web container healthcheck is healthy (BACK-206)" test "$(docker inspect --format '{{.State.Health.Status}}' "$(dc ps -q web)" | tr -d '\r\n')" = healthy
+check "compose.yml: every service drops ALL capabilities and sets no-new-privileges; cap_add only on pki and postgres, minimal (BACK-206)" bash -c 'docker compose -p "$1" -f "$2" --env-file "$3" --profile ops config --format json 2>/dev/null | docker run --rm -i --network none node:24.22.3-alpine node -e "$0" "$4"' "$NODE_EVAL" "$PROJECT" "$COMPOSE_FILE_NATIVE" "$ENVF" 'const s=c.services,ok=Object.values(s).every(x=>x.cap_drop.includes("ALL")&&x.security_opt.includes("no-new-privileges:true")),add=n=>(s[n].cap_add||[]).slice().sort().join();ok&&add("pki")==="CHOWN,FOWNER"&&add("postgres")==="CHOWN,DAC_OVERRIDE,FOWNER,SETGID,SETUID"&&["bff","ops","web"].every(n=>!s[n].cap_add)'
 check "bff container healthcheck uses liveness (/process), not the database probe" grep -q "8787/process" "$HERE/compose.yml"
 check "bff container healthcheck does not call /health" bash -c '! grep -q "8787/health" "$0"' "$HERE/compose.yml"
 
