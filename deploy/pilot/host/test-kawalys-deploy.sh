@@ -19,6 +19,9 @@ NEW_BFF="ghcr.io/kemetra-labs/kawalys-bff@sha256:$(printf 'a%.0s' {1..64})"
 NEW_WEB="ghcr.io/kemetra-labs/kawalys-web@sha256:$(printf 'b%.0s' {1..64})"
 PILOT_SECRET=PilotSecretValue7f3a
 MIGRATOR_SECRET=MigratorSecretValue9c1d
+GH_SECRET=GithubAppKeyMaterialQ7w2
+GH_ARN=arn:aws:secretsmanager:eu-central-1:431988153035:secret:kawalys/pilot/github/app-private-key-3KQ1eu
+GH_SOURCE='backstage-os=github:kemetra-labs/backstage-os#1459201920'
 CONTRACT_RE='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
 # The declared token sets live once, in deploy/pilot/ssm/README.md; S3's filter uses the same lists.
 README="$HERE/../ssm/README.md"
@@ -54,7 +57,23 @@ rec() {
   local name="$1"; shift
   printf '%s %s\n' "$name" "$*" >> "$FAKE/calls.log"
   if [[ -n "${KAWALYS_MIGRATOR_DATABASE_URL:-}" ]]; then printf 'ENV %s saw-migrator-url %s\n' "$name" "$*" >> "$FAKE/calls.log"; fi
+  # BACK-52: whether the GitHub key reached this process, and whether it is the stored one (never its value).
+  if [[ -n "${KAWALYS_GITHUB_APP_PRIVATE_KEY:-}" ]]; then
+    local match=no
+    [[ "$KAWALYS_GITHUB_APP_PRIVATE_KEY" == "$(cat "$FAKE/gh_key" 2>/dev/null)" ]] && match=yes
+    printf 'GHENV %s keymatch=%s app=%s inst=%s src=%s refresh=%s :: %s\n' "$name" "$match" "${KAWALYS_GITHUB_APP_ID:-}" \
+      "${KAWALYS_GITHUB_INSTALLATION_ID:-}" "${KAWALYS_APPROVED_SOURCES:-}" "${KAWALYS_GITHUB_REFRESH_MINUTES:-}" "$*" >> "$FAKE/calls.log"
+  fi
 }
+EOF
+  # Fake aws: records argv; prints the stored key, fails, or prints a non-key, as the case asks.
+  cat > "$bin/aws" <<'EOF'
+#!/usr/bin/env bash
+. "$FAKE/record.sh"
+rec aws "$@"
+[[ -f "$FAKE/aws_fail" ]] && { echo "AccessDeniedException" >&2; exit 254; }
+[[ -f "$FAKE/aws_not_key" ]] && { echo "None"; exit 0; }
+cat "$FAKE/gh_key"
 EOF
   cat > "$bin/docker" <<'EOF'
 #!/usr/bin/env bash
@@ -183,6 +202,7 @@ EOF
   chmod 0644 "$ROOT/release.env"
   echo "$OLD_SHA" > "$FAKE/head"
   echo always > "$FAKE/ready_mode"
+  printf -- '-----BEGIN RSA PRIVATE KEY-----\n%s\n-----END RSA PRIVATE KEY-----\n' "$GH_SECRET" > "$FAKE/gh_key"
   : > "$FAKE/calls.log"
   P_SHA="$SHA" P_BFF="$NEW_BFF" P_WEB="$NEW_WEB" P_PLAN=none
 }
@@ -223,6 +243,16 @@ common() {
   check '! grep -qF -e "$PILOT_SECRET" -e "$MIGRATOR_SECRET" <<<"$OUT"' "a secret reached stdout"
   check '! grep -qF -e "$PILOT_SECRET" -e "$MIGRATOR_SECRET" "$T/stderr" "$FAKE/calls.log"' "a secret reached stderr or a recorded argv"
   check '! { [[ -d "$LOGD" ]] && grep -rqF -e "$PILOT_SECRET" -e "$MIGRATOR_SECRET" "$LOGD"; }' "a secret reached the run log"
+  # BACK-52: the GitHub App key never reaches stdout, stderr, any argv or recorded line, the log, the state dir or the host tree.
+  check '! grep -qF "$GH_SECRET" <<<"$OUT"' "the GitHub key reached stdout"
+  check '! grep -qF "$GH_SECRET" "$T/stderr" "$FAKE/calls.log"' "the GitHub key reached stderr or a recorded argv"
+  check '! { [[ -d "$LOGD" ]] && grep -rqF "$GH_SECRET" "$LOGD"; }' "the GitHub key reached the run log"
+  check '! { [[ -d "$STATE" ]] && grep -rqF "$GH_SECRET" "$STATE"; }' "the GitHub key reached the state dir"
+  check '! grep -rqF "$GH_SECRET" "$ROOT" "$RUND"' "the GitHub key was written into the host tree"
+  # Only a docker `up` may see the key; the auto-revert script never carries it.
+  check '! grep "^GHENV " "$FAKE/calls.log" | grep -vqE "^GHENV docker keymatch=yes .* :: compose -p kawalys-pilot .* up -d bff web$"' \
+    "the GitHub key reached a process other than docker up: $(grep '^GHENV ' "$FAKE/calls.log" | grep -v ' up -d ' | head -n 1)"
+  check '! { [[ -d "$STATE" ]] && grep -rqs "GITHUB" "$STATE"/runs/*/revert.sh; }' "the auto-revert script names a GitHub variable"
   # Only the docker ops call may see the migrator URL.
   check '! grep "^ENV " "$FAKE/calls.log" | grep -vqE "^ENV docker saw-migrator-url .* --profile ops run --rm -e KAWALYS_MIGRATOR_DATABASE_URL ops (status|migrate --apply)$"' \
     "the migrator URL reached a process other than the ops container: $(grep '^ENV ' "$FAKE/calls.log" | grep -v ' ops ' | head -n 1)"
@@ -629,6 +659,94 @@ check 'has "KAWALYS_FAIL reason=migrator_env_missing"' "plan refuses without .en
 setup bad_mode_argument
 run nonsense
 common refused
+
+# ------------------------------------------------------------------ BACK-52 GitHub source
+gh_settings() { # app inst source arn
+  printf '# test\nKAWALYS_GITHUB_APP_ID=%s\nKAWALYS_GITHUB_INSTALLATION_ID=%s\nKAWALYS_APPROVED_SOURCES=%s\nKAWALYS_GITHUB_KEY_SECRET_ARN=%s\n' \
+    "$1" "$2" "$3" "$4" > "$ROOT/repo/deploy/pilot/github-source.env"
+}
+
+setup github_off_without_settings_file
+run deploy
+common deployed
+check '! called "^aws "' "no aws call without a settings file"
+check '! called "^GHENV "' "no GitHub variable reaches any process"
+
+setup github_off_with_empty_arn
+gh_settings 5978049 187128514 "$GH_SOURCE" ""
+run deploy
+common deployed
+check '! called "^aws "' "no aws call when the secret ARN is empty"
+check '! called "^GHENV "' "no GitHub variable reaches any process"
+
+setup github_on_deploy
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+run deploy
+common deployed
+check 'called "^aws secretsmanager get-secret-value --region eu-central-1 --secret-id $GH_ARN --query SecretString --output text$"' \
+  "the key is read once from the configured secret in its region"
+check '[[ "$(grep -c "^aws " "$FAKE/calls.log")" = "1" ]]' "exactly one aws call"
+check '[[ "$(grep -c "^GHENV " "$FAKE/calls.log")" = "1" ]]' "only the one up call sees the key"
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= :: "' \
+  "up gets the stored key, both ids and the pinned source, and no refresh interval"
+check '[[ "$(grep -n "^aws " "$FAKE/calls.log" | cut -d: -f1)" -lt "$(grep -n "^pull using" "$FAKE/calls.log" | head -n 1 | cut -d: -f1)" ]]' \
+  "the key is read before pull, so a failure leaves the live release untouched"
+
+setup github_key_unreadable
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+touch "$FAKE/aws_fail"
+run deploy
+common refused
+check 'has "KAWALYS_GATE name=preflight result=fail"' "preflight gate fails"
+check 'has "KAWALYS_FAIL reason=github_key_unavailable"' "FAIL reason=github_key_unavailable"
+check '! called "pull"' "refused before pull"
+check 'release_env_unchanged' "release.env untouched"
+check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "previous checkout restored"
+
+setup github_secret_not_a_key
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+touch "$FAKE/aws_not_key"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_key_unavailable"' "a value that is not a PEM key refuses"
+check '! called "pull"' "refused before pull"
+
+setup github_two_sources_refused
+gh_settings 5978049 187128514 "$GH_SOURCE,retail-tower=github:kemetra-labs/retail-tower-erp#1" "$GH_ARN"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "more than one source refuses"
+check '! called "^aws "' "no aws call for invalid settings"
+
+setup github_unpinned_source_refused
+gh_settings 5978049 187128514 "backstage-os=github:kemetra-labs/backstage-os" "$GH_ARN"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "a source without a pinned repository id refuses"
+
+setup github_bad_arn_refused
+gh_settings 5978049 187128514 "$GH_SOURCE" 'arn:aws:secretsmanager:eu-central-1:431988153035:secret:x;touch /tmp/pwn'
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "an ARN with shell characters refuses"
+check '! called "^aws "' "no aws call"
+
+setup github_conflict_with_env_pilot
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+printf 'KAWALYS_GITHUB_REFRESH_MINUTES=15\n' >> "$ROOT/.env.pilot"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_conflict"' "a GitHub variable already set in .env.pilot refuses"
+check '! called "^aws "' "no aws call on a conflict"
+
+setup github_rollback_starts_previous_release_without_github
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+echo old_only > "$FAKE/ready_mode"
+run deploy
+common rolled_back
+check '[[ "$(grep -c "^up using" "$FAKE/calls.log")" = "2" ]]' "up, then the rollback up"
+check '[[ "$(grep -c "^GHENV " "$FAKE/calls.log")" = "1" ]]' "the rollback up runs without the GitHub key"
+check 'release_env_is "$OLD_BFF" "$OLD_WEB"' "previous digests restored"
 
 # ------------------------------------------------------------------ SSM documents
 CASE=ssm_document_timeouts
