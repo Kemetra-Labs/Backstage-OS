@@ -1,0 +1,4 @@
+/* BACK-204 H0: the deployment registry. */
+.deploy-facts { display: grid; gap: var(--space-3, 12px); margin: 0; }
+.deploy-facts dt { font-weight: 600; }
+.deploy-facts dd { margin: 0; }

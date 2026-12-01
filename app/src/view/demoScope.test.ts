@@ -6,7 +6,7 @@ const scope = (hash: string) => demoScopeFor(parseHash(hash), 'INV-DEMO-7');
 
 describe('demoScopeFor (BACK-49)', () => {
   it('banners every fixture-only screen, the Investigation Room replay and the other cases included', () => {
-    for (const h of ['#/', '#/map', '#/project/RT', '#/decisions', '#/decisions/DEC-DEMO-3', '#/agents', '#/sources', '#/evidence/E-1', '#/investigation/INV-DEMO-7/replay', '#/investigation/INV-DEMO-2']) {
+    for (const h of ['#/', '#/map', '#/project/RT', '#/decisions', '#/decisions/DEC-DEMO-3', '#/agents', '#/sources', '#/deployments', '#/evidence/E-1', '#/investigation/INV-DEMO-7/replay', '#/investigation/INV-DEMO-2']) {
       expect(scope(h), h).toBe('banner');
     }
   });
