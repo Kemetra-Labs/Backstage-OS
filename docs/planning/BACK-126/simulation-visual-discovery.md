@@ -63,6 +63,6 @@ Evaluated against `react@19.3.1`, `@react-three/fiber@9.8.2`, `three@0.187.0`, `
   1. `SIM-01` Pure Event-Sourced Kernel & Provenance Firewall *(Slice 1 — zero new deps, zero CSP changes)*.
   2. `SIM-02` Synchronized Timeline Scrubber & 2D Delivery Bay Parity *(Slice 1 — reuses `replay.ts`)*.
   3. `SIM-03` 3D Delivery Bay Renderer *(Slice 1 — procedural-first, bounded `OrbitControls`, demand-animated)*.
-  4. `SIM-04` *(Optional / Gated after `SIM-03` + Device B)* Kenney CC0 Flat-Material GLB Props + `PROVENANCE.md`.
+  4. `SIM-04` Kenney CC0 flat-material GLB props + `PROVENANCE.md`. **Started 2026-12-01** on the owner's instruction, without waiting for Device B. Device B (mid-range Android Chrome) remains **NOT RUN**. Props are optional: a refused file leaves the box pad. No CSP change and no new runtime dependency.
   5. `SIM-05` *(Gated on `BACK-143` + `BACK-167`)* Observed Live Delivery Adapter (`mode: 'observed'`).
 - **Decision Verdict:** **CONDITIONAL GO** for procedural-first Slice 1 (`SIM-01`–`SIM-03`) on a feature branch; **NO-GO** for WASM decoders, heavy postprocessing, CSP changes, or Stage D Campus expansion.
