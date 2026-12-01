@@ -3,8 +3,10 @@
 Internal review prototype of Kemetra Labs' Unified Mission Control: portfolio, investigation, decisions and agent
 visibility for authorized Kemetra staff (Owner, Technical, Non-Technical personas).
 
-**Everything shown is demo data.** No backend, no real GitHub/Jira/Sentry/Datadog/Port access, no AI calls, no
-live authentication, and no customer or tenant data. Nothing in the UI is live production telemetry.
+**Everything shown in the default build is demo data.** The default build makes no request. Live mode
+(`VITE_KAWALYS_LIVE=1`, off by default) reads the synthetic Kawalys BFF in `server/`, which is not deployed. No
+Jira/Sentry/Datadog/Port access is active, no AI calls run, and there is no customer or tenant data. The owner-only
+sign-in is a foundation that stays off until it is configured. Nothing in the UI is live production telemetry.
 
 Product name is "BackStage / Mission Control". A future brand is not decided.
 
@@ -32,11 +34,17 @@ remains in git history before the retirement commit.
 
 ## Scope
 
-Prototype only. Out of scope: backend or control plane (the synthetic BFF in server/ is the only exception; see server/README.md), source-system adapters (MCP/REST/webhooks), AI provider
-calls, agent execution, authentication and permissions, deployment.
+Prototype only. Out of scope for now: a production control plane, live source-system adapters (the GitHub read-only
+transport in server/ is implemented but inactive, see BACK-52 in server/README.md), AI provider calls, agent execution,
+production authentication and permissions, and deployment.
 
 ## Synthetic BFF (server/)
 
-`server/` holds a small NestJS service that returns synthetic data only (BACK-69, T0). It has no database, connectors or secrets, and `app/` calls it only in live mode (off by default). It carries an
-owner-only Descope authentication foundation (BACK-47/BACK-56) that does nothing until Kawalys Descope configuration is set.
-It needs Node 24. See [server/README.md](server/README.md) for commands, routes, error behaviour and rollback.
+`server/` holds a NestJS service (the Kawalys BFF). Its routes return synthetic data (BACK-69, T0). `app/` calls it
+only in live mode. Several parts stay off until they are configured through `KAWALYS_*` variables:
+
+- an owner-only Descope authentication foundation (BACK-47/BACK-56), which denies everything until its settings are set;
+- a PostgreSQL foundation and evidence API (BACK-55), active only when both `KAWALYS_DATABASE_URL_*` variables are set;
+- a GitHub read-only transport (BACK-52), inactive without the GitHub App settings and a refresh interval.
+
+Nothing is deployed. It needs Node 24. See [server/README.md](server/README.md) for commands, routes, error behaviour and rollback.

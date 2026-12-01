@@ -2,6 +2,8 @@
 
 > **Owner action, S5, after Release 7 and BACK-128.** Nothing here is set up yet. Until it is, `.github/workflows/deploy-kawalys.yml` fails closed at its first AWS step. No secret is stored in GitHub: AWS is reached only through GitHub OIDC.
 
+> **Status, 2026-12-01 (BACK-213 reconciliation).** Nothing is deployed, and this repo confirms no AWS resource. BACK-128 key rotation is reported done in the 30 Nov architecture review; the repo holds no rotation record and no secret, so that status is not verified here. The status of Release 7 and of the S5 owner steps is not verified from this repo.
+
 **Run:** Actions → Deploy Kawalys → Run workflow on `main`. Give `release_sha` (a commit on main whose Images run passed) and `mode`:
 - `dry-run`: runs preflight and plan only.
 - `deploy`: runs the plan, then waits for your approval of `kawalys-pilot`.
