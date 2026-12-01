@@ -36,7 +36,7 @@ describe('readDeployments: what counts as deployed', () => {
   });
 
   it('only a live ledger with outcome deployed is deployed; every other outcome is kept as it was recorded', () => {
-    for (const outcome of ['deployed', 'failed', 'in_doubt', 'rolled_back', 'owner_decision']) {
+    for (const outcome of ['deployed', 'failed', 'in_doubt', 'rolled_back', 'owner_decision', 'refused']) {
       expect(rowsOf([rel({ planned: planned(), live: live({ outcome }) })])[0]!.state).toBe(outcome);
     }
   });
@@ -74,10 +74,11 @@ describe('readDeployments: the host check', () => {
     expect(at(host('2026-11-25T13:00:00Z')).host).toBe('stale');
   });
 
-  it('a host read with nothing recorded to compare against never matches', () => {
-    const r = rowsOf([rel({ host: host('2026-11-25T11:50:00Z') })])[0]!;
-    expect(r.images).toBeNull();
-    expect(r.host).toBe('differs');
+  it('without a live ledger the host is not read, even if a read matches the planned digests', () => {
+    const r = rowsOf([rel({ planned: planned(), host: host('2026-11-25T11:50:00Z') })])[0]!;
+    expect(r.state).toBe('none');
+    expect(r.host).toBe('not_read');
+    expect(r.hostReadAt).toBeNull();
   });
 });
 

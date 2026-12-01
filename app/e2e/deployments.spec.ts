@@ -57,7 +57,9 @@ test('the host is "not read" unless a host read exists, and the summary never cl
   await expect(row(page, '4d8f1b6c')).toHaveAttribute('data-host', 'differs');
   await expect(page.locator('[data-dim="host-now"]')).toContainText('Not read');
   await expect(page.locator('[data-dim="host-now"]')).toContainText('not healthy');
-  await expect(page.locator('[data-health="healthy"]')).toHaveCount(0);
+  // The only "healthy" on the page is the sentence that says it is not.
+  const text = await page.locator('main').innerText();
+  expect(text.replace(/not healthy/gi, '')).not.toMatch(/healthy/i);
 });
 
 test('every row states its basis: declared by the ledger, not read from the host', async ({ page }) => {

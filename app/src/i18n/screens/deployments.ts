@@ -72,7 +72,7 @@ const PAIRS: Pairs<DeploymentsCopy> = {
     ],
   },
   summary: {
-    title: ['Environment', 'البيئة'],
+    title: ['Environment status', 'حالة البيئة'],
     environment: ['Environment', 'البيئة'],
     lastDeployed: ['Last recorded deploy', 'آخر نشر مسجّل'],
     lastDeployedNote: [
@@ -125,14 +125,16 @@ const PAIRS: Pairs<DeploymentsCopy> = {
     in_doubt: ['In doubt', 'غير محسوم'],
     rolled_back: ['Rolled back', 'أُعيد إلى الإصدار السابق'],
     owner_decision: ['Owner decision needed', 'يحتاج قرار المالك'],
+    refused: ['Refused', 'رُفض'],
     none: ['No deployment recorded', 'لا يوجد نشر مسجّل'],
   },
   stateNotes: {
     deployed: ['The live ledger records a completed deploy.', 'يسجّل السجل الحي نشرًا مكتملًا.'],
     failed: ['The live ledger records a failure.', 'يسجّل السجل الحي فشلًا.'],
     in_doubt: ['The run stopped part-way. What the host runs is unknown.', 'توقفت العملية في منتصفها. ما يعمل على المضيف غير معروف.'],
-    rolled_back: ['The deploy was undone. The host should run the previous release.', 'أُلغي النشر. يُفترض أن يعمل الإصدار السابق على المضيف.'],
+    rolled_back: ['The deploy was undone. What the host runs now is unknown unless a host read says so.', 'أُلغي النشر. ما يعمل على المضيف الآن غير معروف ما لم تُظهره قراءة للمضيف.'],
     owner_decision: ['The run stopped and waits for the owner.', 'توقفت العملية وتنتظر المالك.'],
+    refused: ['The host refused the deploy before changing anything.', 'رفض المضيف النشر قبل تغيير أي شيء.'],
     none: [
       'No live ledger exists. A merge or passing checks do not mean it is deployed.',
       'لا يوجد سجل حي. الدمج أو نجاح الفحوص لا يعنيان أنه نُشر.',

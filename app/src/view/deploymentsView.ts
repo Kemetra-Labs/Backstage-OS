@@ -7,7 +7,7 @@
 // exists, stale when that read is older than the TTL, and never healthy (this screen claims no health at all).
 import { READ_TTL_SECONDS } from './accessView';
 
-export const DEPLOY_OUTCOMES = ['deployed', 'failed', 'in_doubt', 'rolled_back', 'owner_decision'] as const;
+export const DEPLOY_OUTCOMES = ['deployed', 'failed', 'in_doubt', 'rolled_back', 'owner_decision', 'refused'] as const;
 export type DeployOutcome = (typeof DEPLOY_OUTCOMES)[number];
 /** The registry state of one release: a live outcome, or `none` when no live ledger exists (merge, CI, planned and dry run all land here). */
 export type ReleaseState = DeployOutcome | 'none';
@@ -53,13 +53,12 @@ const digest = (v: unknown): string => { const s = str(v); need(/^sha256:[0-9a-f
 const digests = (v: unknown): Digests => { const r = rec(v); return { bff: digest(r.bff), web: digest(r.web) }; };
 const orNull = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
 
+/** Compared with the live ledger's digests only: a planned ledger records what was intended, so with no live ledger the host is not read. */
 function hostCheck(host: { readonly readAt: string; readonly images: Digests } | null, images: Digests | null, now: Date): { check: HostCheck; at: string | null } {
-  if (host === null) return { check: 'not_read', at: null };
+  if (host === null || images === null) return { check: 'not_read', at: null };
   // A read older than the TTL, or from the future, says nothing current: stale, never a match.
   const ageSeconds = (now.getTime() - Date.parse(host.readAt)) / 1000;
   if (ageSeconds < 0 || ageSeconds > READ_TTL_SECONDS) return { check: 'stale', at: host.readAt };
-  // Nothing recorded to compare against: the host's claim cannot be matched, so it is not a match.
-  if (images === null) return { check: 'differs', at: host.readAt };
   return { check: host.images.bff === images.bff && host.images.web === images.web ? 'matches' : 'differs', at: host.readAt };
 }
 
@@ -81,7 +80,7 @@ function row(v: unknown, now: Date): DeploymentRow {
   });
   const host = orNull(r.host, (h) => ({ readAt: time(rec(h).readAt), images: digests(rec(h).images) }));
   const images = live?.images ?? planned?.images ?? null;
-  const h = hostCheck(host, images, now);
+  const h = hostCheck(host, live?.images ?? null, now);
   return {
     releaseSha: sha(r.releaseSha),
     pr: str(r.pr),
