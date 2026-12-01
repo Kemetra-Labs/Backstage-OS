@@ -11,6 +11,11 @@ services:
   pki:
     image: alpine/openssl:3.5.4
     restart: "no"
+    # Runs as root but needs only two capabilities (BACK-206): CHOWN for the chown to the postgres uid, and FOWNER because the
+    # chmod that follows runs on files that uid now owns (also on every re-run).
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: ["no-new-privileges:true"]
     entrypoint: ["sh", "-c"]
     command:
       - |
@@ -39,6 +44,12 @@ services:
   postgres:
     image: postgres:18.7-alpine
     restart: unless-stopped
+    # The image entrypoint starts as root, fixes ownership of the data directory and drops to the postgres user (gosu), so it
+    # keeps the capabilities that sequence needs and nothing else (BACK-206 documented exception). no-new-privileges still holds:
+    # gosu changes uid with setuid(2), not a setuid binary.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki:
         condition: service_completed_successfully
@@ -125,6 +136,8 @@ services:
   ops:
     image: ${KAWALYS_IMAGE_PREFIX:-kawalys-pilot}-bff:local
     profiles: ["ops"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -169,6 +182,14 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
+    healthcheck:
+      # Liveness of the Caddy process through its admin API, which listens on loopback inside the container only (BACK-206).
+      # No Host or TLS involved, so it works for any site address, and Caddy's own image ships the BusyBox wget.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     networks: [backend]
 
 networks:

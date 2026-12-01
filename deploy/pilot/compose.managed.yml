@@ -67,6 +67,8 @@ services:
   ops:
     image: ${KAWALYS_IMAGE_PREFIX:-kawalys-pilot}-bff:local
     profiles: ["ops"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     entrypoint: ["node", "dist/ops/db-admin.js"]
     environment:
       KAWALYS_ADMIN_DATABASE_URL: ${KAWALYS_ADMIN_DATABASE_URL:-}
@@ -104,6 +106,14 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
+    healthcheck:
+      # Liveness of the Caddy process through its admin API, which listens on loopback inside the container only (BACK-206).
+      # No Host or TLS involved, so it works for any site address, and Caddy's own image ships the BusyBox wget.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     networks: [backend]
 
 networks:
