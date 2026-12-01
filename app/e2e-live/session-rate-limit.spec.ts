@@ -53,14 +53,25 @@ test('the same state in Arabic: copy, direction and the Check again button', asy
 });
 
 test('a rate limit after the owner was verified keeps the session: no lock, no state change', async ({ page }) => {
+  // The store's 60 s return-check floor runs on performance.now: move it with window.__skew instead of waiting a minute, so the
+  // return check really is sent (without this the 429 below would never be hit and the test would prove nothing).
+  await page.addInitScript(() => {
+    const real = performance.now.bind(performance);
+    (window as unknown as { __skew: number }).__skew = 0;
+    performance.now = () => real() + (window as unknown as { __skew: number }).__skew;
+  });
   await openLive(page, '/portfolio');
   expect(await signIn(page)).toBe(200);
   await page.reload();
   const bar = page.getByTestId('session-bar');
   await expect(bar).toHaveAttribute('data-session', 'signedIn');
-  await page.route('**/api/auth/session-state', (r) => r.fulfill({ status: 429, contentType: 'application/json', body: '' }));
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await page.waitForTimeout(300);
+  let limited = 0;
+  await page.route('**/api/auth/session-state', (r) => { limited += 1; return r.fulfill({ status: 429, contentType: 'application/json', body: '' }); });
+  await page.evaluate(() => {
+    (window as unknown as { __skew: number }).__skew += 61_000;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => limited).toBe(1); // the 429 was served: the store really asked and got no answer
   await expect(bar).toHaveAttribute('data-session', 'signedIn');
   await expect(bar).not.toHaveAttribute('data-locked', 'true');
 });
