@@ -1,7 +1,7 @@
 // GitHub App installation-token provider (BACK-52 slice A, decision P). Kawalys-owned BUILD.
 //
 // The server signs a short-lived App JWT (RS256, jose) and exchanges it for an installation token that is
-// DOWN-SCOPED on every mint: one repository id and three read permissions. That POST is the only non-GET call in the
+// DOWN-SCOPED on every mint: one repository id and four read permissions. That POST is the only non-GET call in the
 // GitHub path, it goes to GitHub's token endpoint, and it cannot change a repository. The token lives in memory only,
 // is renewed 5 minutes before `expires_at`, and is never logged, stored or returned. Messages of GitHubTokenError are
 // fixed strings: the key, the JWT, the token and GitHub's own text never appear in an error.
@@ -15,7 +15,8 @@ export { GitHubTokenError };
 const JWT_BACKDATE_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 9 * 60;
 const RENEW_BEFORE_EXPIRY_MS = 5 * 60 * 1000;
-const MINT_PERMISSIONS = { metadata: 'read', pull_requests: 'read', issues: 'read' } as const;
+// checks: BACK-143 check runs (owner approval 2026-12-01). contents is deliberately absent: no code path reads it.
+const MINT_PERMISSIONS = { metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read' } as const;
 
 export interface AppTokenDeps {
   readonly fetch: FetchFn;

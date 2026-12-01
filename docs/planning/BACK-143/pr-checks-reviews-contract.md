@@ -25,7 +25,7 @@ At most 40 extra requests per read. Source refs: `github:<repo>#pull/<n>/checks`
 
 ## Activation gate (owner decision, BACK-143 Q1)
 
-The installation token is minted down-scoped with `metadata`, `pull_requests` and `issues` read (`github.app-token.ts`). Reviews are covered by `pull_requests: read`. **Check runs need `checks: read`**, which neither the App nor the mint requests yet. Until the owner approves adding it to both, a real read answers 403/404 and the room shows "Not read: the source refused this read". Adding it is a one-line change to `MINT_PERMISSIONS` plus the App permission; requesting a permission the App lacks fails the whole mint, so the two must change together.
+The installation token is minted down-scoped with `metadata`, `pull_requests`, `issues` and `checks` read (`github.app-token.ts`). Reviews are covered by `pull_requests: read`. **Check runs need `checks: read`**. The owner approved it on 2026-12-01 and the mint now requests it; the App must have the permission **before** a release with this mint is activated, because requesting a permission the App lacks fails the whole mint. Design: `docs/planning/BACK-52/github-app-readonly-design.md`.
 
 ## Not covered
 

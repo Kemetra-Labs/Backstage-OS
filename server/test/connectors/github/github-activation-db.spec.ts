@@ -155,7 +155,7 @@ describe('the scheduler inside createApp', () => {
     expect(f.calls.filter((c) => c.init.method === 'GET')).toHaveLength(5); // repository, pulls, check runs, reviews, issues
     const mint = f.calls.find((c) => c.init.method === 'POST')!;
     expect(mint.url).toBe('https://api.github.com/app/installations/456/access_tokens');
-    expect(mint.init.body).toBe(`{"repository_ids":[${REPO_ID}],"permissions":{"metadata":"read","pull_requests":"read","issues":"read"}}`);
+    expect(mint.init.body).toBe(`{"repository_ids":[${REPO_ID}],"permissions":{"metadata":"read","pull_requests":"read","issues":"read","checks":"read"}}`);
     const repo = new EvidenceRepository(appPool, approveAll());
     const stored = await repo.list(target.workspaceId, target.actor, {});
     expect(stored.map((e) => e.sourceRef)).toEqual(expect.arrayContaining([`github:${OWNER_REPO}`, `github:${OWNER_REPO}#pull/12`]));
