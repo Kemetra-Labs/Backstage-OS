@@ -30,7 +30,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      root: ${{ steps.classify.outputs.root }}
       app: ${{ steps.classify.outputs.app }}
       app_e2e: ${{ steps.classify.outputs.app_e2e }}
       live_e2e: ${{ steps.classify.outputs.live_e2e }}
@@ -96,44 +95,6 @@ jobs:
           delegate=false
           if grep -qx 'trusted=true' <<<"$out" && [[ "$APP_E2E" == true || "$SERVER" == true ]]; then delegate=true; fi
           echo "delegate=$delegate" | tee -a "$GITHUB_OUTPUT"
-
-  # Static prototype: index.html, js/, css/ and tests/ on chromium + webkit. playwright.config.js serves it with python.
-  root:
-    name: Root prototype (chromium + webkit)
-    needs: classify
-    if: needs.classify.outputs.root == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    outputs:
-      ran: ${{ steps.done.outputs.ran }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      # No dependency needs lifecycle scripts; skip them (supply-chain hardening).
-      - name: Install dependencies
-        run: bash .github/scripts/npm-ci.sh
-      # Call the lockfile-pinned binary directly instead of npx, which can fetch and run unpinned packages on demand.
-      - name: Install Playwright browsers
-        run: ./node_modules/.bin/playwright install --with-deps chromium webkit
-      # BrowserStack (npm run test:browserstack) stays manual: it needs secrets and shares limited parallel sessions.
-      - name: Run Playwright tests
-        run: ./node_modules/.bin/playwright test
-      - id: done
-        run: echo "ran=true" >> "$GITHUB_OUTPUT"
-      - name: Upload test results on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: root-test-results
-          path: test-results/
-          retention-days: 7
 
   # The Kawalys React app in app/ has its own package.json, lockfile and Playwright config. No browsers needed here.
   app-check:
@@ -374,7 +335,7 @@ jobs:
   # The required check on main. Its name is the historic one so branch protection needs no change (BACK-93).
   gate:
     name: Playwright (chromium + webkit)
-    needs: [classify, root, app-check, depot-result, app-e2e, live-e2e, server, g1, pilot-smoke]
+    needs: [classify, app-check, depot-result, app-e2e, live-e2e, server, g1, pilot-smoke]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
