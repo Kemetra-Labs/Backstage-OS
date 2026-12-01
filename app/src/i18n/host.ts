@@ -5,6 +5,7 @@ import { COPY } from './strings';
 import { ACCESS_COPY } from './screens/access';
 import { SHELL } from './shell';
 import { AGENTS_COPY } from './screens/agents';
+import { DEPLOYMENTS_COPY } from './screens/deployments';
 import { DECISIONS_COPY } from './screens/decisions';
 import { EVIDENCE } from './screens/evidence';
 import { HOME_COPY } from './screens/home';
@@ -18,7 +19,7 @@ import { SOURCES_COPY } from './screens/sources';
 /** Every host copy tree, by name. A new tree is added here so the shared copy rules and the no-change snapshot cover it. */
 export const HOST_COPY = {
   COPY, SHELL, AGENTS_COPY, DECISIONS_COPY, EVIDENCE, HOME_COPY, INVESTIGATION, AGENTS_VIEW_COPY, MAP_LENS_COPY, REPLAY_VIEW_COPY,
-  SOURCES_VIEW_COPY, PORTFOLIO_COPY, PROJECT_COPY, SOURCES_COPY, SHADOW_COPY, ACCESS_COPY,
+  SOURCES_VIEW_COPY, PORTFOLIO_COPY, PROJECT_COPY, SOURCES_COPY, SHADOW_COPY, ACCESS_COPY, DEPLOYMENTS_COPY,
 } as const;
 
 export type HostCopyName = keyof typeof HOST_COPY;

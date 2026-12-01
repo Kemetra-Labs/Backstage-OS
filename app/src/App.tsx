@@ -20,6 +20,7 @@ import { NotFound } from './screens/NotFound';
 import { Portfolio } from './screens/Portfolio';
 import { Project } from './screens/Project';
 import { ReviewRoom } from './screens/ReviewRoom';
+import { Deployments } from './screens/Deployments';
 import { Shadow } from './screens/Shadow';
 import { Sources } from './screens/Sources';
 import { hostCopy } from './i18n/host';
@@ -55,6 +56,7 @@ function screenFor(route: Route) {
     case 'sources': return <Sources />;
     case 'shadow': return <Shadow />;
     case 'access': return <Access />;
+    case 'deployments': return <Deployments />;
     case 'review': return <ReviewRoom {...(route.sourceId !== undefined && route.number !== undefined ? { sourceId: route.sourceId, number: route.number } : {})} />;
     case 'notFound': return <NotFound />;
   }

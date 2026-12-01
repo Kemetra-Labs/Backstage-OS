@@ -14,6 +14,8 @@ export type Route =
   | { readonly name: 'sources'; readonly view?: 'observatory'; readonly src?: Provider }
   | { readonly name: 'shadow' }
   | { readonly name: 'access' }
+  /** BACK-204 H0: the deployment registry (committed synthetic fixture, no request). */
+  | { readonly name: 'deployments' }
   /** BACK-121: the Code Review Room; with a source id and a pull request number, that pull request is selected. */
   | { readonly name: 'review'; readonly sourceId?: string; readonly number?: number }
   | { readonly name: 'notFound'; readonly path: string };
@@ -92,6 +94,8 @@ export function parseHash(hash: string): Route {
       if (n === 2 && b === 'observatory') return { name: 'sources', view: 'observatory' };
       if (n === 3 && b === 'observatory' && isProvider(c)) return { name: 'sources', view: 'observatory', src: c };
       return notFound;
+    case 'deployments':
+      return n === 1 ? { name: 'deployments' } : notFound;
     case 'review':
       // BACK-121: `#/review` is the room; `#/review/<sourceId>/<number>` selects one pull request of one repository.
       if (n === 1) return { name: 'review' };
@@ -125,15 +129,16 @@ export function hrefFor(r: Route): string {
     case 'sources': return r.view ? (r.src ? `#/sources/observatory/${enc(r.src)}` : '#/sources/observatory') : '#/sources';
     case 'shadow': return '#/shadow';
     case 'access': return '#/access';
+    case 'deployments': return '#/deployments';
     case 'review': return r.sourceId !== undefined && r.number !== undefined ? `#/review/${enc(r.sourceId)}/${r.number}` : '#/review';
     case 'notFound': return '#/';
   }
 }
 
 /** Which sidebar entry a route belongs to. */
-export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access' | null {
+export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments' | null {
   switch (r.name) {
-    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'agents': case 'sources': case 'access': return r.name;
+    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'agents': case 'sources': case 'access': case 'deployments': return r.name;
     case 'evidence': return 'investigation';
     case 'review': return 'portfolio';
     case 'decisions': case 'decision': return 'decisions';

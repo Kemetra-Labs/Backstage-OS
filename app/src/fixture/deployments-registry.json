@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "environment": "kawalys-pilot",
+  "releases": [
+    {
+      "releaseSha": "7e1c4a90b2d35f68a1c0e94d7b3f2a6c8d51e0f4",
+      "pr": "250",
+      "planned": {
+        "mode": "deploy", "generatedAt": "2026-11-25T09:02:00Z", "requiredCheck": "pass", "imagesRun": "pass", "environmentGate": "reviewed",
+        "images": { "bff": "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a", "web": "sha256:1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b" },
+        "releaseMigrations": ["0001_foundation.sql", "0002_identity.sql", "0003_evidence.sql"]
+      },
+      "plan": { "pendingMigrations": [{ "name": "0003_evidence.sql", "class": "additive" }] },
+      "live": {
+        "generatedAt": "2026-11-25T09:31:00Z", "outcome": "deployed", "restorePoint": { "time": "2026-11-25T09:14:00Z", "lsn": "0/16B3748" }, "migratedCount": 1,
+        "images": { "bff": "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a", "web": "sha256:1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b" }
+      },
+      "host": null
+    },
+    {
+      "releaseSha": "c93b05e7a41d8f2c6b0a57e1d9f34c8a20b6e7d1",
+      "pr": "254",
+      "planned": {
+        "mode": "deploy", "generatedAt": "2026-11-25T10:40:00Z", "requiredCheck": "pass", "imagesRun": "pass", "environmentGate": "reviewed",
+        "images": { "bff": "sha256:2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "web": "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b" },
+        "releaseMigrations": ["0001_foundation.sql", "0002_identity.sql", "0003_evidence.sql", "0008_evidence_latest_read_index.sql"]
+      },
+      "plan": { "pendingMigrations": [{ "name": "0008_evidence_latest_read_index.sql", "class": "risky" }] },
+      "live": {
+        "generatedAt": "2026-11-25T11:20:00Z", "outcome": "deployed", "restorePoint": { "time": "2026-11-25T11:02:00Z", "lsn": "0/2C40A18" }, "migratedCount": 1,
+        "images": { "bff": "sha256:2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "web": "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b" }
+      },
+      "host": {
+        "readAt": "2026-11-25T11:45:00Z",
+        "images": { "bff": "sha256:2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "web": "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b" }
+      }
+    },
+    {
+      "releaseSha": "4d8f1b6c7e029a35d1f4b8c60e7a93d2f5c1b0a8",
+      "pr": "255",
+      "planned": {
+        "mode": "deploy", "generatedAt": "2026-11-25T11:50:00Z", "requiredCheck": "pass", "imagesRun": "pass", "environmentGate": "reviewed",
+        "images": { "bff": "sha256:3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a", "web": "sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b" },
+        "releaseMigrations": ["0001_foundation.sql", "0002_identity.sql", "0003_evidence.sql", "0008_evidence_latest_read_index.sql"]
+      },
+      "plan": { "pendingMigrations": [] },
+      "live": {
+        "generatedAt": "2026-11-25T11:58:00Z", "outcome": "rolled_back", "restorePoint": { "time": "2026-11-25T11:54:00Z", "lsn": "0/2C41B60" }, "migratedCount": 0,
+        "images": { "bff": "sha256:3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a", "web": "sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b" }
+      },
+      "host": {
+        "readAt": "2026-11-25T11:59:00Z",
+        "images": { "bff": "sha256:2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "web": "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b" }
+      }
+    },
+    {
+      "releaseSha": "a02e7d51c8b4f693e1a07d5c2b8f46e93d1a0c75",
+      "pr": "256",
+      "planned": {
+        "mode": "dry-run", "generatedAt": "2026-11-25T12:00:00Z", "requiredCheck": "pass", "imagesRun": "pass", "environmentGate": "unverified",
+        "images": { "bff": "sha256:4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a", "web": "sha256:4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b" },
+        "releaseMigrations": ["0001_foundation.sql", "0002_identity.sql", "0003_evidence.sql", "0008_evidence_latest_read_index.sql"]
+      },
+      "plan": null,
+      "live": null,
+      "host": null
+    },
+    {
+      "releaseSha": "f5b3190c6e7a2d48b1c95e03a7d6f2841c0e9b37",
+      "pr": "257",
+      "planned": null,
+      "plan": null,
+      "live": null,
+      "host": null
+    }
+  ]
+}

@@ -37,7 +37,7 @@ const lens = allCopy();
 
 describe('shared copy rules: host copy trees', () => {
   it('covers every host set', () => {
-    expect(host.map((h) => h.name)).toHaveLength(16); // 15th: SHADOW_COPY (COG-07); 16th: ACCESS_COPY (BACK-183)
+    expect(host.map((h) => h.name)).toHaveLength(17); // 15th: SHADOW_COPY (COG-07); 16th: ACCESS_COPY (BACK-183); 17th: DEPLOYMENTS_COPY (BACK-204)
     expect(host.reduce((n, h) => n + h.en.length + h.ar.length, 0)).toBeGreaterThan(1000);
   });
 

@@ -81,6 +81,15 @@ describe('access route (BACK-183)', () => {
   });
 });
 
+describe('deployments route (BACK-204)', () => {
+  it('parses, links and highlights its own nav entry; anything deeper is notFound', () => {
+    expect(parseHash('#/deployments')).toEqual({ name: 'deployments' });
+    expect(hrefFor({ name: 'deployments' })).toBe('#/deployments');
+    expect(sectionOf({ name: 'deployments' })).toBe('deployments');
+    expect(parseHash('#/deployments/x').name).toBe('notFound');
+  });
+});
+
 describe('shadow route (COG-07)', () => {
   it('links to itself, has no sidebar section, and takes no sub-path', () => {
     expect(hrefFor({ name: 'shadow' })).toBe('#/shadow');
