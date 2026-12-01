@@ -98,3 +98,28 @@ export const happyScript = (): Script => ({
   [`/repos/${OWNER_REPO}/commits/${HEAD_SHA}/check-runs`]: ok(checkRunsBody),
   [`/repos/${OWNER_REPO}/pulls/12/reviews`]: ok(reviewsBody),
 });
+
+/** BACK-204: synthetic deployment records. Creator, payload and URLs are present so tests can prove they are dropped. */
+export const DEPLOYED_SHA = '99ca73095fb552fade62987c72efdf43e937a0a1';
+export const NEWER_SHA = '405f6a097ba30c2915bcfe5562d8e9798ff3d428';
+export const deployment = (id: number, sha: string, environment: string, createdAt: string) => ({
+  id,
+  sha,
+  ref: 'main',
+  task: 'deploy',
+  environment,
+  created_at: createdAt,
+  creator: person,
+  payload: { secret: 'never-stored' },
+  url: `https://api.github.com/repos/${OWNER_REPO}/deployments/${id}`,
+});
+export const deploymentStatus = (state: string, createdAt: string) => [
+  { state, created_at: createdAt, creator: person, log_url: 'https://github.com/x/actions/runs/1', description: 'person@example.com' },
+];
+
+/** aws-lab: the newest attempt (902) failed, the one before it (901) succeeded and is what is deployed. */
+export const deploymentScript = (): Script => ({
+  [`/repos/${OWNER_REPO}/deployments`]: ok([deployment(902, NEWER_SHA, 'aws-lab', '2026-11-25T10:00:00Z'), deployment(901, DEPLOYED_SHA, 'aws-lab', '2026-11-24T10:00:00Z')]),
+  [`/repos/${OWNER_REPO}/deployments/902/statuses`]: ok(deploymentStatus('failure', '2026-11-25T10:05:00Z')),
+  [`/repos/${OWNER_REPO}/deployments/901/statuses`]: ok(deploymentStatus('success', '2026-11-24T10:05:00Z')),
+});

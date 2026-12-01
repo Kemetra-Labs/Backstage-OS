@@ -18,7 +18,12 @@ const now = new Date('2026-11-25T12:00:00Z');
 
 async function emitted(): Promise<ObservationInput[]> {
   return [
-    ...(await observeRepository(new github.ScriptedTransport(github.happyScript()), { sourceId, externalRef: github.OWNER_REPO, repositoryId: github.REPO_ID }, now)),
+    // BACK-204: deployments on, so their kinds are pinned too.
+    ...(await observeRepository(
+      new github.ScriptedTransport({ ...github.happyScript(), ...github.deploymentScript() }),
+      { sourceId, externalRef: github.OWNER_REPO, repositoryId: github.REPO_ID, deploymentEnvironments: ['aws-lab'] },
+      now,
+    )),
     ...(await observeJiraProjects(new jira.ScriptedTransport(jira.happyScript()), { sourceId, site: jira.SITE, projectKeys: ['BACK', 'OPS'] }, jira.NOW)),
     ...(await observeConfluenceSpaces(new confluence.ScriptedTransport(confluence.happyScript()), { sourceId, site: confluence.SITE, spaceKeys: ['ENG', 'OPS'] }, confluence.NOW)),
   ];

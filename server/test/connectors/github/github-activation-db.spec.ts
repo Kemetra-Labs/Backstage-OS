@@ -261,7 +261,7 @@ function fakeGithubFor(ownerRepo: string, id: number) {
   });
 }
 
-const APP = () => ({ appId: 123, installationId: 456, privateKeyPem: pem });
+const APP = () => ({ appId: 123, installationId: 456, privateKeyPem: pem, deploymentEnvironments: [] });
 const UNKNOWN_ID = '0b5d8f2e-4c1a-4f7e-9a3b-2d6c8e1f0a9b';
 
 /** Captures console.log and console.error while `run` executes. */

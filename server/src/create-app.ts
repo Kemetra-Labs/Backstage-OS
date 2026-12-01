@@ -104,6 +104,7 @@ export async function createApp(
         owner: () => ownerRefreshActor(db.authPool, workspaces),
         makeTransport: githubTransportFactory(githubApp, options.github?.fetch ?? globalFetch, options.github?.now),
         intervalMs: options.github?.intervalMs ?? refreshMinutes * 60_000,
+        deploymentEnvironments: githubApp.deploymentEnvironments,
         ...(options.github?.now ? { now: options.github.now } : {}),
       });
       imports.push(GithubSchedulerModule.register(githubScheduler));

@@ -1,7 +1,7 @@
 // GitHub App installation-token provider (BACK-52 slice A, decision P). Kawalys-owned BUILD.
 //
 // The server signs a short-lived App JWT (RS256, jose) and exchanges it for an installation token that is
-// DOWN-SCOPED on every mint: one repository id and four read permissions. That POST is the only non-GET call in the
+// DOWN-SCOPED on every mint: one repository id and four read permissions (five with BACK-204 deployments). That POST is the only non-GET call in the
 // GitHub path, it goes to GitHub's token endpoint, and it cannot change a repository. The token lives in memory only,
 // is renewed 5 minutes before `expires_at`, and is never logged, stored or returned. Messages of GitHubTokenError are
 // fixed strings: the key, the JWT, the token and GitHub's own text never appear in an error.
@@ -17,6 +17,9 @@ const JWT_LIFETIME_SECONDS = 9 * 60;
 const RENEW_BEFORE_EXPIRY_MS = 5 * 60 * 1000;
 // checks: BACK-143 check runs (owner approval 2026-12-01). contents is deliberately absent: no code path reads it.
 const MINT_PERMISSIONS = { metadata: 'read', pull_requests: 'read', issues: 'read', checks: 'read' } as const;
+// deployments: BACK-204 Q5 (owner approval 2026-12-01). Requested ONLY when deployment environments are configured: GitHub
+// refuses a mint that asks for a permission the App does not hold, so asking before the App is updated would deny every read.
+const MINT_PERMISSIONS_WITH_DEPLOYMENTS = { ...MINT_PERMISSIONS, deployments: 'read' } as const;
 
 export interface AppTokenDeps {
   readonly fetch: FetchFn;
@@ -26,6 +29,8 @@ export interface AppTokenDeps {
   readonly privateKeyPem: string;
   /** The immutable repository id the token is scoped to. */
   readonly repositoryId: number;
+  /** BACK-204: also ask for `deployments: read`. Off unless deployment environments are configured. */
+  readonly deployments?: boolean;
   readonly now?: () => Date;
 }
 
@@ -57,6 +62,7 @@ export function createAppTokenProvider(deps: AppTokenDeps): InstallationTokenSou
   const { fetch, appId, installationId, repositoryId } = deps;
   const clock = deps.now ?? (() => new Date());
   const key = readKey(deps.privateKeyPem);
+  const permissions = deps.deployments === true ? MINT_PERMISSIONS_WITH_DEPLOYMENTS : MINT_PERMISSIONS;
   let cached: Cached | undefined;
   let inFlight: Promise<string> | undefined;
 
@@ -80,7 +86,7 @@ export function createAppTokenProvider(deps: AppTokenDeps): InstallationTokenSou
         redirect: 'manual',
         signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
         headers: { ...standardHeaders(), Authorization: `Bearer ${jwt}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repository_ids: [repositoryId], permissions: MINT_PERMISSIONS }),
+        body: JSON.stringify({ repository_ids: [repositoryId], permissions }),
       });
     } catch {
       // Network, timeout or signing failure alike: the original error is dropped on purpose (no message, no cause).

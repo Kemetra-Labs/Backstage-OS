@@ -40,7 +40,8 @@ export const MARKER_KINDS: ReadonlySet<string> = new Set<MarkerKind>(['source_st
  * their failure records. They carry no provider order key, so they cannot be collapsed or versioned here, and memory's queries
  * select by ITEM_KINDS and MARKER_KINDS only, so these never reach it. A kind must be in one of the three sets (memory.guard.spec.ts).
  */
-export const UNREAD_KINDS: ReadonlySet<string> = new Set(['pr_checks', 'pr_reviews', 'pr_detail_status']);
+// BACK-204 H1: deployment records and their failure records are not read by memory either.
+export const UNREAD_KINDS: ReadonlySet<string> = new Set(['pr_checks', 'pr_reviews', 'pr_detail_status', 'deployment', 'deployment_status']);
 
 export const isItemKind = (kind: unknown): kind is ItemKind => typeof kind === 'string' && ITEM_KINDS.has(kind);
 
