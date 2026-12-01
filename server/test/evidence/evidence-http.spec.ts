@@ -104,8 +104,8 @@ describe('GET /evidence', () => {
 
   it('returns an empty list for an unknown or malformed filter, and 404 for an unknown id', async () => {
     const unknown = '00000000-0000-4000-8000-000000000000';
-    expect((await request(server()).get('/evidence').query({ projectId: unknown }).set('Cookie', cookie)).body).toEqual({ items: [] });
-    expect((await request(server()).get('/evidence').query({ sourceId: 'x' }).set('Cookie', cookie)).body).toEqual({ items: [] });
+    expect((await request(server()).get('/evidence').query({ projectId: unknown }).set('Cookie', cookie)).body).toEqual({ items: [], capped: false });
+    expect((await request(server()).get('/evidence').query({ sourceId: 'x' }).set('Cookie', cookie)).body).toEqual({ items: [], capped: false });
     expectNotFound(await request(server()).get(`/evidence/${unknown}`).set('Cookie', cookie));
     expectNotFound(await request(server()).get('/evidence/not-a-uuid').set('Cookie', cookie));
   });

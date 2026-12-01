@@ -55,7 +55,7 @@ export interface NoteInput {
 
 type AuditWriter = (client: Pick<pg.PoolClient, 'query'>, row: TransactionalAuditRow) => Promise<void>;
 
-const LIST_LIMIT = 500;
+export const LIST_LIMIT = 500;
 const SOURCE_TYPES = new Set(['Observation', 'Correlation', 'Hypothesis']);
 
 /** $1 holds an active grant on the source of evidence row `alias`. */
@@ -441,8 +441,17 @@ export class EvidenceRepository {
    * id; it narrows the same VISIBLE rows and the same cap, so newer notes and decisions no longer crowd observations out.
    */
   async list(workspaceId: string, user: string, filter: EvidenceFilter & { readonly type?: string }, log?: ReadLog): Promise<EvidenceRecord[]> {
+    return (await this.listPage(workspaceId, user, filter, log)).items;
+  }
+
+  /**
+   * list() plus `capped` (BACK-223): true exactly when more VISIBLE rows match than LIST_LIMIT. LIST_LIMIT + 1 rows are read
+   * to learn it and the extra one is dropped before the access log and the answer, so a hidden row never moves `capped`, and
+   * only evidence actually returned is logged (same transaction, fail closed). No total is returned.
+   */
+  async listPage(workspaceId: string, user: string, filter: EvidenceFilter & { readonly type?: string }, log?: ReadLog): Promise<{ items: EvidenceRecord[]; capped: boolean }> {
     const ids = [filter.sourceId, filter.investigationId, filter.projectId];
-    if (ids.some((v) => v !== undefined && !UUID.test(v))) return [];
+    if (ids.some((v) => v !== undefined && !UUID.test(v))) return { items: [], capped: false };
     return this.inWorkspace(workspaceId, async (c) => {
       const { rows } = await c.query<Row>(
         `SELECT ${COLUMNS} FROM evidence e
@@ -452,11 +461,13 @@ export class EvidenceRepository {
             AND ($4::uuid IS NULL OR e.project_id = $4)
             AND ($5::text IS NULL OR e.type = $5)
           ORDER BY e.observed_at DESC, e.id
-          LIMIT ${LIST_LIMIT}`,
+          LIMIT ${LIST_LIMIT + 1}`,
         [user, filter.sourceId ?? null, filter.investigationId ?? null, filter.projectId ?? null, filter.type ?? null],
       );
-      await this.logReads(c, workspaceId, user, rows.map((r) => r.id), log);
-      return rows.map(toRecord);
+      const capped = rows.length > LIST_LIMIT;
+      const kept = capped ? rows.slice(0, LIST_LIMIT) : rows;
+      await this.logReads(c, workspaceId, user, kept.map((r) => r.id), log);
+      return { items: kept.map(toRecord), capped };
     });
   }
 

@@ -87,11 +87,11 @@ export class EvidenceController {
       type: optionalId(query['type']),
     };
     // A repeated or non-string filter is treated like an unknown id: nothing matches.
-    if (Object.values(filter).some((v) => v === null)) return { items: [] };
+    if (Object.values(filter).some((v) => v === null)) return { items: [], capped: false };
     const principal = workspaceOf(req);
     admitRead(this.reads, principal);
     const log = readLog(req.requestId, 'list');
-    return { items: await this.repo.list(principal.workspaceId, principal.userId, filter as Record<string, string | undefined>, log) };
+    return this.repo.listPage(principal.workspaceId, principal.userId, filter as Record<string, string | undefined>, log);
   }
 
   @Get('evidence/:id')

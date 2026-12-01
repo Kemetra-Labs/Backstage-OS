@@ -100,18 +100,18 @@ function matchesFixture(name: string, body: unknown): void {
 /** The three bodies, built exactly as their controllers build them, then normalised with ONE id map. */
 async function bodies() {
   const evidence = new EvidenceRepository(app, approveAll());
-  const items = await evidence.list(seed.workspaceId, seed.userId, {}); // EvidenceController.list
+  const items = await evidence.listPage(seed.workspaceId, seed.userId, {}); // EvidenceController.list
   const investigation = await new InvestigationRepository(app).get(seed.workspaceId, seed.userId, seed.investigationId);
-  const invEvidence = await evidence.list(seed.workspaceId, seed.userId, { investigationId: seed.investigationId });
+  const invEvidence = await evidence.listPage(seed.workspaceId, seed.userId, { investigationId: seed.investigationId });
   const decisions = await evidence.recentDecisions(seed.workspaceId, seed.userId, { limit: 20 }); // EvidenceController.decisions, default limit
   // The room's projection of the case project (BACK-148): EvidenceController.list with projectId and type=Observation.
-  const projection = await evidence.list(seed.workspaceId, seed.userId, { projectId: investigation!.projectId, type: 'Observation' });
+  const projection = await evidence.listPage(seed.workspaceId, seed.userId, { projectId: investigation!.projectId, type: 'Observation' });
   // `projection` is last: ids are numbered by first appearance, so the three older files keep their numbers.
   return normalise({
-    evidence: { items: byRef(items) },
-    investigation: { ...investigation, evidence: byRef(invEvidence) }, // InvestigationController.get
+    evidence: { items: byRef(items.items), capped: items.capped },
+    investigation: { ...investigation, evidence: byRef(invEvidence.items), capped: invEvidence.capped }, // InvestigationController.get
     decisions,
-    projection: { items: byRef(projection) },
+    projection: { items: byRef(projection.items), capped: projection.capped },
   }) as {
     evidence: { items: { id: string; type: string; state: string }[] };
     investigation: { id: string; status: string; evidence: unknown[] };

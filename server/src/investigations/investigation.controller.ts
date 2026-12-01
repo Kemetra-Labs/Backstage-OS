@@ -67,9 +67,9 @@ export class InvestigationController {
   @RequireCapability('evidence.read')
   async list(@Req() req: WorkspaceRequest, @Query() query: Record<string, unknown>) {
     const filter = projectFilter(query);
-    if (!filter) return { items: [] };
+    if (!filter) return { items: [], capped: false };
     const p = principalOf(req);
-    return { items: await this.investigations.list(p.workspaceId, p.userId, filter) };
+    return this.investigations.listPage(p.workspaceId, p.userId, filter);
   }
 
   @Get(':id')
@@ -80,7 +80,7 @@ export class InvestigationController {
     const investigation = await this.investigations.get(p.workspaceId, p.userId, id);
     if (!investigation) throw new NotFoundException();
     // The evidence list applies its own per-record visibility (source grants, citation rule).
-    const evidence = await this.evidence.list(p.workspaceId, p.userId, { investigationId: investigation.id }, readLog(req.requestId, 'investigation'));
-    return { ...investigation, evidence };
+    const page = await this.evidence.listPage(p.workspaceId, p.userId, { investigationId: investigation.id }, readLog(req.requestId, 'investigation'));
+    return { ...investigation, evidence: page.items, capped: page.capped };
   }
 }
