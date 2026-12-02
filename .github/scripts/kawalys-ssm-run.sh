@@ -32,8 +32,9 @@ fail() { echo "::error::$DOCUMENT: $*"; echo "$DOCUMENT: $*" >"$LIVE/failure.txt
 [[ -f "$PARAMS" ]] || fail "no parameters file"
 
 # --- the strict output filter --------------------------------------------------------------------------------------
-DIGEST_BFF='ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}'
-DIGEST_WEB='ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}'
+# GHCR (GitHub Images, the rollback path) or this GitLab project's registry (BACK-221); each slot accepts only its own image.
+DIGEST_BFF='(ghcr\.io/kemetra-labs/kawalys-bff|registry\.gitlab\.com/qanater-group2/kawalys/images/bff)@sha256:[0-9a-f]{64}'
+DIGEST_WEB='(ghcr\.io/kemetra-labs/kawalys-web|registry\.gitlab\.com/qanater-group2/kawalys/images/web)@sha256:[0-9a-f]{64}'
 ISO='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z'
 LSN='[0-9A-F]{1,8}/[0-9A-F]{1,8}'
 # Gate names and fail reasons are the tokens the host scripts (S2, the trust boundary) define; any other is dropped.
@@ -66,7 +67,8 @@ ALLOWED=(
 )
 keep_line() {
   local line="$1" re
-  [[ "${#line}" -le 300 ]] &&[[ "$line" =~ $CONTRACT ]] || return 1
+  # 400: a KAWALYS_PLAN line with two GitLab-registry digests is about 330 characters (GHCR ones about 290).
+  [[ "${#line}" -le 400 ]] && [[ "$line" =~ $CONTRACT ]] || return 1
   for re in "${ALLOWED[@]}"; do [[ "$line" =~ $re ]] && return 0; done
   return 1
 }

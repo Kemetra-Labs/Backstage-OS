@@ -55,8 +55,9 @@ GITHUB_VARS=(KAWALYS_APPROVED_SOURCES KAWALYS_GITHUB_APP_ID KAWALYS_GITHUB_INSTA
   KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS)
 
 SHA_RE='^[0-9a-f]{40}$'
-BFF_RE='^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$'
-WEB_RE='^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$'
+# Two registries (BACK-221): the GHCR path (GitHub Images, kept for rollback) or this GitLab project's registry.
+BFF_RE='^(ghcr\.io/kemetra-labs/kawalys-bff|registry\.gitlab\.com/qanater-group2/kawalys/images/bff)@sha256:[0-9a-f]{64}$'
+WEB_RE='^(ghcr\.io/kemetra-labs/kawalys-web|registry\.gitlab\.com/qanater-group2/kawalys/images/web)@sha256:[0-9a-f]{64}$'
 # MigrationPlan (S6 policy v2): additive and risky run the same way here (restore point, migrate, never reversed); the
 # class is decided and shown before the approval in CI. destructive never reaches the host.
 PLAN_RE='^(none|(additive|risky):([0-9a-f]{64}))$'

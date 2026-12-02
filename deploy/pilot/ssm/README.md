@@ -13,8 +13,8 @@ Each document embeds `deploy/pilot/host/kawalys-deploy.sh` verbatim. The embeddi
 
 **Parameters.** Each one is `String`, has a strict `allowedPattern`, and uses `interpolationType: ENV_VAR`, so it reaches the script as `SSM_<name>`; the script re-validates it. ENV_VAR needs SSM Agent 3.3.2746.0 or newer.
 - `ReleaseSha` (both documents): `^[0-9a-f]{40}$`
-- `BffImage` (both documents, S6): `^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$`
-- `WebImage`: `^ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}$`
+- `BffImage` (both documents, S6): `^(ghcr\.io/kemetra-labs/kawalys-bff|registry\.gitlab\.com/qanater-group2/kawalys/images/bff)@sha256:[0-9a-f]{64}$` (GHCR or this GitLab project's registry, BACK-221)
+- `WebImage`: `^(ghcr\.io/kemetra-labs/kawalys-web|registry\.gitlab\.com/qanater-group2/kawalys/images/web)@sha256:[0-9a-f]{64}$`
 - `MigrationPlan`: `^(none|additive:[0-9a-f]{64}|risky:[0-9a-f]{64})$`. The hex is the sha256 of the pending migration names, each followed by `\n`, sorted. The host runs additive and risky the same way (restore point, migrate, never reversed); the class is shown before the approval in CI (policy v2, `server/migrations/README.md`). There is no destructive value.
 
 **Output.** Stdout carries only the contract lines below; everything else goes to the root-only `/var/log/kawalys-deploy/`. `KAWALYS_DONE` is always last, and the exit code is 0 only for `planned` or `deployed`.

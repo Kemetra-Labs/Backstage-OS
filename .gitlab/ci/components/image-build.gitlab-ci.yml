@@ -27,6 +27,12 @@ spec:
       description: Repository path under $CI_REGISTRY_IMAGE (e.g. images/bff).
     depot_project_id:
       description: Depot project id (a public identifier, not a secret).
+    build_arg:
+      default: ""
+      description: Optional single build argument KEY=VALUE (public values only, never a secret).
+    platform:
+      default: linux/amd64
+      description: Target platform, pinned so the builder's own architecture never decides it.
     depot_cli_version:
       default: "2.103.12"
     buildkit_image:
@@ -40,13 +46,18 @@ spec:
   interruptible: false
   dependencies: [] # needs no artifact from classify
   rules:
-    - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
+    # Default branch only: the host accepts any digest of these repositories, so nothing else may push to them.
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
       when: manual
       allow_failure: true # an unplayed manual job must not leave the pipeline "blocked"; a played failure still shows as failed
     - when: never
   variables:
     GIT_DEPTH: "1"
-    IMAGE_REGISTRY_PATH: $[[ inputs.registry_path ]]
+  # The verified image@digest, for a release job of the consuming project (kept for environment rollback).
+  artifacts:
+    paths:
+      - image-$[[ inputs.name ]].ref
+    expire_in: 1 year
 
 $[[ inputs.name ]]-image-depot:
   extends: .$[[ inputs.name ]]-image-base
@@ -57,17 +68,16 @@ $[[ inputs.name ]]-image-depot:
       aud: https://depot.dev
   timeout: 15m
   variables:
-    DEPOT_PROJECT_ID: $[[ inputs.depot_project_id ]]
-    DEPOT_CLI_VERSION: $[[ inputs.depot_cli_version ]]
     DEPOT_IN_AUTOMATION: "1"
   before_script:
     - apk add --no-cache curl ca-certificates jq >/dev/null
-    - curl -fsSL https://depot.dev/install-cli.sh | DEPOT_INSTALL_DIR=/usr/local/bin sh -s "$DEPOT_CLI_VERSION"
+    - curl -fsSL https://depot.dev/install-cli.sh | DEPOT_INSTALL_DIR=/usr/local/bin sh -s "$[[ inputs.depot_cli_version ]]"
   script:
     - . .gitlab/ci/components/image-publish.sh
-    - image_preflight depot
+    # Build inputs are interpolated from the component inputs at config load: a pipeline variable cannot change them.
+    - image_preflight depot "$[[ inputs.name ]]" "$[[ inputs.registry_path ]]" "$[[ inputs.platform ]]" "$[[ inputs.build_arg ]]"
     - image_auth
-    - image_run_build depot build --project "$DEPOT_PROJECT_ID" -f "$[[ inputs.dockerfile ]]" --push --sbom=true --provenance=mode=max --metadata-file /tmp/meta.json -t "$IMAGE" "$[[ inputs.context ]]"
+    - image_run_build depot build --project "$[[ inputs.depot_project_id ]]" -f "$[[ inputs.dockerfile ]]" --platform "$IMAGE_PLATFORM" ${IMAGE_BUILD_ARG:+--build-arg "$IMAGE_BUILD_ARG"} --push --sbom=true --provenance=mode=max --metadata-file /tmp/meta.json -t "$IMAGE" "$[[ inputs.context ]]"
     - image_verify
 
 $[[ inputs.name ]]-image-native:
@@ -79,7 +89,7 @@ $[[ inputs.name ]]-image-native:
     - apk add --no-cache curl ca-certificates jq >/dev/null
   script:
     - . .gitlab/ci/components/image-publish.sh
-    - image_preflight native
+    - image_preflight native "$[[ inputs.name ]]" "$[[ inputs.registry_path ]]" "$[[ inputs.platform ]]" "$[[ inputs.build_arg ]]"
     - image_auth
-    - image_run_build buildctl-daemonless.sh build --frontend dockerfile.v0 --local context="$[[ inputs.context ]]" --local dockerfile="$(dirname "$[[ inputs.dockerfile ]]")" --opt filename="$(basename "$[[ inputs.dockerfile ]]")" --opt attest:sbom= --opt attest:provenance=mode=max --output type=image,name="$IMAGE",push=true --metadata-file /tmp/meta.json
+    - image_run_build buildctl-daemonless.sh build --frontend dockerfile.v0 --local context="$[[ inputs.context ]]" --local dockerfile="$(dirname "$[[ inputs.dockerfile ]]")" --opt filename="$(basename "$[[ inputs.dockerfile ]]")" --opt platform="$IMAGE_PLATFORM" ${IMAGE_BUILD_ARG:+--opt build-arg:$IMAGE_BUILD_ARG} --opt attest:sbom= --opt attest:provenance=mode=max --output type=image,name="$IMAGE",push=true --metadata-file /tmp/meta.json
     - image_verify

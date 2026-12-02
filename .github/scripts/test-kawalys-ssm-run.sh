@@ -36,6 +36,9 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OTHER=89abcdef0123456789abcdef0123456789abcdef
 BFF="ghcr.io/kemetra-labs/kawalys-bff@sha256:$(printf 'a%.0s' {1..64})"
 WEB="ghcr.io/kemetra-labs/kawalys-web@sha256:$(printf 'b%.0s' {1..64})"
+# BACK-221: this GitLab project's registry is accepted per slot; GL_WEB in the bff slot is not.
+GL_BFF="registry.gitlab.com/qanater-group2/kawalys/images/bff@sha256:$(printf 'c%.0s' {1..64})"
+GL_WEB="registry.gitlab.com/qanater-group2/kawalys/images/web@sha256:$(printf 'd%.0s' {1..64})"
 GOOD_PLAN="KAWALYS_GATE name=checkout result=pass
 KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0 status_image=current
 KAWALYS_APPLIED name=0001_init.sql
@@ -46,6 +49,8 @@ NOISE="docker compose pull: Pulling bff ... done
 KAWALYS_FAIL reason=postgresql://kawalys_migrator:hunter2@db.example/kawalys
 KAWALYS_GATE name=checkout result=pass password=hunter2
 KAWALYS_PLAN bff=ghcr.io/evil/x@sha256:00 web=$WEB ready=true agent=3.3.2746.0 status_image=current
+KAWALYS_PLAN bff=registry.gitlab.com/other-group/kawalys/images/bff@sha256:$(printf 'c%.0s' {1..64}) web=$WEB ready=true agent=3.3.2746.0 status_image=current
+KAWALYS_PLAN bff=$GL_WEB web=$WEB ready=true agent=3.3.2746.0 status_image=current
 KAWALYS_PLAN bff=$BFF web=$WEB ready=true agent=3.3.2746.0 status_image=other
 KAWALYS_SECRET value=abc
 KAWALYS_APPLIED name=../../etc/shadow
@@ -208,6 +213,14 @@ grep -qx "KAWALYS_DONE release=$SHA outcome=owner_decision" "$LIVE/lines" && ok 
 run_case ok "plan of a host without release.env" Success "KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0 status_image=candidate
 KAWALYS_DONE release=$SHA outcome=planned"
 grep -q '^KAWALYS_PLAN bff=none web=none ready=false agent=3.3.2746.0 status_image=candidate$' "$LIVE/lines" && ok || bad "bff=none web=none status_image=candidate was not kept"
+# BACK-221: a host running GitLab-registry images, and a rollback from them to GHCR ones, keep their lines.
+run_case ok "plan with GitLab-registry images" Success "KAWALYS_PLAN bff=$GL_BFF web=$GL_WEB ready=true agent=3.3.2746.0 status_image=current
+KAWALYS_DONE release=$SHA outcome=planned"
+grep -qx "KAWALYS_PLAN bff=$GL_BFF web=$GL_WEB ready=true agent=3.3.2746.0 status_image=current" "$LIVE/lines" \
+  && ok || bad "a GitLab-registry KAWALYS_PLAN line was not kept"
+run_case fail "rollback to GHCR images is reported" Failed "KAWALYS_ROLLED_BACK bff=$BFF web=$WEB
+KAWALYS_DONE release=$SHA outcome=rolled_back" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
+grep -qx "KAWALYS_ROLLED_BACK bff=$BFF web=$WEB" "$LIVE/lines" && ok || bad "a GHCR rollback line was not kept"
 
 # --- the host reports agent=unknown when the SSM agent is not on the document's PATH (snap install) -----------------
 run_case ok "plan with agent=unknown" Success "KAWALYS_PLAN bff=none web=none ready=true agent=unknown status_image=candidate
