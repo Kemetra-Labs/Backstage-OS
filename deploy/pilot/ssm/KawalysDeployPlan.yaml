@@ -85,7 +85,8 @@ mainSteps:
           ADMIN_VARS=(KAWALYS_ADMIN_DATABASE_URL KAWALYS_ROLE_PASSWORD_MIGRATOR KAWALYS_ROLE_PASSWORD_APP KAWALYS_ROLE_PASSWORD_AUTH)
           # BACK-52 GitHub read-only source: public settings in the checked-out commit, the App key in AWS Secrets Manager.
           GITHUB_SETTINGS_REL=deploy/pilot/github-source.env
-          GITHUB_VARS=(KAWALYS_APPROVED_SOURCES KAWALYS_GITHUB_APP_ID KAWALYS_GITHUB_INSTALLATION_ID KAWALYS_GITHUB_APP_PRIVATE_KEY KAWALYS_GITHUB_REFRESH_MINUTES)
+          GITHUB_VARS=(KAWALYS_APPROVED_SOURCES KAWALYS_GITHUB_APP_ID KAWALYS_GITHUB_INSTALLATION_ID KAWALYS_GITHUB_APP_PRIVATE_KEY KAWALYS_GITHUB_REFRESH_MINUTES
+            KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS)
 
           SHA_RE='^[0-9a-f]{40}$'
           BFF_RE='^ghcr\.io/kemetra-labs/kawalys-bff@sha256:[0-9a-f]{64}$'
@@ -104,6 +105,10 @@ mainSteps:
           # (owner decision Q1, 2026-12-01: Kawalys itself plus the Retail-Tower-Erp registry pilot); a third needs a new decision.
           GH_ENTRY='[a-z0-9][a-z0-9-]{0,62}=github:[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}#[1-9][0-9]{0,14}'
           GH_SOURCE_RE="^${GH_ENTRY}(,${GH_ENTRY})?\$"
+          # BACK-204: optional, comma-separated GitHub deployment environments (aws-lab or release-*, at most 8). Empty keeps
+          # deployments off: the BFF then mints without deployments:read. Set only once the App holds deployments:read.
+          GH_DEPLOY_ENV='(aws-lab|release-[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)'
+          GH_DEPLOY_ENVS_RE="^${GH_DEPLOY_ENV}(,${GH_DEPLOY_ENV}){0,7}\$"
           GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]{1,512}$'
 
           # fd 3 keeps the real stdout for KAWALYS_* lines, opened first so on_exit can always print KAWALYS_DONE; other output
@@ -219,7 +224,7 @@ mainSteps:
           # invalid, a conflicting value in .env.pilot, or an unreadable key refuses BEFORE pull, so the live release is
           # untouched. The key is never printed, logged, written to a file or put in argv; only `up` sees it (start_with_github).
           load_github() {
-            local file="$REPO/$GITHUB_SETTINGS_REL" arn app inst src region var
+            local file="$REPO/$GITHUB_SETTINGS_REL" arn app inst src envs region var
             [[ -f "$file" ]] || return 0
             arn="$(env_value "$file" KAWALYS_GITHUB_KEY_SECRET_ARN)"
             [[ -n "$arn" ]] || return 0
@@ -229,7 +234,9 @@ mainSteps:
             app="$(env_value "$file" KAWALYS_GITHUB_APP_ID)"
             inst="$(env_value "$file" KAWALYS_GITHUB_INSTALLATION_ID)"
             src="$(env_value "$file" KAWALYS_APPROVED_SOURCES)"
+            envs="$(env_value "$file" KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS)"
             [[ "$app" =~ $GH_ID_RE ]] && [[ "$inst" =~ $GH_ID_RE ]] && [[ "$src" =~ $GH_SOURCE_RE ]] || refuse github_settings_invalid
+            [[ -z "$envs" || "$envs" =~ $GH_DEPLOY_ENVS_RE ]] || refuse github_settings_invalid
             [[ "$arn" =~ $GH_ARN_RE ]] || refuse github_settings_invalid
             region="${BASH_REMATCH[1]}"
             command -v aws >/dev/null || refuse host_tool_missing
@@ -241,7 +248,8 @@ mainSteps:
               refuse github_key_unavailable
             fi
             GH_SETTINGS=("KAWALYS_GITHUB_APP_ID=$app" "KAWALYS_GITHUB_INSTALLATION_ID=$inst" "KAWALYS_APPROVED_SOURCES=$src")
-            echo "github: settings and key loaded (app $app, installation $inst)"
+            [[ -z "$envs" ]] || GH_SETTINGS+=("KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=$envs")
+            echo "github: settings and key loaded (app $app, installation $inst, deployments ${envs:-off})"
           }
           # `up` for the new release, with the GitHub settings and key exported in a subshell only (shell values override the
           # env files in compose interpolation). Rollbacks and the auto-revert start the previous release without them: GitHub off.
