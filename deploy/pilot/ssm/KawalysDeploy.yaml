@@ -120,7 +120,8 @@ mainSteps:
           # deployments off: the BFF then mints without deployments:read. Set only once the App holds deployments:read.
           GH_DEPLOY_ENV='(aws-lab|release-[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)'
           GH_DEPLOY_ENVS_RE="^${GH_DEPLOY_ENV}(,${GH_DEPLOY_ENV}){0,7}\$"
-          GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]{1,512}$'
+          # The secret name (group 3) is at most 512 characters, checked by length: musl's regex refuses a bound over 255.
+          GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:([A-Za-z0-9/_+=.@-]+)$'
           # BACK-203: the host's AWS identity must be a role session of this managed node (SSM hybrid mi-, or EC2 i-), never an
           # IAM user or other static credentials.
           NODE_IDENTITY_RE='^arn:aws:sts::[0-9]{12}:assumed-role/[A-Za-z0-9+=,.@_-]{1,64}/(mi-[0-9a-f]{17}|i-[0-9a-f]{8,17})$'
@@ -268,7 +269,7 @@ mainSteps:
             envs="$(env_value "$file" KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS)"
             [[ "$app" =~ $GH_ID_RE ]] && [[ "$inst" =~ $GH_ID_RE ]] && [[ "$src" =~ $GH_SOURCE_RE ]] || { need github_settings_invalid; return 1; }
             [[ -z "$envs" || "$envs" =~ $GH_DEPLOY_ENVS_RE ]] || { need github_settings_invalid; return 1; }
-            [[ "$arn" =~ $GH_ARN_RE ]] || { need github_settings_invalid; return 1; }
+            [[ "$arn" =~ $GH_ARN_RE ]] && (( ${#BASH_REMATCH[3]} <= 512 )) || { need github_settings_invalid; return 1; }
             region="${BASH_REMATCH[1]}"
             command -v aws >/dev/null || { echo "missing host tool: aws"; need host_tool_missing; return 1; }
             ident="$(aws sts get-caller-identity --region "$region" --query Arn --output text </dev/null 2>/dev/null)" || ident=""
