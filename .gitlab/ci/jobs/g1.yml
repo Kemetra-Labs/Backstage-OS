@@ -1,0 +1,11 @@
+# G1 scorer self-check (GitHub job `g1`). Python standard library only.
+g1:
+  image: python:3.12-slim-bookworm
+  timeout: 5 minutes
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  script:
+    - python3 -B docs/planning/G1/fixture/score.py --self-check
+    - python3 -B docs/planning/G1/holdout-v1/verify.py

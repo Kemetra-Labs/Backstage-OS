@@ -1,0 +1,27 @@
+# Pilot stack smoke (GitHub job `pilot-smoke`, BACK-174): deploy/pilot/smoke.sh builds the pilot images and proves the Compose stack.
+# smoke.sh publishes ports and probes https://localhost:<port>, so the Docker daemon must run inside the job container
+# (a docker:dind service would publish the ports on the service host, not on localhost). This needs a privileged runner:
+# GitLab.com shared Linux runners are. The job image is the dind image itself, with its entrypoint cleared.
+pilot-smoke:
+  image:
+    name: docker:29.10.1-dind
+    entrypoint: [""]
+  timeout: 45 minutes
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  variables:
+    DOCKER_TLS_CERTDIR: "" # dockerd listens without TLS inside the job; no TLS material is needed
+  before_script:
+    # smoke.sh needs bash (compgen), curl and GNU-style coreutils; the Docker CLI, compose and buildx ship in the image.
+    - apk add --no-cache bash curl coreutils grep sed findutils util-linux
+    - dockerd-entrypoint.sh dockerd > /tmp/dockerd.log 2>&1 &
+    - |
+      for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+      docker info >/dev/null 2>&1 || { echo "dockerd did not start"; tail -n 40 /tmp/dockerd.log; exit 1; }
+  script:
+    - bash deploy/pilot/host/test-kawalys-deploy.sh
+    - bash deploy/pilot/smoke.sh
+  after_script:
+    - tail -n 20 /tmp/dockerd.log || true

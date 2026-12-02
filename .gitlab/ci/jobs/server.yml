@@ -1,0 +1,40 @@
+# Kawalys BFF typecheck and tests (GitHub job `server`). The DB tests start a disposable PostgreSQL through Testcontainers.
+# The Docker daemon runs inside the job, as on a GitHub-hosted runner, so Testcontainers publishes Postgres on localhost.
+# A docker:dind service would put it on host `docker`, and the server deliberately refuses a non-TLS database URL for any
+# non-loopback host (src/config/database-config.ts), so 20 DB tests failed that way in pipeline 3133852973. Needs a
+# privileged runner (GitLab.com SaaS Linux runners are).
+server:
+  image: node:24.22-bookworm
+  timeout: 15 minutes
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  variables:
+    DEBIAN_FRONTEND: noninteractive
+    # dockerd lets DOCKER_DRIVER override --storage-driver, and the shared runners preset it to overlay2 for dind
+    # (pipeline 3134105657 still tried overlay2 with the flag alone; vfs starts fine in the same image locally).
+    DOCKER_DRIVER: vfs
+    TESTCONTAINERS_RYUK_DISABLED: "true" # the daemon dies with the job; nothing outlives it
+    # Inside a container Testcontainers reports the bridge gateway IP as the host (pipeline 3134124489: same 20 tests, non-loopback).
+    # The daemon runs in this job, so published ports are on this job's localhost, as on a GitHub-hosted runner.
+    TESTCONTAINERS_HOST_OVERRIDE: localhost
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [server/package-lock.json]
+    paths: [.npm/]
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends docker.io iptables ca-certificates
+    # vfs: overlay2 cannot mount on the job's own overlay filesystem ("failed to mount overlay: invalid argument", pipeline 3133975017).
+    - dockerd --storage-driver=vfs > /tmp/dockerd.log 2>&1 &
+    - |
+      for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+      docker info >/dev/null 2>&1 || { echo "dockerd did not start"; tail -n 40 /tmp/dockerd.log; exit 1; }
+  script:
+    - cd server
+    - bash ../.github/scripts/npm-ci.sh
+    - node --version && npm run check
+  after_script:
+    - tail -n 20 /tmp/dockerd.log || true
