@@ -115,7 +115,7 @@ grep -v -E '^(KAWALYS_ADMIN_DATABASE_URL|KAWALYS_ROLE_PASSWORD_[A-Z]+)=' "$TMP/m
 check "managed: config succeeds with runtime vars only (no admin URL or role passwords, no ops profile)" quiet docker compose -f "$MANAGED_FILE" --env-file "$TMP_NATIVE/managed-runtime.env" config
 check "managed: no NODE_EXTRA_CA_CERTS and no pg-tls mount" managed_json_check '!("NODE_EXTRA_CA_CERTS" in c.services.bff.environment)&&!JSON.stringify(c).includes("pg-tls")' --profile ops
 check "managed: bff gets KAWALYS_ALLOWED_HOSTS from the env file (BACK-172)" managed_json_check 'c.services.bff.environment.KAWALYS_ALLOWED_HOSTS==="localhost,127.0.0.1"'
-check "managed: bff receives the five GitHub activation settings, empty when the env file has none (BACK-52 G0.2)" managed_json_check 'const e=c.services.bff.environment;["KAWALYS_APPROVED_SOURCES","KAWALYS_GITHUB_APP_ID","KAWALYS_GITHUB_INSTALLATION_ID","KAWALYS_GITHUB_APP_PRIVATE_KEY","KAWALYS_GITHUB_REFRESH_MINUTES"].every(n=>e[n]==="")'
+check "managed: bff receives the six GitHub activation settings, empty when the env file has none (BACK-52 G0.2)" managed_json_check 'const e=c.services.bff.environment;["KAWALYS_APPROVED_SOURCES","KAWALYS_GITHUB_APP_ID","KAWALYS_GITHUB_INSTALLATION_ID","KAWALYS_GITHUB_APP_PRIVATE_KEY","KAWALYS_GITHUB_REFRESH_MINUTES","KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS"].every(n=>e[n]==="")'
 grep -v '^KAWALYS_ALLOWED_HOSTS=' "$TMP/managed.env" > "$TMP/managed-nohosts.env"
 check "managed: config fails and names KAWALYS_ALLOWED_HOSTS when it is unset (BACK-172)" bash -c '! env -u KAWALYS_ALLOWED_HOSTS docker compose -f "$0" --env-file "$1" config >"$2" 2>&1 && grep -q KAWALYS_ALLOWED_HOSTS "$2"' "$MANAGED_FILE" "$TMP_NATIVE/managed-nohosts.env" "$TMP_NATIVE/managed-nohosts.out"
 grep -v '^KAWALYS_DATABASE_URL_APP=' "$TMP/managed.env" > "$TMP/managed-missing.env"
@@ -229,7 +229,7 @@ CF_RANGES="173.245.48.0/20 2400:cb00::/32"
 check "compose.yml: web gets KAWALYS_TRUSTED_PROXIES, default 127.0.0.1/32 (trust nobody)" stack_json_check 'c.services.web.environment.KAWALYS_TRUSTED_PROXIES==="127.0.0.1/32"'
 # A value in the shell wins over the env file in Compose, so exporting it for this one subshell is the same as setting it in .env.pilot.
 check "compose.yml: a value set for the stack reaches web unchanged" bash -c 'export KAWALYS_TRUSTED_PROXIES="$1"; docker compose -p "$2" -f "$3" --env-file "$4" config --format json 2>/dev/null | docker run --rm -i --network none node:24.22.3-alpine node -e "$0" "c.services.web.environment.KAWALYS_TRUSTED_PROXIES===\"$1\""' "$NODE_EVAL" "$CF_RANGES" "$PROJECT" "$COMPOSE_FILE_NATIVE" "$ENVF"
-check "compose.yml: bff receives the five GitHub activation settings, empty when the env file has none (BACK-52 G0.2)" stack_json_check 'const e=c.services.bff.environment;["KAWALYS_APPROVED_SOURCES","KAWALYS_GITHUB_APP_ID","KAWALYS_GITHUB_INSTALLATION_ID","KAWALYS_GITHUB_APP_PRIVATE_KEY","KAWALYS_GITHUB_REFRESH_MINUTES"].every(n=>e[n]==="")'
+check "compose.yml: bff receives the six GitHub activation settings, empty when the env file has none (BACK-52 G0.2)" stack_json_check 'const e=c.services.bff.environment;["KAWALYS_APPROVED_SOURCES","KAWALYS_GITHUB_APP_ID","KAWALYS_GITHUB_INSTALLATION_ID","KAWALYS_GITHUB_APP_PRIVATE_KEY","KAWALYS_GITHUB_REFRESH_MINUTES","KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS"].every(n=>e[n]==="")'
 
 quiet dc up -d --wait postgres || { fail "postgres healthy"; exit 1; }
 pass "postgres healthy"
@@ -295,7 +295,7 @@ op_run() { # extra env assignments (NAME=value ...), then the command file and i
 refused_with() { # $1 expected fixed text; the last op_run exited non-zero, did not time out, and printed it
   [[ "$BOUNDED_RC" -ne 0 ]] && [[ "$BOUNDED_RC" -ne 124 ]] && grep -qF -- "$1" "$TMP/bounded.out"
 }
-check "running bff has the GitHub settings empty (passed through, nothing set)" bash -c '[ "$(docker exec "$0" sh -c "printf %s \"\$KAWALYS_APPROVED_SOURCES\$KAWALYS_GITHUB_APP_ID\$KAWALYS_GITHUB_REFRESH_MINUTES\"; env | grep -c ^KAWALYS_GITHUB_" | tr -d "\r")" = 4 ]' "$(dc ps -q bff)"
+check "running bff has the GitHub settings empty (passed through, nothing set)" bash -c '[ "$(docker exec "$0" sh -c "printf %s \"\$KAWALYS_APPROVED_SOURCES\$KAWALYS_GITHUB_APP_ID\$KAWALYS_GITHUB_REFRESH_MINUTES\$KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS\"; env | grep -c ^KAWALYS_GITHUB_" | tr -d "\r")" = 5 ]' "$(dc ps -q bff)"
 check "empty settings: bff logged no GitHub scheduler line" bash -c '! docker logs "$0" 2>&1 | grep -qi github' "$(dc ps -q bff)"
 op_run dist/ops/source-connect.js
 check "source-connect.js runs in the image and refuses: no approved github entry" refused_with "source-connect: KAWALYS_APPROVED_SOURCES has no github entry to connect"

@@ -48,6 +48,8 @@ services:
       KAWALYS_GITHUB_INSTALLATION_ID: ${KAWALYS_GITHUB_INSTALLATION_ID:-}
       KAWALYS_GITHUB_APP_PRIVATE_KEY: ${KAWALYS_GITHUB_APP_PRIVATE_KEY:-}
       KAWALYS_GITHUB_REFRESH_MINUTES: ${KAWALYS_GITHUB_REFRESH_MINUTES:-}
+      # BACK-204: deployment environments to read (aws-lab / release-*). Empty: deployments off, no deployments:read.
+      KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS: ${KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS:-}
     healthcheck:
       # Liveness only, so a background check never queries the database and Neon can suspend (BACK-115).
       # Readiness is /health, checked at deploy.

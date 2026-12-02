@@ -61,8 +61,9 @@ rec() {
   if [[ -n "${KAWALYS_GITHUB_APP_PRIVATE_KEY:-}" ]]; then
     local match=no
     [[ "$KAWALYS_GITHUB_APP_PRIVATE_KEY" == "$(cat "$FAKE/gh_key" 2>/dev/null)" ]] && match=yes
-    printf 'GHENV %s keymatch=%s app=%s inst=%s src=%s refresh=%s :: %s\n' "$name" "$match" "${KAWALYS_GITHUB_APP_ID:-}" \
-      "${KAWALYS_GITHUB_INSTALLATION_ID:-}" "${KAWALYS_APPROVED_SOURCES:-}" "${KAWALYS_GITHUB_REFRESH_MINUTES:-}" "$*" >> "$FAKE/calls.log"
+    printf 'GHENV %s keymatch=%s app=%s inst=%s src=%s refresh=%s deploy=%s :: %s\n' "$name" "$match" "${KAWALYS_GITHUB_APP_ID:-}" \
+      "${KAWALYS_GITHUB_INSTALLATION_ID:-}" "${KAWALYS_APPROVED_SOURCES:-}" "${KAWALYS_GITHUB_REFRESH_MINUTES:-}" \
+      "${KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS-unset}" "$*" >> "$FAKE/calls.log"
   fi
 }
 EOF
@@ -661,9 +662,10 @@ run nonsense
 common refused
 
 # ------------------------------------------------------------------ BACK-52 GitHub source
-gh_settings() { # app inst source arn
+gh_settings() { # app inst source arn [deployment environments]
   printf '# test\nKAWALYS_GITHUB_APP_ID=%s\nKAWALYS_GITHUB_INSTALLATION_ID=%s\nKAWALYS_APPROVED_SOURCES=%s\nKAWALYS_GITHUB_KEY_SECRET_ARN=%s\n' \
     "$1" "$2" "$3" "$4" > "$ROOT/repo/deploy/pilot/github-source.env"
+  if [[ $# -ge 5 ]]; then printf 'KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=%s\n' "$5" >> "$ROOT/repo/deploy/pilot/github-source.env"; fi
 }
 
 setup github_off_without_settings_file
@@ -687,7 +689,7 @@ check 'called "^aws secretsmanager get-secret-value --region eu-central-1 --secr
   "the key is read once from the configured secret in its region"
 check '[[ "$(grep -c "^aws " "$FAKE/calls.log")" = "1" ]]' "exactly one aws call"
 check '[[ "$(grep -c "^GHENV " "$FAKE/calls.log")" = "1" ]]' "only the one up call sees the key"
-check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= :: "' \
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= deploy=unset :: "' \
   "up gets the stored key, both ids and the pinned source, and no refresh interval"
 check '[[ "$(grep -n "^aws " "$FAKE/calls.log" | cut -d: -f1)" -lt "$(grep -n "^pull using" "$FAKE/calls.log" | head -n 1 | cut -d: -f1)" ]]' \
   "the key is read before pull, so a failure leaves the live release untouched"
@@ -716,7 +718,7 @@ GH_TWO="$GH_SOURCE,retail-tower=github:kemetra-labs/retail-tower-erp#1430288487"
 gh_settings 5978049 187128514 "$GH_TWO" "$GH_ARN"
 run deploy
 common deployed
-check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_TWO refresh= :: "' \
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_TWO refresh= deploy=unset :: "' \
   "two pinned sources (BACK-204) reach up unchanged"
 
 setup github_three_sources_refused
@@ -758,6 +760,39 @@ run deploy
 common refused
 check 'has "KAWALYS_FAIL reason=github_settings_conflict"' "a GitHub variable already set in .env.pilot refuses"
 check '! called "^aws "' "no aws call on a conflict"
+
+setup github_deployments_on_deploy
+GH_ENVS='aws-lab,release-backend-core,release-pos'
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "$GH_ENVS"
+run deploy
+common deployed
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= deploy=$GH_ENVS :: "' \
+  "the deployment environments (BACK-204) reach up with the other settings"
+
+setup github_deployments_empty_stays_unset
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" ""
+run deploy
+common deployed
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= deploy=unset :: "' \
+  "an empty value is not exported: deployments stay off"
+
+i=0
+for bad in 'ci-gate' 'aws-lab,production' 'aws-lab,' 'release-' 'release-pos;touch /tmp/pwn' 'aws-lab,release-a,release-b,release-c,release-d,release-e,release-f,release-g,release-h'; do
+  i=$((i + 1))
+  setup "github_deployments_invalid_refused_$i"
+  gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "$bad"
+  run deploy
+  common refused
+  check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "deployment environments '$bad' refuse"
+  check '! called "^aws "' "no aws call for invalid deployment environments"
+done
+
+setup github_deployments_conflict_with_env_pilot
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "aws-lab"
+printf 'KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=aws-lab\n' >> "$ROOT/.env.pilot"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_conflict"' "the deployment environments set in .env.pilot refuse"
 
 setup github_rollback_starts_previous_release_without_github
 gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
