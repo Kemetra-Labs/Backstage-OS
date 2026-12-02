@@ -60,6 +60,14 @@ if [ "$RC" -eq 0 ] && [ "$(cat "$T/repo/release/bff.ref")" = "$GL/bff@$D1" ] && 
   ok
 else bad "good preflight: rc=$RC $OUT"; fi
 
+# --- a GitLab merge commit: the MR number comes from the "See merge request" trailer
+git -C "$T/repo" commit -q --allow-empty -m "Merge branch 'x' into 'main'" -m "See merge request qanater-group2/kawalys!77"
+SHA2="$(git -C "$T/repo" rev-parse HEAD)"
+reset gitlab_merge_request_number
+run preflight CI_COMMIT_SHA="$SHA2"
+if [ "$RC" -eq 0 ] && [ "$(jq -r .pr "$T/repo/release/planned-ledger.json")" = '!77' ]; then ok; else bad "want pr !77: rc=$RC $OUT"; fi
+git -C "$T/repo" reset -q --hard "$SHA"
+
 # --- guards (refuse before any registry or AWS call)
 reset not_a_web_pipeline;      run preflight CI_PIPELINE_SOURCE=push;            want_fail "only in a web pipeline"
 reset not_the_default_branch;  run preflight CI_COMMIT_BRANCH=feature;           want_fail "default branch"
@@ -67,6 +75,10 @@ reset unprotected_branch;      run preflight CI_COMMIT_REF_PROTECTED=false;     
 reset release_switch_off;      run preflight KAWALYS_RELEASE=none;               want_fail "KAWALYS_RELEASE must be"
 reset redirected_server;       run preflight CI_SERVER_URL=https://evil.example; want_fail "unexpected CI_SERVER_URL"
 reset other_project_registry;  run preflight CI_REGISTRY_IMAGE=registry.gitlab.com/other/kawalys; want_fail "is not registry.gitlab.com/qanater-group2/kawalys"
+# (LD_PRELOAD is guarded too, but setting it here would break the test's own bash before the script starts.)
+for v in BASH_ENV NODE_OPTIONS AWS_ACCESS_KEY_ID AWS_PROFILE AWS_ENDPOINT_URL_SSM; do
+  reset "injected_$v"; run preflight "$v=x";                                     want_fail "$v is set: refused"
+done
 reset checkout_not_the_commit; run preflight CI_COMMIT_SHA="$(printf '0%.0s' {1..40})"; want_fail "checkout is not CI_COMMIT_SHA"
 
 # --- image files (artifacts of this pipeline's builder jobs)

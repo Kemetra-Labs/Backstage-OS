@@ -46,7 +46,8 @@ spec:
   interruptible: false
   dependencies: [] # needs no artifact from classify
   rules:
-    # Default branch only: the host accepts any digest of these repositories, so nothing else may push to them.
+    # Default branch only, to keep validation pushes off feature branches. Not a security boundary: any job token or
+    # Developer can push to these repositories; what reaches the host is fixed by the release artifact chain and the role.
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
       when: manual
       allow_failure: true # an unplayed manual job must not leave the pipeline "blocked"; a played failure still shows as failed

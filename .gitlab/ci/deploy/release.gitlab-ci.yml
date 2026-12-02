@@ -1,7 +1,8 @@
 # Kawalys release and deploy on GitLab (BACK-221), the port of .github/workflows/images.yml + deploy-kawalys.yml.
 # Owner setup and trust: docs/DEPLOY-KAWALYS-GITLAB.md. The GitHub workflows stay in place as the rollback path.
 #
-# Start: Build > Pipelines > Run pipeline on the default branch, KAWALYS_RELEASE = depot (or native during a Depot outage).
+# Start: set the protected project variable KAWALYS_RELEASE to depot (or native during a Depot outage), then Build >
+# Pipelines > Run pipeline on the default branch, with NO pipeline variables (project setting: no one may set them).
 # A web pipeline runs every suite, so `gate` (a `needs` of every job here) is the full required check for this exact commit.
 #   <name>-release-<builder>  build, push and verify bff and web (component jobs, release rules), tag <builder>-pipeline-<id>
 #   kawalys-deploy-preflight  the two verified digests of THIS pipeline, cross-checked in the registry; planned ledger
@@ -10,10 +11,8 @@
 # Not playing kawalys-deploy is the dry run. Values pass between jobs as artifact files, never dotenv reports.
 
 variables:
-  KAWALYS_RELEASE:
-    value: "none"
-    options: ["none", "depot", "native"]
-    description: "Kawalys release (web pipeline on the default branch only): none, depot, or native during a Depot outage."
+  # Default only: the release switch is the protected project variable KAWALYS_RELEASE, never a pipeline variable.
+  KAWALYS_RELEASE: "none"
 
 .kawalys-release-base:
   stage: release
@@ -69,7 +68,7 @@ kawalys-deploy-preflight:
     - { job: bff-release-native, optional: true }
     - { job: web-release-native, optional: true }
   script:
-    - bash .gitlab/ci/deploy/kawalys-release.sh preflight
+    - env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD bash .gitlab/ci/deploy/kawalys-release.sh preflight
 
 kawalys-deploy-plan:
   extends: .kawalys-deploy-base
@@ -82,7 +81,7 @@ kawalys-deploy-plan:
     AWS_ID_TOKEN:
       aud: sts.amazonaws.com
   script:
-    - bash .gitlab/ci/deploy/kawalys-release.sh plan
+    - env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD bash .gitlab/ci/deploy/kawalys-release.sh plan
 
 kawalys-deploy:
   extends: .kawalys-deploy-base
@@ -98,4 +97,4 @@ kawalys-deploy:
       when: manual # playing it is the "deploy" mode; the protected environment then waits for the owner's approval
       allow_failure: false
   script:
-    - bash .gitlab/ci/deploy/kawalys-release.sh deploy
+    - env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD bash .gitlab/ci/deploy/kawalys-release.sh deploy

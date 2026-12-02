@@ -23,6 +23,13 @@ fail() { echo "[FAIL] $STEP: $*" >&2; [ -d "$OUT_DIR" ] && echo "$*" > "$OUT_DIR
 
 # --- common guards ---------------------------------------------------------------------------------------------------
 guard() {
+  # Defence in depth (the control is "no one may set pipeline variables"): refuse code-injection and credential-override
+  # variables that would run code in, or redirect, a job holding an AWS role.
+  local v
+  for v in BASH_ENV ENV NODE_OPTIONS LD_PRELOAD LD_LIBRARY_PATH AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN \
+    AWS_PROFILE AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE AWS_ENDPOINT_URL AWS_ENDPOINT_URL_SSM AWS_ENDPOINT_URL_STS AWS_CA_BUNDLE; do
+    [ -z "${!v:-}" ] || fail "$v is set: refused (pipeline variables must not reach release jobs)"
+  done
   [ "${CI_SERVER_URL:-}" = "https://gitlab.com" ] && [ "${CI_REGISTRY:-}" = "registry.gitlab.com" ] \
     || fail "unexpected CI_SERVER_URL or CI_REGISTRY"
   [ "${CI_REGISTRY_IMAGE:-}" = "$REGISTRY_IMAGE_PIN" ] || fail "CI_REGISTRY_IMAGE is not $REGISTRY_IMAGE_PIN"
@@ -111,7 +118,9 @@ preflight() {
   done
   printf '%s\n' "$CI_COMMIT_SHA" > "$OUT_DIR/release-sha"
   local pr
+  # GitHub squash subject "(#N)", or GitLab's "See merge request <path>!N" trailer.
   pr="$(git log -1 --format=%s "$CI_COMMIT_SHA" | sed -nE 's/.*\(#([0-9]{1,6})\)$/\1/p')"
+  [ -n "$pr" ] || pr="$(git log -1 --format=%B "$CI_COMMIT_SHA" | sed -nE 's/^See merge request [^ ]*!([0-9]{1,6})$/!\1/p' | tail -n 1)"
   git ls-tree --name-only "$CI_COMMIT_SHA" server/migrations/ | sed 's#.*/##' | grep -E '\.sql$' | LC_ALL=C sort \
     > "$OUT_DIR/migrations.txt" || true
   jq -n --arg sha "$CI_COMMIT_SHA" --arg pr "${pr:-none}" --arg bff "$(cat "$OUT_DIR/bff.ref")" --arg web "$(cat "$OUT_DIR/web.ref")" \
