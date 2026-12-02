@@ -1,0 +1,86 @@
+# GitLab port of .github/workflows/ci.yml for the BACK-220/BACK-221 pilot. GitHub Actions stays canonical; this file only mirrors it.
+#
+# Parent pipeline: `classify` runs the same classifier as GitHub and writes child-pipeline.yml, which includes one fragment per
+# selected suite from .gitlab/ci/jobs/. `gate` triggers that child pipeline and depends on it, so its status is the equivalent of
+# the GitHub `gate` job: a selected suite that failed, was cancelled or was skipped fails it, and an unselected suite is never in
+# the child pipeline, so it cannot run. The Depot runner delegation (delegate, depot-result, ci-depot-pr.yml) is GitHub-only and is
+# intentionally not ported. The separate manual Depot image job (.gitlab/ci/depot/) is not a suite and does not touch `gate`.
+
+stages:
+  - classify
+  - suites
+  - publish # only the manual Depot image job (.gitlab/ci/depot/); not part of the suites, the child pipeline or `gate`
+
+# Manual, protected-ref-only image build on Depot (BACK-221). Defines one job in the `publish` stage; it has no rule that runs it
+# in a merge request, push or classify flow.
+include:
+  - local: .gitlab/ci/depot/depot-image.gitlab-ci.yml
+
+# One pipeline per change: merge request pipelines, pushes to the default branch, and manual or API runs (manual = full run).
+# No branch pipeline is created for a branch that has an open merge request. A new commit cancels the older pipeline of the
+# same merge request only (jobs marked interruptible); default-branch runs are never cancelled, as on GitHub.
+workflow:
+  name: CI # GitHub `name: CI`
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    # GitHub `pull_request: branches: [main]`: only merge requests that target the default branch.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+
+classify:
+  stage: classify
+  image: node:24.22-bookworm # Node 24: the deploy admission test imports server/src/db/migration-risk.ts by type stripping
+  timeout: 10 minutes
+  variables:
+    GIT_DEPTH: "0" # the classifier diffs against the base commit
+    DEBIAN_FRONTEND: noninteractive
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends jq python3 python3-yaml
+    # The tests commit into throwaway repos and need an identity.
+    - git config --global user.email "ci@example.invalid"
+    - git config --global user.name "ci"
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+  script:
+    - |
+      set -euo pipefail
+      bash .github/scripts/test-classify-changes.sh
+      bash .github/scripts/test-ci-gate.sh
+      bash .github/scripts/test-depot.sh
+      bash .github/scripts/check-workflow-runners.sh
+      bash .github/scripts/test-deploy-admission.sh
+      bash .github/scripts/test-kawalys-ssm-run.sh
+      bash .github/scripts/test-deploy-guards.sh
+      bash .github/scripts/test-deploy-workflow.sh
+      bash .gitlab/ci/check-ci-contract.sh
+      bash .gitlab/ci/test-select-suites.sh
+    # Event mapping, fail-closed validation of the classifier output and the child pipeline: .gitlab/ci/select-suites.sh.
+    # It never looks at a path; the canonical classifier decides. Tests: .gitlab/ci/test-select-suites.sh.
+    - bash .gitlab/ci/select-suites.sh
+  artifacts:
+    paths:
+      - child-pipeline.yml
+      - classifier.out
+    expire_in: 7 days
+
+# Required-check equivalent (GitHub job `gate`). Child jobs do not see merge request variables, so the source is passed down.
+gate:
+  stage: suites
+  needs: [classify]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  variables:
+    PARENT_PIPELINE_SOURCE: $CI_PIPELINE_SOURCE
+  trigger:
+    include:
+      - artifact: child-pipeline.yml
+        job: classify
+    strategy: depend

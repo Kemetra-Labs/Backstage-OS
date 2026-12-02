@@ -1,0 +1,24 @@
+# App typecheck and unit tests (GitHub job `app-check`). No browsers needed.
+app-check:
+  image: node:22.22-bookworm
+  timeout: 10 minutes
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [app/package-lock.json]
+    paths: [.npm/]
+  script:
+    - cd app
+    - bash ../.github/scripts/npm-ci.sh
+    # BACK-221 Track A: npm appends these arguments to the last command of the `check` script (vitest).
+    - npm run check -- --reporter=default --reporter=junit --outputFile.junit=junit-app-check.xml
+  artifacts:
+    when: always
+    reports:
+      junit: app/junit-app-check.xml
+    expire_in: 7 days

@@ -1,0 +1,52 @@
+# App browser suite (GitHub job `app-e2e`): built once per job, split by browser project and Playwright shard.
+# chromium 1/2 and 2/2, webkit 1/5 to 5/5 (GitHub runs webkit in 3; same tests, more shards: BACK-221 Track A). Node 22 as on GitHub; the browser is
+# installed from the lockfile-pinned Playwright. Individual Playwright test timeouts are unchanged (app/playwright.config.ts).
+.app-e2e:
+  image: node:22.22-bookworm
+  # 4 vCPU like GitHub's ubuntu-latest (owner decision 2026-11-30). On the default 2 vCPU small runner WebKit hit the
+  # 30-minute job timeout and 30-second test timeouts (pipelines 3133852973, 3133975017).
+  tags: [saas-linux-medium-amd64]
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [app/package-lock.json]
+    paths: [.npm/]
+  script:
+    - cd app
+    - node --version
+    - bash ../.github/scripts/npm-ci.sh
+    - ./node_modules/.bin/playwright install --with-deps "$PROJECT"
+    # BACK-221 Track A: the JUnit reporter is added from the command line, so app/playwright.config.ts (shared with GitHub) is unchanged.
+    - PLAYWRIGHT_JUNIT_OUTPUT_FILE="junit-$PROJECT-$SHARD.xml" npm run e2e -- --project="$PROJECT" --shard="$SHARD/$SHARDS" --reporter=list,junit
+  artifacts:
+    name: app-e2e-test-results-$PROJECT-shard-$SHARD
+    when: always # the JUnit report must also exist on success; traces and screenshots only exist on failure
+    paths: [app/test-results/]
+    reports:
+      junit: app/junit-$PROJECT-$SHARD.xml
+    expire_in: 7 days
+
+app-e2e-chromium:
+  extends: .app-e2e
+  timeout: 30 minutes
+  parallel:
+    matrix:
+      - PROJECT: chromium
+        SHARDS: "2"
+        SHARD: ["1", "2"]
+
+# 40-minute job timeout as a safety margin (owner decision 2026-11-30): WebKit 1/3 took 1615 s of 1800 s on the medium
+# runner in pipeline 3134409746. Job timeout only; no test timeout changed.
+app-e2e-webkit:
+  extends: .app-e2e
+  timeout: 40 minutes
+  parallel:
+    matrix:
+      - PROJECT: webkit
+        SHARDS: "5"
+        SHARD: ["1", "2", "3", "4", "5"]

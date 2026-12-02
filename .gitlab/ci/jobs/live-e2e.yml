@@ -1,0 +1,35 @@
+# Live end-to-end suite (GitHub job `live-e2e`, BACK-51 P4): the app built in live mode against the real BFF on a disposable
+# Testcontainers PostgreSQL (docker:dind service) with a fake token verifier. Chromium only. Needs both package trees.
+live-e2e:
+  image: node:24.22-bookworm
+  timeout: 20 minutes # the first Postgres image pull adds time
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  services:
+    - name: docker:29.10.1-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    TESTCONTAINERS_HOST_OVERRIDE: docker
+    TESTCONTAINERS_RYUK_DISABLED: "true"
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [server/package-lock.json, app/package-lock.json]
+    paths: [.npm/]
+  script:
+    - (cd server && bash ../.github/scripts/npm-ci.sh)
+    - (cd app && bash ../.github/scripts/npm-ci.sh)
+    - cd app
+    # Node image: the browser and its system libraries are installed here (root, apt).
+    - ./node_modules/.bin/playwright install --with-deps chromium
+    # Run from app/: the live suite resolves its seed file from process.cwd().
+    - node --version && npm run e2e:live
+  artifacts:
+    name: live-e2e-test-results
+    when: on_failure
+    paths: [app/test-results/]
+    expire_in: 7 days

@@ -1,0 +1,12 @@
+# No suite selected (documentation-only change): a child pipeline needs one job.
+no-suite-selected:
+  image: alpine:3.22
+  timeout: 5 minutes
+  # Same rules block as every suite fragment: a job without `rules` defaults to branches and tags only and can be dropped from a
+  # child pipeline started by a merge request pipeline, which would leave the docs-only child with no job at all.
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  script:
+    - echo "No suite was selected for this change (documentation only); nothing to run."
