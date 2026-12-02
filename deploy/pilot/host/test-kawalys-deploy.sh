@@ -808,6 +808,21 @@ common refused
 check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "an ARN with shell characters refuses"
 check '! called "^aws "' "no aws call"
 
+# The 512-character name bound is a length check (musl regex refuses bounds over 255): 512 reads the key, 513 refuses.
+NAME512="$(printf 'k%.0s' {1..512})"
+setup github_arn_name_512_accepted
+gh_settings 5978049 187128514 "$GH_SOURCE" "arn:aws:secretsmanager:eu-central-1:431988153035:secret:$NAME512"
+run deploy
+check '! has "KAWALYS_FAIL reason=github_settings_invalid"' "a 512-character secret name is accepted"
+check 'called "^aws secretsmanager get-secret-value "' "the key is read"
+
+setup github_arn_name_513_refused
+gh_settings 5978049 187128514 "$GH_SOURCE" "arn:aws:secretsmanager:eu-central-1:431988153035:secret:${NAME512}k"
+run deploy
+common refused
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "a 513-character secret name refuses"
+check '! called "^aws "' "no aws call"
+
 setup github_conflict_with_env_pilot
 gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
 printf 'KAWALYS_GITHUB_REFRESH_MINUTES=15\n' >> "$ROOT/.env.pilot"
