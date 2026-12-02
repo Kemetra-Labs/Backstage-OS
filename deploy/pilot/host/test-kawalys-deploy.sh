@@ -26,13 +26,19 @@ CONTRACT_RE='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
 # The declared token sets live once, in deploy/pilot/ssm/README.md; S3's filter uses the same lists.
 README="$HERE/../ssm/README.md"
 GATE_SET=" $(grep -E '^- Gate names: `' "$README" | sed -e 's/^- Gate names: `//' -e 's/`$//') "
+CHECK_SET=" $(grep -E '^- Check names: `' "$README" | sed -e 's/^- Check names: `//' -e 's/`$//') "
 REASON_SET=" $(grep -E '^- Fail reasons: `' "$README" | sed -e 's/^- Fail reasons: `//' -e 's/`$//') "
-[[ "${#GATE_SET}" -gt 10 ]] && [[ "${#REASON_SET}" -gt 10 ]] || { echo "token sets not found in $README"; exit 1; }
+[[ "${#GATE_SET}" -gt 10 ]] && [[ "${#REASON_SET}" -gt 10 ]] && [[ "${#CHECK_SET}" -gt 10 ]] || { echo "token sets not found in $README"; exit 1; }
 tokens_declared() {
   local t
   for t in $(printf '%s\n' "$OUT" | sed -nE 's/^KAWALYS_GATE name=([^ ]*) .*/\1/p'); do
     [[ "$GATE_SET" == *" $t "* ]] || { echo "undeclared gate name: $t"; return 1; }
   done
+  for t in $(printf '%s\n' "$OUT" | sed -nE 's/^KAWALYS_CHECK name=([^ ]*) result=(pass|fail|skip)$/\1/p'); do
+    [[ "$CHECK_SET" == *" $t "* ]] || { echo "undeclared check name: $t"; return 1; }
+  done
+  ! printf '%s\n' "$OUT" | grep -E '^KAWALYS_CHECK ' | grep -vqE '^KAWALYS_CHECK name=[a-z_]+ result=(pass|fail|skip)$' \
+    || { echo "malformed KAWALYS_CHECK line"; return 1; }
   for t in $(printf '%s\n' "$OUT" | sed -nE 's/^KAWALYS_FAIL reason=([^ ]*)$/\1/p'); do
     [[ "$REASON_SET" == *" $t "* ]] || { echo "undeclared fail reason: $t"; return 1; }
   done
@@ -72,6 +78,11 @@ EOF
 #!/usr/bin/env bash
 . "$FAKE/record.sh"
 rec aws "$@"
+if [[ "$1 $2" = "sts get-caller-identity" ]]; then
+  [[ -f "$FAKE/identity_fail" ]] && { echo "Unable to locate credentials" >&2; exit 253; }
+  cat "$FAKE/identity"
+  exit 0
+fi
 [[ -f "$FAKE/aws_fail" ]] && { echo "AccessDeniedException" >&2; exit 254; }
 [[ -f "$FAKE/aws_not_key" ]] && { echo "None"; exit 0; }
 cat "$FAKE/gh_key"
@@ -86,6 +97,9 @@ prev=""
 for a in "$@"; do [[ "$prev" = "--env-file" ]] && relenv="$a"; prev="$a"; done
 digests() { grep -E '^KAWALYS_(BFF|WEB)_IMAGE=' "$relenv" | tr '\n' ' '; }
 case "$args" in
+  " compose version ")
+    [[ -f "$FAKE/no_compose" ]] && exit 1
+    echo "Docker Compose version v2.29.7"; exit 0 ;;
   *" ops status "*)
     echo "status using $(digests)" >> "$FAKE/calls.log"
     [[ -f "$FAKE/status_fail" ]] && exit 1
@@ -108,11 +122,15 @@ EOF
 . "$FAKE/record.sh"
 rec git "$@"
 while [[ "${1:-}" = "-C" ]] || [[ "${1:-}" = "-c" ]]; do shift 2; done
+[[ "${1:-}" = "--no-optional-locks" ]] && shift
 case "$1" in
   status) [[ -f "$FAKE/dirty" ]] && echo " M deploy/pilot/compose.yml"; exit 0 ;;
-  fetch) exit 0 ;;
+  fetch) [[ -f "$FAKE/fetch_fail" ]] && exit 128; exit 0 ;;
+  # The release tree is the fake checkout's working tree (deploy checks it out; plan reads it with git show).
+  cat-file) [[ -f "$FAKE_REPO/${3#*:}" ]]; exit $? ;;
+  show) cat "$FAKE_REPO/${2#*:}"; exit $? ;;
   merge-base) [[ -f "$FAKE/not_on_main" ]] && exit 1; exit 0 ;;
-  rev-parse) cat "$FAKE/head"; exit 0 ;;
+  rev-parse) [[ -f "$FAKE/head_unreadable" ]] && exit 128; cat "$FAKE/head"; exit 0 ;;
   checkout) for a in "$@"; do last="$a"; done; echo "$last" > "$FAKE/head"; exit 0 ;;
 esac
 exit 0
@@ -168,7 +186,7 @@ EOF
 . "$FAKE/record.sh"
 rec systemctl "$@"
 case "$1" in
-  list-units) [[ -f "$FAKE/earlier_revert" ]] && echo "kawalys-deploy-revert-20261128T000000Z-1.timer loaded active waiting"; exit 0 ;;
+  list-units) [[ -f "$FAKE/systemctl_fail" ]] && exit 1; [[ -f "$FAKE/earlier_revert" ]] && echo "kawalys-deploy-revert-20261128T000000Z-1.timer loaded active waiting"; exit 0 ;;
   is-active) exit 3 ;;
 esac
 exit 0
@@ -204,6 +222,7 @@ EOF
   echo "$OLD_SHA" > "$FAKE/head"
   echo always > "$FAKE/ready_mode"
   printf -- '-----BEGIN RSA PRIVATE KEY-----\n%s\n-----END RSA PRIVATE KEY-----\n' "$GH_SECRET" > "$FAKE/gh_key"
+  echo "arn:aws:sts::431988153035:assumed-role/kawalys-ssm-node-role/mi-01309a0df0682a6ae" > "$FAKE/identity"
   : > "$FAKE/calls.log"
   P_SHA="$SHA" P_BFF="$NEW_BFF" P_WEB="$NEW_WEB" P_PLAN=none
 }
@@ -212,7 +231,7 @@ EOF
 run() {
   local mode="$1"
   cp -p "$ROOT/release.env" "$T/release.env.before" 2>/dev/null || true
-  OUT="$(env PATH="$FAKE/bin:$PATH" FAKE="$FAKE" ROOT="$ROOT" STATE="$STATE" OLD_BFF="$OLD_BFF" \
+  OUT="$(env PATH="$FAKE/bin:$PATH" FAKE="$FAKE" FAKE_REPO="$ROOT/repo" ROOT="$ROOT" STATE="$STATE" OLD_BFF="$OLD_BFF" \
     KAWALYS_DEPLOY_ROOT="$ROOT" KAWALYS_DEPLOY_STATE_DIR="$STATE" KAWALYS_DEPLOY_LOG_DIR="$LOGD" \
     KAWALYS_DEPLOY_RUN_DIR="$RUND" KAWALYS_DEPLOY_READY_ATTEMPTS=2 KAWALYS_DEPLOY_READY_INTERVAL=0 \
     SSM_ReleaseSha="$P_SHA" SSM_BffImage="$P_BFF" SSM_WebImage="$P_WEB" SSM_MigrationPlan="$P_PLAN" \
@@ -565,7 +584,15 @@ check '[[ "$(line_no "^KAWALYS_DONE")" -gt "$(line_no "^KAWALYS_APPLIED")" ]]' "
 find "$ROOT" -type f -exec sha256sum {} + | sort > "$T/tree.after"
 check 'cmp -s "$T/tree.before" "$T/tree.after"' "plan changed a file under the host root"
 check '[[ ! -e "$STATE" ]]' "plan wrote to the state dir"
-check '! called "^(git .* (fetch|checkout)|flock|systemd-run|docker .* (up|migrate))"' "plan ran a writing command"
+check '! called "^(git .* checkout|flock|systemd-run|docker .* (up|migrate))"' "plan ran a writing command"
+# BACK-203: plan proves the SHA is on origin/main (fetch moves only remote-tracking refs) and reports every check.
+check 'called "^git .* fetch --quiet origin$"' "plan fetched to prove the release is on main"
+check 'called "^git .* status --porcelain$"' "plan checked the checkout is clean"
+check '! has_re "result=(fail|skip)$"' "every prerequisite check passed"
+for c in tools host revert_unit repo release preflight github migrator; do
+  check 'has "KAWALYS_CHECK name=$c result=pass"' "plan reports check $c"
+done
+check '[[ "$(line_no "^KAWALYS_GATE name=prereqs result=pass")" -lt "$(line_no "^KAWALYS_PLAN ")" ]]' "prerequisites before the PLAN line"
 # A one-click deploy already ran (release.env exists): status runs with the CURRENTLY deployed image, which has
 # db-admin status; no candidate code runs before the approval, and nothing is pulled.
 check 'called "^status using KAWALYS_BFF_IMAGE=$OLD_BFF KAWALYS_WEB_IMAGE=$OLD_WEB"' "plan ran status with the current image"
@@ -687,11 +714,14 @@ run deploy
 common deployed
 check 'called "^aws secretsmanager get-secret-value --region eu-central-1 --secret-id $GH_ARN --query SecretString --output text$"' \
   "the key is read once from the configured secret in its region"
-check '[[ "$(grep -c "^aws " "$FAKE/calls.log")" = "1" ]]' "exactly one aws call"
+check 'called "^aws sts get-caller-identity --region eu-central-1 --query Arn --output text$"' "the node identity is checked"
+check '[[ "$(grep -c "^aws " "$FAKE/calls.log")" = "2" ]]' "exactly two aws calls (identity, then the key)"
+check '[[ "$(grep -n "^aws sts" "$FAKE/calls.log" | cut -d: -f1)" -lt "$(grep -n "^aws secretsmanager" "$FAKE/calls.log" | cut -d: -f1)" ]]' \
+  "the identity is checked before the key is read"
 check '[[ "$(grep -c "^GHENV " "$FAKE/calls.log")" = "1" ]]' "only the one up call sees the key"
 check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= deploy=unset :: "' \
   "up gets the stored key, both ids and the pinned source, and no refresh interval"
-check '[[ "$(grep -n "^aws " "$FAKE/calls.log" | cut -d: -f1)" -lt "$(grep -n "^pull using" "$FAKE/calls.log" | head -n 1 | cut -d: -f1)" ]]' \
+check '[[ "$(grep -n "^aws secretsmanager" "$FAKE/calls.log" | cut -d: -f1)" -lt "$(grep -n "^pull using" "$FAKE/calls.log" | head -n 1 | cut -d: -f1)" ]]' \
   "the key is read before pull, so a failure leaves the live release untouched"
 
 setup github_key_unreadable
@@ -802,6 +832,127 @@ common rolled_back
 check '[[ "$(grep -c "^up using" "$FAKE/calls.log")" = "2" ]]' "up, then the rollback up"
 check '[[ "$(grep -c "^GHENV " "$FAKE/calls.log")" = "1" ]]' "the rollback up runs without the GitHub key"
 check 'release_env_is "$OLD_BFF" "$OLD_WEB"' "previous digests restored"
+
+# ------------------------------------------------------------------ BACK-203 prerequisite parity (plan == deploy)
+# Every prerequisite the deploy refuses on before `up` is also reported by plan: each fixture runs in both modes, and
+# both must name the same reason. Plan must also report it on its KAWALYS_CHECK line and end refused at gate prereqs.
+parity_fixture() { # <name>: break exactly one prerequisite in the current case tree
+  case "$1" in
+    compose_missing) touch "$FAKE/no_compose" ;;
+    host_contract_files_missing) mv "$ROOT/.env.pilot" "$T/env.pilot.saved" ;;
+    site_address_invalid) sed -i 's/^KAWALYS_SITE_ADDRESS=.*/KAWALYS_SITE_ADDRESS=not_a_host/' "$ROOT/.env.pilot" ;;
+    current_digests_invalid) printf 'KAWALYS_BFF_IMAGE=ghcr.io/kemetra-labs/kawalys-bff:latest\n' > "$ROOT/release.env" ;;
+    revert_unit_query_failed) touch "$FAKE/systemctl_fail" ;;
+    earlier_auto_revert_armed) touch "$FAKE/earlier_revert" ;;
+    repo_unreadable) touch "$FAKE/head_unreadable" ;;
+    repo_dirty) touch "$FAKE/dirty" ;;
+    fetch_failed) touch "$FAKE/fetch_fail" ;;
+    release_not_on_main) touch "$FAKE/not_on_main" ;;
+    preflight_failed) sed -i '/^KAWALYS_ALLOWED_HOSTS=/d' "$ROOT/.env.pilot" ;;
+    github_settings_conflict) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; printf 'KAWALYS_GITHUB_APP_ID=1\n' >> "$ROOT/.env.pilot" ;;
+    github_settings_invalid) gh_settings 5978049 187128514 "backstage-os=github:kemetra-labs/backstage-os" "$GH_ARN" ;;
+    aws_missing) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; rm -f "$FAKE/bin/aws" ;;
+    aws_identity_invalid) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; echo "arn:aws:iam::431988153035:user/Test-1" > "$FAKE/identity" ;;
+    aws_no_credentials) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; touch "$FAKE/identity_fail" ;;
+    github_key_unavailable) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; touch "$FAKE/aws_fail" ;;
+    admin_credentials_present) printf 'KAWALYS_ADMIN_DATABASE_URL=postgresql://neondb_owner:%s@ep-x.example.test/k\n' "$PILOT_SECRET" >> "$ROOT/.env.pilot" ;;
+    migrator_env_missing) rm -f "$ROOT/.env.migrator" ;;
+    migrator_env_invalid) printf 'KAWALYS_MIGRATOR_DATABASE_URL=x\nKAWALYS_MIGRATOR_DATABASE_URL=y\n' > "$ROOT/.env.migrator" ;;
+  esac
+}
+# fixture | reason | plan check name
+PARITY=(
+  "compose_missing host_tool_missing tools"
+  "host_contract_files_missing host_contract_files_missing host"
+  "site_address_invalid site_address_invalid host"
+  "current_digests_invalid current_digests_invalid host"
+  "revert_unit_query_failed revert_unit_query_failed revert_unit"
+  "earlier_auto_revert_armed earlier_auto_revert_armed revert_unit"
+  "repo_unreadable repo_unreadable repo"
+  "repo_dirty repo_dirty repo"
+  "fetch_failed fetch_failed release"
+  "release_not_on_main release_not_on_main release"
+  "preflight_failed preflight_failed preflight"
+  "github_settings_conflict github_settings_conflict github"
+  "github_settings_invalid github_settings_invalid github"
+  "aws_missing host_tool_missing github"
+  "aws_identity_invalid aws_identity_invalid github"
+  "aws_no_credentials aws_identity_invalid github"
+  "github_key_unavailable github_key_unavailable github"
+  "admin_credentials_present admin_credentials_present migrator"
+  "migrator_env_missing migrator_env_missing migrator"
+  "migrator_env_invalid migrator_env_invalid migrator"
+)
+for entry in "${PARITY[@]}"; do
+  read -r fx reason cname <<<"$entry"
+  for mode in deploy plan; do
+    setup "parity_${mode}_$fx"
+    parity_fixture "$fx"
+    run "$mode"
+    # common checks .env.pilot is unchanged: put back the one this fixture moved away.
+    [[ ! -f "$T/env.pilot.saved" ]] || mv "$T/env.pilot.saved" "$ROOT/.env.pilot"
+    common refused
+    check 'has "KAWALYS_FAIL reason=$reason"' "$mode refuses with $reason"
+    check '! called "^docker .* (pull|up)"' "$mode pulled or started nothing"
+    check '[[ "$(cat "$FAKE/head")" = "$OLD_SHA" ]]' "$mode left the checkout at the previous commit"
+    if [[ "$mode" = "plan" ]]; then
+      check 'has "KAWALYS_CHECK name=$cname result=fail"' "plan reports check $cname as failed"
+      check 'has "KAWALYS_GATE name=prereqs result=fail"' "plan fails gate prereqs"
+      check '! has_re "^KAWALYS_PLAN "' "no PLAN line after a failed prerequisite"
+      check '! called " ops "' "no status after a failed prerequisite"
+    fi
+  done
+done
+
+setup plan_reports_every_failure_at_once
+# The BACK-52 attempts of 2026-12-02 each found one missing prerequisite per deploy. One plan now reports all the
+# independent failures together.
+touch "$FAKE/earlier_revert"
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+printf 'KAWALYS_GITHUB_REFRESH_MINUTES=15\n' >> "$ROOT/.env.pilot"
+rm -f "$ROOT/.env.migrator"
+run plan
+common refused
+check 'has "KAWALYS_FAIL reason=earlier_auto_revert_armed"' "reports the armed revert"
+check 'has "KAWALYS_FAIL reason=github_settings_conflict"' "reports the GitHub conflict"
+check 'has "KAWALYS_FAIL reason=migrator_env_missing"' "reports the missing migrator env"
+check '[[ "$(printf "%s\n" "$OUT" | grep -c "^KAWALYS_FAIL ")" = "3" ]]' "exactly the three failures"
+check 'has "KAWALYS_CHECK name=tools result=pass"' "unaffected checks still pass"
+check '! called "^aws "' "no aws call after the conflict"
+
+setup plan_skips_checks_behind_a_failed_one
+touch "$FAKE/not_on_main"
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+run plan
+common refused
+check 'has "KAWALYS_CHECK name=release result=fail"' "release fails"
+check 'has "KAWALYS_CHECK name=preflight result=skip"' "preflight is skipped: the release is not proven on main"
+check 'has "KAWALYS_CHECK name=github result=skip"' "github is skipped: its settings come from the release"
+check '! called "^git .* show "' "nothing is read from an unproven SHA"
+check '! called "^aws "' "no aws call"
+
+setup plan_reads_github_settings_from_the_release_and_drops_the_key
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
+run plan
+common planned
+check 'called "^git .* show $SHA:deploy/pilot/github-source.env$"' "settings read from the release SHA"
+check 'called "^git .* show $SHA:deploy/pilot/preflight-deploy.sh$"' "preflight script read from the release SHA"
+check 'called "^aws secretsmanager get-secret-value "' "plan proves the node can read the key"
+check '! called "^GHENV "' "no process receives the key in plan"
+check 'has "KAWALYS_CHECK name=github result=pass"' "github check passes"
+
+setup plan_github_off_when_the_release_has_no_settings
+run plan
+common planned
+check 'has "KAWALYS_CHECK name=github result=pass"' "GitHub off is a pass"
+check '! called "^aws "' "no aws call"
+
+setup plan_reports_snap_agent_version
+printf '#!/usr/bin/env bash\nprintf "Name              Version     Rev\\namazon-ssm-agent  3.3.4793.0  11320\\n"\n' > "$FAKE/bin/snap"
+chmod +x "$FAKE/bin/snap"
+run plan
+common planned
+check 'has_re "^KAWALYS_PLAN .* agent=3\.3\.4793\.0 status_image=current$"' "the snap agent version is reported"
 
 # ------------------------------------------------------------------ SSM documents
 CASE=ssm_document_timeouts

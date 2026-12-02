@@ -140,12 +140,12 @@ KAWALYS_DONE release=$SHA outcome=planned"
 [[ "$(cat "$LIVE/lines")" == "KAWALYS_GATE name=checkout result=pass
 $PLAN_LINE
 KAWALYS_DONE release=$SHA outcome=planned" ]] && ok || bad "allowlist: unknown tokens kept: $(cat "$LIVE/lines")"
-for G in lock params host checkout preflight pull migration_plan migrate start ready status; do
+for G in lock params prereqs host checkout preflight pull migration_plan migrate start ready status; do
   run_case ok "gate name $G kept" Success "KAWALYS_GATE name=$G result=pass
 $PLAN_LINE
 KAWALYS_DONE release=$SHA outcome=planned"
 done
-for R in admin_credentials_present auto_revert_fired auto_revert_not_armed bff_image_invalid checkout_failed \
+for R in admin_credentials_present auto_revert_fired auto_revert_not_armed aws_identity_invalid bff_image_invalid checkout_failed \
   current_digests_invalid database_ahead_of_release earlier_auto_revert_armed fetch_failed github_key_unavailable \
   github_settings_conflict github_settings_invalid head_mismatch \
   host_contract_files_missing host_contract_invalid host_tool_missing lock_busy migrate_failed migration_file_name_invalid \
@@ -163,6 +163,39 @@ README_REASONS="$(grep -E '^- Fail reasons: `' "$HERE/../../deploy/pilot/ssm/REA
 FILTER_REASONS="$(sed -n "s/^REASONS+\{0,1\}='\(.*\)'$/\1/p" "$RUN" | tr -d '()' | tr '|' '\n' | sed '/^$/d' | LC_ALL=C sort)"
 [[ -n "$README_REASONS" && "$README_REASONS" == "$FILTER_REASONS" ]] && ok \
   || bad "fail reasons differ between ssm/README.md and kawalys-ssm-run.sh: $(diff <(echo "$README_REASONS") <(echo "$FILTER_REASONS") | grep '^[<>]' | tr '\n' ' ')"
+
+# --- the gate and check names too (BACK-203): README is the source of truth for every token set ----------------------
+README_FILE="$HERE/../../deploy/pilot/ssm/README.md"
+for SET in Gate:GATES Check:CHECKS; do
+  LABEL="${SET%%:*}"; VAR="${SET#*:}"
+  WANT="$(grep -E "^- $LABEL names: \`" "$README_FILE" | sed -e "s/^- $LABEL names: \`//" -e 's/`$//' | tr ' ' '\n' | LC_ALL=C sort)"
+  HAVE="$(sed -n "s/^$VAR='(\(.*\))'\$/\1/p" "$RUN" | tr '|' '\n' | LC_ALL=C sort)"
+  [[ -n "$WANT" && "$WANT" == "$HAVE" ]] && ok || bad "${LABEL,,} names differ between ssm/README.md and kawalys-ssm-run.sh: $(diff <(echo "$WANT") <(echo "$HAVE") | grep '^[<>]' | tr '\n' ' ')"
+done
+
+# --- BACK-203: the plan's prerequisite checks --------------------------------------------------------------------------
+for C in tools host revert_unit repo release preflight github migrator; do
+  for RES in pass fail skip; do
+    run_case fail "check line $C $RES" Failed "KAWALYS_CHECK name=$C result=$RES
+KAWALYS_DONE release=$SHA outcome=refused"
+    grep -qx "KAWALYS_CHECK name=$C result=$RES" "$LIVE/lines" && ok || bad "check line $C $RES was not kept"
+  done
+done
+run_case fail "unknown check name or result dropped" Failed "KAWALYS_CHECK name=made_up result=pass
+KAWALYS_CHECK name=tools result=maybe
+KAWALYS_CHECK name=tools result=pass extra=1
+KAWALYS_DONE release=$SHA outcome=refused"
+[[ "$(cat "$LIVE/lines")" == "KAWALYS_DONE release=$SHA outcome=refused" ]] && ok || bad "check allowlist kept: $(cat "$LIVE/lines")"
+run_case fail "a plan with failed prerequisites names every reason" Failed "KAWALYS_GATE name=params result=pass
+KAWALYS_FAIL reason=host_tool_missing
+KAWALYS_CHECK name=tools result=fail
+KAWALYS_CHECK name=host result=pass
+KAWALYS_FAIL reason=github_settings_conflict
+KAWALYS_CHECK name=github result=fail
+KAWALYS_GATE name=prereqs result=fail
+KAWALYS_DONE release=$SHA outcome=refused"
+grep -q "host prerequisites failed: github_settings_conflict host_tool_missing" "$LIVE/failure.txt" && ok \
+  || bad "the failure does not list every failed prerequisite: $(cat "$LIVE/failure.txt")"
 
 # --- S2 failure sequences: kept for the ledger, never a successful deploy ------------------------------------------
 run_case fail "rollback that did not get ready" Failed "KAWALYS_ROLLED_BACK bff=$BFF web=$WEB
