@@ -1,0 +1,117 @@
+# Kemetra Labs CI/CD standard
+
+One CI/CD architecture for Kawalys, Retail Tower OS, Khepri, Montaj and later products. **Kawalys is the reference
+implementation**: every rule below is exercised here first. No other repository is changed by this document.
+
+Design for scale, build lean: reusable pieces stay in this repository (`include: local`) until a second repository adopts them;
+only then do they move, unchanged, to a shared GitLab CI/CD catalog project. No extra orchestration service.
+
+## 1. Roles of the platforms
+
+| Platform | Role |
+|---|---|
+| GitLab Ultimate | Central quality authority: the classifier, the mandatory gate, the merge decision (after the mirror flip), the registry |
+| Smart CI (classifier) | Decides which suites a change needs; one source of truth per repository, fail-closed on drift |
+| CircleCI | Execution capacity for selected heavy suites, through its native GitLab integration; today advisory (see section 2) |
+| Depot | Accelerated container builds, official `depot build` with GitLab OIDC; today manual validation (see section 3) |
+| Native GitLab runners | Always-available execution and fallback for every suite and for image builds |
+
+GitHub Actions remains the required check for Kawalys until the mirror direction is flipped (separate ADR).
+
+## 2. Routing policy (company-wide)
+
+1. **GitLab decides.** A change merges only when GitLab's merge check passes: the `gate` job green and every reported status
+   green. External platforms report into GitLab; they never decide alone.
+2. **Native execution is mandatory until delegation is proven.** Every mandatory suite runs on GitLab runners. This is the current
+   state, not a permanent rule.
+3. **CircleCI advisory is an interim safety mode.** Its status is shown, never counted: a missing result is "no signal", never a
+   pass (GitLab does not block on an absent external status; BACK-221 V1a). It ends per suite when that suite is promoted (5).
+4. **Official integrations first.** CircleCI runs from its native GitLab integration (GitLab push and merge request events) and
+   reports its workflow statuses back to the GitLab commit. GitLab's own merge controls ("Pipelines must succeed") enforce the
+   result. No API-trigger job, poller or extra service. Custom logic is added only where a documented native capability is shown
+   to be insufficient, and only with owner approval for any credential it needs.
+5. **Promotion of a suite to delegated execution** requires, for that repository and suite, evidence that a **failed**, a
+   **missing** and a **stale** (other SHA) CircleCI result each block the merge, the same test count as the native run, a rehearsed
+   fallback (switch off: native runs) and owner approval. Known gap: GitLab does not block on an absent external status (V1a), so
+   missing and stale are not covered natively; closing that gap needs a small check that reads the commit's statuses, and the job
+   token cannot read them (V1b). Until that is approved and proven, the suite stays native and mandatory.
+6. **No duplicate mandatory tests.** A selected suite has exactly one mandatory executor per pipeline. Promotion removes the native
+   job for that suite; it never adds a second mandatory run. The fallback is the same switch turned off.
+7. **External failure cannot be hidden, native failure cannot be overridden.** A delegated failure blocks the merge; a native
+   failure is never cleared by an external success.
+8. **Depot manual execution is a validation mode, not the final build policy** (section 3).
+
+### How delegation fits without redesign
+The child pipeline already holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`).
+Promoting suite X means a per-suite switch (default native) that stops `select-suites.sh` writing that fragment; CircleCI, started
+by its own GitLab integration, then carries the suite and its status is enforced by GitLab's merge check. GitLab launches nothing
+in CircleCI. The drift check (`check-ci-contract.sh`) extends so each suite has exactly one mandatory executor. Not built until
+the first suite meets item 5.
+
+## 3. Image builds
+
+Component: `.gitlab/ci/components/image-build.gitlab-ci.yml` (inputs: `name`, `dockerfile`, `context`, `registry_path`,
+`depot_project_id`, optional pins). Shared steps: `.gitlab/ci/components/image-publish.sh`.
+
+| Job | Builder | Tag | Credential |
+|---|---|---|---|
+| `<name>-image-depot` | Depot | `depot-pipeline-<id>` | GitLab OIDC to Depot; job registry credential for the push |
+| `<name>-image-native` | BuildKit on a GitLab runner (fallback) | `native-pipeline-<id>` | job registry credential only |
+
+Both: SBOM and max provenance; refuse a redirected `CI_SERVER_URL`/`CI_REGISTRY`; redacted log; verify that the registry digest
+equals the build digest and that SPDX and SLSA provenance attestations exist. Separate tags keep both results as evidence.
+
+Modes:
+- **Validation (today):** manual, web/API pipelines on a protected ref, after `suites`, `allow_failure: true`, `resource_group`
+  for Depot spend.
+- **Automated (later, separate approval):** runs on default-branch pipelines, Depot first with automatic native fallback, tag by
+  commit SHA, registry cleanup policy, no `allow_failure`. Preconditions: one successful validation run of each builder on `main`,
+  the mirror trigger decision, a registry retention policy, and confirmed Depot entitlement.
+
+## 4. Reusable versus project-specific
+
+| Reusable (standard) | Project-specific |
+|---|---|
+| Parent pipeline shape: `classify` then `gate` triggering a dynamic child pipeline with `strategy: depend` | The classifier's path map |
+| `select-suites.sh` mechanics: event mapping, fail-closed output validation, child-pipeline writer | Its `PAIRS` table (flag to suite) |
+| Drift-check pattern (`check-ci-contract.sh`) and its mutation tests | The tables it compares |
+| Image-build component and `image-publish.sh` | Component inputs (Dockerfile, registry path, Depot project id) |
+| `.gitattributes`: `*.sh` and `*.yml` with `eol=lf` | `.gitlab/ci/jobs/*.yml` (the suites themselves) |
+| Routing policy and promotion criteria (section 2) | Which suites are heavy enough to delegate |
+
+## 5. Adoption checklist for another repository
+
+- [ ] GitLab project in the Ultimate namespace; default branch protected.
+- [ ] Classifier with a documented output contract (`flag=true|false`, `mode`), fail-closed on unknown paths.
+- [ ] Suite table, one fragment per suite, a docs-only placeholder, and the drift check passing.
+- [ ] A single `gate` job; every mandatory suite runs natively.
+- [ ] `.gitattributes` LF rules for CI scripts and YAML.
+- [ ] Image builds through the component, with the project's own inputs.
+- [ ] Its own Depot project and its own trust relationship for its GitLab project ID, protected refs only (never widened to a
+      namespace); no `DEPOT_TOKEN` variable. Each new trust needs owner approval.
+- [ ] No static CI credential unless approved for a promoted suite.
+- [ ] Expected monthly minutes and credits estimated against section 6.
+- [ ] Second adopter only: move the reusable files into a shared catalog project and switch both repositories to it.
+
+## 6. Capabilities, credits and spend
+
+Plan the CI load against what each platform gives and what has been spent. Figures are the recorded facts; spend estimates come
+from job durations (BACK-220 readiness report).
+
+| Provider | Capability and credit | Spent so far | Watch |
+|---|---|---|---|
+| GitLab (Ultimate, GitLab for Nonprofits) | 20 seats, 50,000 compute minutes a month, Ultimate features; to 2027-11-29 | about 1.1% of one month (pilot) | full run about 185 min, frontend about 178, backend about 12, docs-only about 2 |
+| CircleCI (Performance plan) | $10,000 credit from 2026-10-27, about six months | small (pilot workflows; Usage page not read) | the earliest credit to end (about April 2027) |
+| Depot (Startup plan) | $5,000 credit, 5,000 build minutes a month | about 1 builder minute | credit expiry not recorded |
+| BrowserStack | Automate Mobile, 5 parallel, to 2027-10-19 | none | not in CI |
+
+Allocation rules across the portfolio:
+1. **Expiring credit first.** CircleCI ends first: spend it on the work that proves delegation (section 2, item 5) and on
+   advisory runs of the heaviest suites (WebKit), not on work GitLab already does for free. Depot next (expiry to record). GitLab
+   minutes are the base load.
+2. **No duplicated workload.** A suite runs on one executor per pipeline; an advisory external run is the only allowed overlap and
+   is limited to the suites being validated for promotion.
+3. **Provider independence.** Native GitLab execution stays able to carry every mandatory suite and image build alone, so the end
+   of any external credit removes speed, never quality. Tests and Dockerfiles carry no provider-specific code; only the executor
+   fragment and the image-build component know the provider.
+4. **Before a repository is adopted,** estimate its monthly minutes and credits against this table.

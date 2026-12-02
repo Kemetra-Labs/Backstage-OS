@@ -1,0 +1,85 @@
+# Kemetra CI standard, reusable component: build one container image with SBOM and max provenance, push it to this project's
+# GitLab registry with the job's own ephemeral credential, and verify it (registry digest == build digest, attestations present).
+# Two builders, each with its own tag so neither overwrites the other's evidence:
+#   <name>-image-depot   Depot, GitLab OIDC (no static token)        tag depot-pipeline-<pipeline id>
+#   <name>-image-native  BuildKit on a GitLab hosted runner (fallback) tag native-pipeline-<pipeline id>
+# Both run the same preflight and verification (.gitlab/ci/components/image-publish.sh), so their evidence is equivalent.
+#
+# Mode today: VALIDATION. Both jobs are manual and exist only in web/API pipelines on a protected ref; they never start by
+# themselves and never affect `gate`. Automated publishing is a later, separately approved policy (docs/CI-STANDARD.md).
+# Kept local (include: local) until a second repository adopts it; then it moves to a shared CI/CD catalog project unchanged.
+#
+# Preconditions per adopting project (owner settings; this file changes none of them):
+#   - the default branch is protected;
+#   - a Depot trust relationship for THIS project ID, restricted to protected refs, and no DEPOT_TOKEN variable;
+#   - the native builder needs a privileged runner (GitLab.com hosted Linux runners are).
+# Known, not solved here: the Depot CLI installer is `curl | sh` (version pinned, script not); images are pinned by tag, not digest.
+spec:
+  inputs:
+    name:
+      description: Short image name, used in job names and the resource group (e.g. bff).
+    dockerfile:
+      description: Path of the Dockerfile from the repository root.
+    context:
+      default: .
+      description: Build context directory.
+    registry_path:
+      description: Repository path under $CI_REGISTRY_IMAGE (e.g. images/bff).
+    depot_project_id:
+      description: Depot project id (a public identifier, not a secret).
+    depot_cli_version:
+      default: "2.103.12"
+    buildkit_image:
+      default: moby/buildkit:v0.17.0
+    stage:
+      default: publish
+---
+.$[[ inputs.name ]]-image-base:
+  stage: $[[ inputs.stage ]]
+  timeout: 20m
+  interruptible: false
+  dependencies: [] # needs no artifact from classify
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
+      when: manual
+      allow_failure: true # an unplayed manual job must not leave the pipeline "blocked"; a played failure still shows as failed
+    - when: never
+  variables:
+    GIT_DEPTH: "1"
+    IMAGE_REGISTRY_PATH: $[[ inputs.registry_path ]]
+
+$[[ inputs.name ]]-image-depot:
+  extends: .$[[ inputs.name ]]-image-base
+  image: alpine:3.20
+  resource_group: depot-spend # one Depot-spending job at a time
+  id_tokens:
+    DEPOT_OIDC_TOKEN:
+      aud: https://depot.dev
+  timeout: 15m
+  variables:
+    DEPOT_PROJECT_ID: $[[ inputs.depot_project_id ]]
+    DEPOT_CLI_VERSION: $[[ inputs.depot_cli_version ]]
+    DEPOT_IN_AUTOMATION: "1"
+  before_script:
+    - apk add --no-cache curl ca-certificates jq >/dev/null
+    - curl -fsSL https://depot.dev/install-cli.sh | DEPOT_INSTALL_DIR=/usr/local/bin sh -s "$DEPOT_CLI_VERSION"
+  script:
+    - . .gitlab/ci/components/image-publish.sh
+    - image_preflight depot
+    - image_auth
+    - image_run_build depot build --project "$DEPOT_PROJECT_ID" -f "$[[ inputs.dockerfile ]]" --push --sbom=true --provenance=mode=max --metadata-file /tmp/meta.json -t "$IMAGE" "$[[ inputs.context ]]"
+    - image_verify
+
+$[[ inputs.name ]]-image-native:
+  extends: .$[[ inputs.name ]]-image-base
+  image:
+    name: $[[ inputs.buildkit_image ]]
+    entrypoint: [""]
+  before_script:
+    - apk add --no-cache curl ca-certificates jq >/dev/null
+  script:
+    - . .gitlab/ci/components/image-publish.sh
+    - image_preflight native
+    - image_auth
+    - image_run_build buildctl-daemonless.sh build --frontend dockerfile.v0 --local context="$[[ inputs.context ]]" --local dockerfile="$(dirname "$[[ inputs.dockerfile ]]")" --opt filename="$(basename "$[[ inputs.dockerfile ]]")" --opt attest:sbom= --opt attest:provenance=mode=max --output type=image,name="$IMAGE",push=true --metadata-file /tmp/meta.json
+    - image_verify
