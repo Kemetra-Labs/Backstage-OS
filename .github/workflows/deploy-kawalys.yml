@@ -352,6 +352,8 @@ jobs:
                 applied: [$all[] | select(startswith("KAWALYS_APPLIED ")) | kv | .name],
                 restorePointInfo: ([$all[] | select(startswith("KAWALYS_RESTORE_POINT ")) | kv] | first),
                 gates: [$all[] | select(startswith("KAWALYS_GATE ")) | kv],
+                checks: [$all[] | select(startswith("KAWALYS_CHECK ")) | kv],
+                failReasons: [$all[] | select(startswith("KAWALYS_FAIL ")) | kv | .reason],
                 migrationPlan: ($plan | rtrimstr("\n") | if . == "" then null else . end),
                 pendingMigrations: $migrations[0],
                 failure: ($failure | rtrimstr("\n") | if . == "" then null else . end)
@@ -364,6 +366,19 @@ jobs:
             cat "$LIVE/lines"
             echo '```'
             echo "Migration plan: $(cat "$LIVE/migration-plan.txt" 2>/dev/null || true)"
+            # BACK-203: every host prerequisite the deploy would check, from one dry run.
+            if grep -q '^KAWALYS_CHECK ' "$LIVE/lines"; then
+              echo
+              echo "### Host prerequisites"
+              echo
+              echo "| Check | Result |"
+              echo "| --- | --- |"
+              sed -nE 's/^KAWALYS_CHECK name=([a-z_]+) result=([a-z]+)$/| \1 | \2 |/p' "$LIVE/lines"
+              if grep -q '^KAWALYS_FAIL ' "$LIVE/lines"; then
+                echo
+                echo "Fail reasons (see deploy/pilot/ssm/README.md): $(sed -nE 's/^KAWALYS_FAIL reason=([a-z_]+)$/`\1`/p' "$LIVE/lines" | sort -u | tr '\n' ' ')"
+              fi
+            fi
             if [ "$(jq 'length' "$LIVE/migration-summary.json")" -gt 0 ]; then
               echo
               echo "### Pending migrations (the kawalys-pilot approval covers these)"

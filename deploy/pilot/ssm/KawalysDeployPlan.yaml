@@ -110,6 +110,9 @@ mainSteps:
           GH_DEPLOY_ENV='(aws-lab|release-[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)'
           GH_DEPLOY_ENVS_RE="^${GH_DEPLOY_ENV}(,${GH_DEPLOY_ENV}){0,7}\$"
           GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]{1,512}$'
+          # BACK-203: the host's AWS identity must be a role session of this managed node (SSM hybrid mi-, or EC2 i-), never an
+          # IAM user or other static credentials.
+          NODE_IDENTITY_RE='^arn:aws:sts::[0-9]{12}:assumed-role/[A-Za-z0-9+=,.@_-]{1,64}/(mi-[0-9a-f]{17}|i-[0-9a-f]{8,17})$'
 
           # fd 3 keeps the real stdout for KAWALYS_* lines, opened first so on_exit can always print KAWALYS_DONE; other output
           # goes to stderr until the root-only log is open, then to the log.
@@ -133,6 +136,11 @@ mainSteps:
           MIGRATOR_URL=""
           GH_SETTINGS=()
           GH_KEY=""
+          # BACK-203: plan collects every failed prerequisite instead of stopping at the first (COLLECT=yes only while run_plan
+          # runs its checks); deploy always stops at the first, exactly as before.
+          COLLECT=no
+          PLAN_FAILED=no
+          PLAN_TMPDIR=""
 
           say() { printf '%s\n' "$*" >&3; }
           gate() { say "KAWALYS_GATE name=$1 result=$2"; }
@@ -158,10 +166,21 @@ mainSteps:
             restore_checkout
             finish refused 1
           }
+          # A failed prerequisite (BACK-203). Deploy: refuse now. Plan, while collecting: report it and return 1, so the caller
+          # returns and the next check still runs. Every caller is written `cond || { need <reason>; return 1; }`.
+          need() {
+            if [[ "$COLLECT" = "yes" ]]; then
+              echo "prerequisite failed: $1"
+              say "KAWALYS_FAIL reason=$1"
+              return 1
+            fi
+            refuse "$1"
+          }
           on_exit() {
             local rc=$?
             [[ -z "$PREFLIGHT_TMP" ]] || rm -f "$PREFLIGHT_TMP"
             [[ -z "$PLAN_RELENV" ]] || rm -f "$PLAN_RELENV"
+            [[ -z "$PLAN_TMPDIR" ]] || rm -rf "$PLAN_TMPDIR"
             if [[ "$DONE_SENT" = "no" ]]; then
               echo "unexpected exit (status $rc) at gate $GATE"
               trap - TERM INT HUP
@@ -203,14 +222,14 @@ mainSteps:
           load_migrator_url() {
             local var count
             for var in "${ADMIN_VARS[@]}"; do
-              [[ -z "$(env_value "$ENV_PILOT" "$var")" ]] || refuse admin_credentials_present
+              [[ -z "$(env_value "$ENV_PILOT" "$var")" ]] || { need admin_credentials_present; return 1; }
             done
-            [[ -f "$ENV_MIGRATOR" ]] || refuse migrator_env_missing
+            [[ -f "$ENV_MIGRATOR" ]] || { need migrator_env_missing; return 1; }
             count="$({ grep -cE '^KAWALYS_MIGRATOR_DATABASE_URL=' "$ENV_MIGRATOR" || true; })"
-            [[ "$count" = "1" ]] || refuse migrator_env_invalid
+            [[ "$count" = "1" ]] || { need migrator_env_invalid; return 1; }
             MIGRATOR_URL="$(env_value "$ENV_MIGRATOR" KAWALYS_MIGRATOR_DATABASE_URL)"
             [[ "$MIGRATOR_URL" =~ ^postgres(ql)?://kawalys_migrator:[^[:space:]]+\?([^[:space:]]*&)?sslmode=verify-full(&[^[:space:]]*)?$ ]] \
-              || refuse migrator_env_invalid
+              || { MIGRATOR_URL=""; need migrator_env_invalid; return 1; }
           }
           ops_run() {
             local relenv="$1"
@@ -218,34 +237,39 @@ mainSteps:
             [[ -n "$MIGRATOR_URL" ]] || return 1
             KAWALYS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" compose "$relenv" --profile ops run --rm -e KAWALYS_MIGRATOR_DATABASE_URL ops "$@"
           }
-          # BACK-52: the optional GitHub read-only source. The public settings come from the checked-out release commit (on
-          # origin/main); the App private key comes from AWS Secrets Manager with the node role, read once per deploy into a
-          # shell variable. No settings file, or no secret ARN in it: GitHub stays off and aws is never called. Anything
-          # invalid, a conflicting value in .env.pilot, or an unreadable key refuses BEFORE pull, so the live release is
-          # untouched. The key is never printed, logged, written to a file or put in argv; only `up` sees it (start_with_github).
+          # BACK-52: the optional GitHub read-only source. The public settings come from the release commit (on origin/main):
+          # deploy passes the checked-out file, plan a copy read with `git show` (BACK-203). The App private key comes from AWS
+          # Secrets Manager with the node role, read once per run into a shell variable. No settings file, or no secret ARN in it:
+          # GitHub stays off and aws is never called. Anything invalid, a conflicting value in .env.pilot, an AWS identity that is
+          # not a node role session, or an unreadable key refuses BEFORE pull, so the live release is untouched. The key is never
+          # printed, logged, written to a file or put in argv; only `up` sees it (start_with_github), and plan discards it.
           load_github() {
-            local file="$REPO/$GITHUB_SETTINGS_REL" arn app inst src envs region var
+            local file="$1" arn app inst src envs region var ident
             [[ -f "$file" ]] || return 0
             arn="$(env_value "$file" KAWALYS_GITHUB_KEY_SECRET_ARN)"
             [[ -n "$arn" ]] || return 0
             for var in "${GITHUB_VARS[@]}"; do
-              [[ -z "$(env_value "$ENV_PILOT" "$var")" ]] || refuse github_settings_conflict
+              [[ -z "$(env_value "$ENV_PILOT" "$var")" ]] || { need github_settings_conflict; return 1; }
             done
             app="$(env_value "$file" KAWALYS_GITHUB_APP_ID)"
             inst="$(env_value "$file" KAWALYS_GITHUB_INSTALLATION_ID)"
             src="$(env_value "$file" KAWALYS_APPROVED_SOURCES)"
             envs="$(env_value "$file" KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS)"
-            [[ "$app" =~ $GH_ID_RE ]] && [[ "$inst" =~ $GH_ID_RE ]] && [[ "$src" =~ $GH_SOURCE_RE ]] || refuse github_settings_invalid
-            [[ -z "$envs" || "$envs" =~ $GH_DEPLOY_ENVS_RE ]] || refuse github_settings_invalid
-            [[ "$arn" =~ $GH_ARN_RE ]] || refuse github_settings_invalid
+            [[ "$app" =~ $GH_ID_RE ]] && [[ "$inst" =~ $GH_ID_RE ]] && [[ "$src" =~ $GH_SOURCE_RE ]] || { need github_settings_invalid; return 1; }
+            [[ -z "$envs" || "$envs" =~ $GH_DEPLOY_ENVS_RE ]] || { need github_settings_invalid; return 1; }
+            [[ "$arn" =~ $GH_ARN_RE ]] || { need github_settings_invalid; return 1; }
             region="${BASH_REMATCH[1]}"
-            command -v aws >/dev/null || refuse host_tool_missing
+            command -v aws >/dev/null || { echo "missing host tool: aws"; need host_tool_missing; return 1; }
+            ident="$(aws sts get-caller-identity --region "$region" --query Arn --output text </dev/null 2>/dev/null)" || ident=""
+            [[ "$ident" =~ $NODE_IDENTITY_RE ]] || { echo "github: the AWS identity is not a node role session"; need aws_identity_invalid; return 1; }
+            echo "github: AWS identity $ident"
             echo "github: reading the App key from Secrets Manager ($arn)"
             GH_KEY="$(aws secretsmanager get-secret-value --region "$region" --secret-id "$arn" --query SecretString --output text \
               </dev/null 2>/dev/null)" || GH_KEY=""
             if [[ "$GH_KEY" != "-----BEGIN "*"PRIVATE KEY-----"* ]]; then
               GH_KEY=""
-              refuse github_key_unavailable
+              need github_key_unavailable
+              return 1
             fi
             GH_SETTINGS=("KAWALYS_GITHUB_APP_ID=$app" "KAWALYS_GITHUB_INSTALLATION_ID=$inst" "KAWALYS_APPROVED_SOURCES=$src")
             [[ -z "$envs" ]] || GH_SETTINGS+=("KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=$envs")
@@ -312,10 +336,10 @@ mainSteps:
 
           common_setup() {
             [[ "$READY_ATTEMPTS" =~ $NUM_RE ]] && [[ "$READY_INTERVAL" =~ $NUM_RE ]] && [[ "$MAX_SECONDS_BEFORE_START" =~ ^-?[0-9]+$ ]] \
-              || refuse host_contract_invalid
-            [[ -f "$ENV_PILOT" ]] && [[ -d "$REPO" ]] || refuse host_contract_files_missing
+              || { need host_contract_invalid; return 1; }
+            [[ -f "$ENV_PILOT" ]] && [[ -d "$REPO" ]] || { need host_contract_files_missing; return 1; }
             SITE="$(env_value "$ENV_PILOT" KAWALYS_SITE_ADDRESS | tr 'A-Z' 'a-z')"
-            [[ "$SITE" =~ $SITE_RE ]] || refuse site_address_invalid
+            [[ "$SITE" =~ $SITE_RE ]] || { need site_address_invalid; return 1; }
             # Current digests: release.env overrides .env.pilot, as in the compose command.
             CUR_RELENV=""
             [[ -f "$RELEASE_ENV" ]] && CUR_RELENV="$RELEASE_ENV"
@@ -328,10 +352,78 @@ mainSteps:
               [[ -z "$b" ]] || CUR_BFF="$b"
               [[ -z "$w" ]] || CUR_WEB="$w"
             fi
-            [[ "$CUR_BFF" =~ $REF_RE ]] && [[ "$CUR_WEB" =~ $REF_RE ]] || refuse current_digests_invalid
+            [[ "$CUR_BFF" =~ $REF_RE ]] && [[ "$CUR_WEB" =~ $REF_RE ]] || { need current_digests_invalid; return 1; }
+          }
+
+          # ------------------------------------------------------------------------------------------------ shared prerequisites
+          # BACK-203: the read-only checks deploy makes before anything changes, shared with plan, so a dry run reports every
+          # missing prerequisite the deploy would refuse on (the parity cases in test-kawalys-deploy.sh). Each one: deploy refuses
+          # at once; plan (COLLECT=yes) reports it and returns 1.
+          check_tools() {
+            local tool
+            for tool in docker git curl flock systemd-run systemctl sha256sum; do
+              command -v "$tool" >/dev/null || { echo "missing host tool: $tool"; need host_tool_missing; return 1; }
+            done
+            docker compose version </dev/null >/dev/null 2>&1 || { echo "missing host tool: docker compose v2"; need host_tool_missing; return 1; }
+          }
+          check_revert_units() {
+            local armed
+            armed="$(systemctl list-units --all --plain --no-legend --state=active,activating,reloading 'kawalys-deploy-revert-*' </dev/null)" \
+              || { need revert_unit_query_failed; return 1; }
+            [[ -z "$armed" ]] || { need earlier_auto_revert_armed; return 1; }
+          }
+          # Sets PREV_HEAD. --no-optional-locks: status never rewrites the index.
+          check_repo() {
+            PREV_HEAD="$(repo_git rev-parse HEAD </dev/null)" || { need repo_unreadable; return 1; }
+            [[ "$PREV_HEAD" =~ $SHA_RE ]] || { need repo_unreadable; return 1; }
+            [[ -z "$(repo_git --no-optional-locks status --porcelain </dev/null)" ]] || { need repo_dirty; return 1; }
+          }
+          # fetch moves only the remote-tracking refs and objects; the working tree and HEAD stay as they are.
+          check_release_on_main() {
+            repo_git fetch --quiet origin </dev/null || { need fetch_failed; return 1; }
+            repo_git merge-base --is-ancestor "$1" origin/main </dev/null || { need release_not_on_main; return 1; }
+          }
+          # check_preflight <preflight script> <bff> <web>: the release's preflight-deploy.sh on .env.pilot plus the digests, in a
+          # root-only temp file deleted at once (it holds .env.pilot values).
+          check_preflight() {
+            local rc=0
+            PREFLIGHT_TMP="$(mktemp "$TMP_DIR/kawalys-preflight.XXXXXX")" || { need preflight_failed; return 1; }
+            { cat "$ENV_PILOT"; printf '\nKAWALYS_BFF_IMAGE=%s\nKAWALYS_WEB_IMAGE=%s\n' "$2" "$3"; } > "$PREFLIGHT_TMP"
+            bash "$1" "$PREFLIGHT_TMP" </dev/null || rc=$?
+            rm -f "$PREFLIGHT_TMP"
+            PREFLIGHT_TMP=""
+            [[ "$rc" = "0" ]] || { need preflight_failed; return 1; }
           }
 
           # ------------------------------------------------------------------------------------------------ plan (read-only)
+          plan_check() { # <check name> <function> [args]
+            local name="$1"
+            shift
+            if "$@"; then
+              say "KAWALYS_CHECK name=$name result=pass"
+              return 0
+            fi
+            say "KAWALYS_CHECK name=$name result=fail"
+            PLAN_FAILED=yes
+            return 1
+          }
+          plan_skip() { say "KAWALYS_CHECK name=$1 result=skip"; }
+          # The release's preflight-deploy.sh, read from the SHA (proven on origin/main), with the candidate bff and current web.
+          plan_preflight() {
+            local script="$PLAN_TMPDIR/preflight-deploy.sh"
+            repo_git show "$1:deploy/pilot/preflight-deploy.sh" </dev/null > "$script" || { need preflight_failed; return 1; }
+            check_preflight "$script" "$2" "$CUR_WEB"
+          }
+          # The release's github-source.env (absent at the SHA: GitHub off). The key is read exactly as deploy reads it, then dropped.
+          plan_github() {
+            local file="$PLAN_TMPDIR/github-source.env" rc=0
+            repo_git cat-file -e "$1:$GITHUB_SETTINGS_REL" </dev/null 2>/dev/null || return 0
+            repo_git show "$1:$GITHUB_SETTINGS_REL" </dev/null > "$file" || { need repo_unreadable; return 1; }
+            load_github "$file" || rc=1
+            GH_KEY=""
+            GH_SETTINGS=()
+            return "$rc"
+          }
           # Status runs with the CURRENTLY deployed image when release.env exists: a one-click deploy ran, so that image has
           # `db-admin status`, and no candidate code runs before the approval. Only at bootstrap (no release.env; the running
           # image may predate #228) is the CANDIDATE bff image (BffImage) pulled and used; its digests live only in a temp file
@@ -340,16 +432,44 @@ mainSteps:
           run_plan() {
             GATE=params
             [[ "${SSM_ReleaseSha:-}" =~ $SHA_RE ]] || refuse release_sha_invalid
-            local bff="${SSM_BffImage:-}"
+            local sha="$SSM_ReleaseSha" bff="${SSM_BffImage:-}"
             [[ "$bff" =~ $BFF_RE ]] || refuse bff_image_invalid
             gate params pass
-            GATE=host
-            common_setup
-            gate host pass
+            # BACK-203: every prerequisite the deploy checks before `up`, all of them, one KAWALYS_CHECK line each; a failed one
+            # also prints its KAWALYS_FAIL reason. A check that depends on a failed one is skipped. The release's
+            # preflight-deploy.sh and github-source.env are read with `git show` once the SHA is proven on origin/main; nothing is
+            # checked out.
+            GATE=prereqs
+            COLLECT=yes
+            PLAN_TMPDIR="$(mktemp -d "$TMP_DIR/kawalys-plan-checks.XXXXXX")" || refuse preflight_failed
+            local host_ok=no repo_ok=no release_ok=no
+            plan_check tools check_tools || true
+            plan_check host common_setup && host_ok=yes
+            plan_check revert_unit check_revert_units || true
+            plan_check repo check_repo && repo_ok=yes
+            if [[ "$repo_ok" = "yes" ]]; then plan_check release check_release_on_main "$sha" && release_ok=yes; else plan_skip release; fi
+            if [[ "$release_ok" = "yes" ]] && [[ "$host_ok" = "yes" ]]; then
+              plan_check preflight plan_preflight "$sha" "$bff" || true
+            else
+              plan_skip preflight
+            fi
+            if [[ "$release_ok" = "yes" ]]; then plan_check github plan_github "$sha" || true; else plan_skip github; fi
+            plan_check migrator load_migrator_url || true
+            COLLECT=no
+            rm -rf "$PLAN_TMPDIR"
+            PLAN_TMPDIR=""
+            if [[ "$PLAN_FAILED" = "yes" ]]; then
+              echo "refused at gate prereqs: at least one prerequisite failed"
+              gate prereqs fail
+              finish refused 1
+            fi
+            gate prereqs pass
             local ready=false agent name status_image=candidate
             [[ -z "$CUR_RELENV" ]] || status_image=current
             wait_ready 1 && ready=true
-            agent="$({ amazon-ssm-agent --version 2>/dev/null || true; } | grep -Eo '[0-9]+(\.[0-9]+)+' | head -n 1 || true)"
+            # The agent is a snap on the pilot, off the clean PATH: fall back to `snap list` (report only).
+            agent="$({ amazon-ssm-agent --version 2>/dev/null || snap list amazon-ssm-agent 2>/dev/null || true; } \
+              | grep -Eo '[0-9]+(\.[0-9]+)+' | head -n 1 || true)"
             [[ -n "$agent" ]] || agent=unknown
             # No release.env yet: no one-click deploy has run, so there is no recorded release to report.
             local plan_bff=none plan_web=none
@@ -438,15 +558,10 @@ mainSteps:
             gate params pass
 
             GATE=host
-            local tool
-            for tool in docker git curl flock systemd-run systemctl sha256sum; do command -v "$tool" >/dev/null || refuse host_tool_missing; done
+            check_tools
             common_setup
-            local armed
-            armed="$(systemctl list-units --all --plain --no-legend --state=active,activating,reloading 'kawalys-deploy-revert-*' </dev/null)" \
-              || refuse revert_unit_query_failed
-            [[ -z "$armed" ]] || refuse earlier_auto_revert_armed
-            PREV_HEAD="$(repo_git rev-parse HEAD </dev/null)" || refuse repo_unreadable
-            [[ "$PREV_HEAD" =~ $SHA_RE ]] || refuse repo_unreadable
+            check_revert_units
+            check_repo
             RUN_DIR="$STATE_DIR/runs/$RUN_ID"
             mkdir -p "$RUN_DIR"
             chmod 0700 "$STATE_DIR/runs" "$RUN_DIR"
@@ -457,9 +572,7 @@ mainSteps:
 
             # The checkout supplies the compose files and preflight that run as root: only a commit on origin/main.
             GATE=checkout
-            [[ -z "$(repo_git status --porcelain </dev/null)" ]] || refuse repo_dirty
-            repo_git fetch --quiet origin </dev/null || refuse fetch_failed
-            repo_git merge-base --is-ancestor "$sha" origin/main </dev/null || refuse release_not_on_main
+            check_release_on_main "$sha"
             CHECKED_OUT=yes
             repo_git checkout --quiet --detach "$sha" </dev/null || refuse checkout_failed
             [[ "$(repo_git rev-parse HEAD </dev/null)" = "$sha" ]] || refuse head_mismatch
@@ -470,12 +583,10 @@ mainSteps:
             local candidate="$RUN_DIR/candidate.release.env"
             printf 'KAWALYS_BFF_IMAGE=%s\nKAWALYS_WEB_IMAGE=%s\n' "$bff" "$web" > "$candidate"
             chmod 0644 "$candidate"
-            PREFLIGHT_TMP="$(mktemp "$TMP_DIR/kawalys-preflight.XXXXXX")" || refuse preflight_failed
-            { cat "$ENV_PILOT"; printf '\n'; cat "$candidate"; } > "$PREFLIGHT_TMP"
-            bash "$REPO/deploy/pilot/preflight-deploy.sh" "$PREFLIGHT_TMP" </dev/null || { rm -f "$PREFLIGHT_TMP"; refuse preflight_failed; }
-            rm -f "$PREFLIGHT_TMP"
-            PREFLIGHT_TMP=""
-            load_github
+            check_preflight "$REPO/deploy/pilot/preflight-deploy.sh" "$bff" "$web"
+            load_github "$REPO/$GITHUB_SETTINGS_REL"
+            # The migrator env is checked here too (BACK-203), so every host prerequisite refuses before pull.
+            load_migrator_url
             gate preflight pass
 
             GATE=pull

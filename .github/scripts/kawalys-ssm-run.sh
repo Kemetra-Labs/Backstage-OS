@@ -37,8 +37,9 @@ DIGEST_WEB='ghcr\.io/kemetra-labs/kawalys-web@sha256:[0-9a-f]{64}'
 ISO='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z'
 LSN='[0-9A-F]{1,8}/[0-9A-F]{1,8}'
 # Gate names and fail reasons are the tokens the host scripts (S2, the trust boundary) define; any other is dropped.
-GATES='(lock|params|host|checkout|preflight|pull|migration_plan|migrate|start|ready|status)'
-REASONS='(admin_credentials_present|auto_revert_fired|auto_revert_not_armed|bff_image_invalid|checkout_failed'
+GATES='(lock|params|prereqs|host|checkout|preflight|pull|migration_plan|migrate|start|ready|status)'
+REASONS='(admin_credentials_present|auto_revert_fired|auto_revert_not_armed|aws_identity_invalid|bff_image_invalid'
+REASONS+='|checkout_failed'
 REASONS+='|current_digests_invalid|database_ahead_of_release|earlier_auto_revert_armed|fetch_failed'
 REASONS+='|github_key_unavailable|github_settings_conflict|github_settings_invalid|head_mismatch'
 REASONS+='|host_contract_files_missing|host_contract_invalid|host_tool_missing|lock_busy|migrate_failed'
@@ -47,9 +48,12 @@ REASONS+='|migrator_env_missing|mode_invalid|not_ready|preflight_failed|pull_fai
 REASONS+='|release_not_on_main|release_sha_invalid|repo_dirty|repo_unreadable|revert_unit_query_failed|rollback_failed'
 REASONS+='|rollback_not_ready|site_address_invalid|status_failed|status_output_invalid|too_little_time_left'
 REASONS+='|unexpected_error|up_failed|web_image_invalid)'
+# BACK-203: the plan's prerequisite check names (KAWALYS_CHECK lines).
+CHECKS='(tools|host|revert_unit|repo|release|preflight|github|migrator)'
 CONTRACT='^KAWALYS_[A-Z_]+( [a-z_]+=[^ ]*)*$'
 ALLOWED=(
   "^KAWALYS_GATE name=$GATES result=(pass|fail)\$"
+  "^KAWALYS_CHECK name=$CHECKS result=(pass|fail|skip)\$"
   "^KAWALYS_PLAN bff=($DIGEST_BFF|none) web=($DIGEST_WEB|none) ready=(true|false) agent=(unknown|[0-9]{1,6}(\.[0-9]{1,6}){1,3}) status_image=(current|candidate)\$"
   "^KAWALYS_APPLIED name=[0-9]{4}_[a-z0-9_]{1,80}\.sql\$"
   "^KAWALYS_RESTORE_POINT time=$ISO lsn=$LSN\$"
@@ -104,6 +108,10 @@ aws ssm get-command-invocation --command-id "$CMD" --instance-id "$NODE" \
   --query StandardOutputContent --output text 2>/dev/null | filter_output >"$LIVE/lines" || true
 cat "$LIVE/lines"
 
+# BACK-203: a plan that found missing prerequisites names all of them, so one dry run lists everything to fix.
+if [[ "$EXPECT_OUTCOME" == planned ]] && grep -qE '^KAWALYS_CHECK name=[a-z_]+ result=fail$' "$LIVE/lines"; then
+  fail "host prerequisites failed: $(sed -nE 's/^KAWALYS_FAIL reason=([a-z_]+)$/\1/p' "$LIVE/lines" | sort -u | tr '\n' ' ')(see the job summary)"
+fi
 case "$STATUS" in
   Success) ;;
   Failed | Cancelled | TimedOut | Undeliverable | Terminated) fail "the document ended $STATUS" ;;
