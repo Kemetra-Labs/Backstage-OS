@@ -146,7 +146,8 @@ $PLAN_LINE
 KAWALYS_DONE release=$SHA outcome=planned"
 done
 for R in admin_credentials_present auto_revert_fired auto_revert_not_armed bff_image_invalid checkout_failed \
-  current_digests_invalid database_ahead_of_release earlier_auto_revert_armed fetch_failed head_mismatch \
+  current_digests_invalid database_ahead_of_release earlier_auto_revert_armed fetch_failed github_key_unavailable \
+  github_settings_conflict github_settings_invalid head_mismatch \
   host_contract_files_missing host_contract_invalid host_tool_missing lock_busy migrate_failed migration_file_name_invalid \
   migration_plan_invalid migration_plan_mismatch migrator_env_invalid migrator_env_missing mode_invalid not_ready \
   preflight_failed pull_failed release_env_write_failed release_not_on_main release_sha_invalid repo_dirty repo_unreadable \
@@ -156,6 +157,12 @@ for R in admin_credentials_present auto_revert_fired auto_revert_not_armed bff_i
 KAWALYS_DONE release=$SHA outcome=refused"
   grep -qx "KAWALYS_FAIL reason=$R" "$LIVE/lines" && ok || bad "fail reason $R was not kept"
 done
+
+# --- the filter and the host declare one reason set: deploy/pilot/ssm/README.md is the source of truth ------------------
+README_REASONS="$(grep -E '^- Fail reasons: `' "$HERE/../../deploy/pilot/ssm/README.md" | sed -e 's/^- Fail reasons: `//' -e 's/`$//' | tr ' ' '\n' | LC_ALL=C sort)"
+FILTER_REASONS="$(sed -n "s/^REASONS+\{0,1\}='\(.*\)'$/\1/p" "$RUN" | tr -d '()' | tr '|' '\n' | sed '/^$/d' | LC_ALL=C sort)"
+[[ -n "$README_REASONS" && "$README_REASONS" == "$FILTER_REASONS" ]] && ok \
+  || bad "fail reasons differ between ssm/README.md and kawalys-ssm-run.sh: $(diff <(echo "$README_REASONS") <(echo "$FILTER_REASONS") | grep '^[<>]' | tr '\n' ' ')"
 
 # --- S2 failure sequences: kept for the ledger, never a successful deploy ------------------------------------------
 run_case fail "rollback that did not get ready" Failed "KAWALYS_ROLLED_BACK bff=$BFF web=$WEB
