@@ -229,9 +229,14 @@ EOF
 
 # Runs the script; sets OUT (stdout), RC, LAST (last stdout line).
 run() {
-  local mode="$1"
+  local mode="$1" path="$FAKE/bin:$PATH" dir
   cp -p "$ROOT/release.env" "$T/release.env.before" 2>/dev/null || true
-  OUT="$(env PATH="$FAKE/bin:$PATH" FAKE="$FAKE" FAKE_REPO="$ROOT/repo" ROOT="$ROOT" STATE="$STATE" OLD_BFF="$OLD_BFF" \
+  # no_aws: drop every PATH directory holding an aws binary (CI runners ship a real AWS CLI).
+  if [[ -f "$FAKE/no_aws" ]]; then
+    path=""
+    while IFS= read -r dir; do [[ -n "$dir" && ! -x "$dir/aws" ]] && path="${path:+$path:}$dir"; done < <(tr ':' '\n' <<<"$FAKE/bin:$PATH")
+  fi
+  OUT="$(env PATH="$path" FAKE="$FAKE" FAKE_REPO="$ROOT/repo" ROOT="$ROOT" STATE="$STATE" OLD_BFF="$OLD_BFF" \
     KAWALYS_DEPLOY_ROOT="$ROOT" KAWALYS_DEPLOY_STATE_DIR="$STATE" KAWALYS_DEPLOY_LOG_DIR="$LOGD" \
     KAWALYS_DEPLOY_RUN_DIR="$RUND" KAWALYS_DEPLOY_READY_ATTEMPTS=2 KAWALYS_DEPLOY_READY_INTERVAL=0 \
     SSM_ReleaseSha="$P_SHA" SSM_BffImage="$P_BFF" SSM_WebImage="$P_WEB" SSM_MigrationPlan="$P_PLAN" \
@@ -851,7 +856,7 @@ parity_fixture() { # <name>: break exactly one prerequisite in the current case 
     preflight_failed) sed -i '/^KAWALYS_ALLOWED_HOSTS=/d' "$ROOT/.env.pilot" ;;
     github_settings_conflict) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; printf 'KAWALYS_GITHUB_APP_ID=1\n' >> "$ROOT/.env.pilot" ;;
     github_settings_invalid) gh_settings 5978049 187128514 "backstage-os=github:kemetra-labs/backstage-os" "$GH_ARN" ;;
-    aws_missing) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; rm -f "$FAKE/bin/aws" ;;
+    aws_missing) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; rm -f "$FAKE/bin/aws"; touch "$FAKE/no_aws" ;;
     aws_identity_invalid) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; echo "arn:aws:iam::431988153035:user/Test-1" > "$FAKE/identity" ;;
     aws_no_credentials) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; touch "$FAKE/identity_fail" ;;
     github_key_unavailable) gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"; touch "$FAKE/aws_fail" ;;
