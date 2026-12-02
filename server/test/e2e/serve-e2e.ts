@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { runWithWorkspaceContext } from '../../src/db/workspace-context';
 import { createApp } from '../../src/create-app';
-import { EvidenceRepository } from '../../src/evidence/evidence.repository';
+import { EvidenceRepository, LIST_LIMIT } from '../../src/evidence/evidence.repository';
 import { SEED, seedLocal } from '../../src/ops/local-stack';
 import { FakeIdentityVerifier, OWNER } from '../auth/_helpers';
 import { startKawalysDb, stopKawalysDb, type KawalysDb } from '../db/kawalys-db';
@@ -84,6 +84,42 @@ async function seedForeign(db: KawalysDb, ownerUserId: string): Promise<{ invest
     c.query('INSERT INTO source_grants (workspace_id, source_id, user_id) VALUES ($1, $2, $3)', [ws, sourceId, ownerUserId]),
   );
   return { investigationId, projectName: FOREIGN_PROJECT, projectId, prNumber: FOREIGN_PR.number };
+}
+
+// BACK-223 (AR-13): a separate synthetic project with two cases for the live cap tests, so no other spec's data moves. The key
+// sorts after the seeded project (Portfolio and the Code Review Room pick the first), and both cases are backdated so the
+// seeded case stays the newest investigation. "over" holds LIST_LIMIT + 1 visible records (the room must say it is capped);
+// "atLimit" holds exactly LIST_LIMIT visible ones plus newer records of a source whose grant is revoked, which must never be
+// shown, counted or make the case look capped.
+const CAPPED = { key: 'zz-capped', name: 'Capped Project (synthetic)', repo: 'example-org/capped', hidden: 'example-org/capped-hidden', hiddenRows: 3 };
+
+async function seedCapped(db: KawalysDb, ws: string, user: string): Promise<Record<string, unknown>> {
+  const repo = new EvidenceRepository(db.app, approveAll());
+  const projectId = await repo.createProject(ws, user, { key: CAPPED.key, name: CAPPED.name });
+  const sourceId = await repo.connectSource(ws, user, { projectId, provider: 'github', externalRef: CAPPED.repo });
+  const hiddenSourceId = await repo.connectSource(ws, user, { projectId, provider: 'github', externalRef: CAPPED.hidden });
+  const overId = await repo.createInvestigation(ws, user, { projectId, title: 'Capped case (synthetic)' });
+  const atLimitId = await repo.createInvestigation(ws, user, { projectId, title: 'At-limit case (synthetic)' });
+  const base = Date.UTC(2026, 10, 20);
+  const rows = (src: string, ref: string, inv: string, from: number, count: number, offset: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      sourceId: src,
+      investigationId: inv,
+      type: 'Observation' as const,
+      state: 'ok' as const,
+      sourceRef: `github:${ref}#actions/runs/${from + i}`,
+      observedAt: new Date(base + offset + i * 1000),
+      payload: { synthetic: true, kind: 'workflow_run' },
+    }));
+  await repo.ingest(ws, rows(sourceId, CAPPED.repo, overId, 0, LIST_LIMIT + 1, 0));
+  await repo.ingest(ws, rows(sourceId, CAPPED.repo, atLimitId, 10_000, LIST_LIMIT, 0));
+  // Newer than every visible row, so a leak would sort to the top of the list.
+  await repo.ingest(ws, rows(hiddenSourceId, CAPPED.hidden, atLimitId, 20_000, CAPPED.hiddenRows, 86_400_000));
+  await db.admin.query('UPDATE kawalys.source_grants SET revoked_at = now() WHERE source_id = $1 AND user_id = $2', [hiddenSourceId, user]);
+  await db.admin.query("UPDATE kawalys.investigations SET created_at = '2020-01-01T00:00:00Z' WHERE id = ANY($1::uuid[])", [[overId, atLimitId]]);
+  const { rows: hidden } = await db.admin.query<{ id: string }>('SELECT id FROM kawalys.evidence WHERE source_id = $1 ORDER BY id', [hiddenSourceId]);
+  if (hidden.length !== CAPPED.hiddenRows) throw new Error('e2e server: the hidden capped rows are missing');
+  return { projectId, overId, atLimitId, hiddenSourceId, hiddenEvidenceIds: hidden.map((r) => r.id), hiddenRef: CAPPED.hidden, limit: LIST_LIMIT };
 }
 
 // TEST-ONLY hook (BACK-127): the live suite revokes and restores the owner's grants on the seeded project's sources, to prove a
@@ -167,7 +203,8 @@ async function main(): Promise<void> {
     const { rows: [own] } = await pools.admin.query<{ id: string; workspace_id: string }>('SELECT id, workspace_id FROM kawalys.sources WHERE project_id = $1', [seeded.projectId]);
     if (!own) throw new Error('e2e server: the seeded source is missing');
     await observeSynthetic(new EvidenceRepository(pools.app, approveAll()), own.workspace_id, own.id, SEED.repository, REPO_IDS.owner, OWNER_PR);
-    writeFileSync(seedFile, JSON.stringify({ investigationId: seeded.investigationId, projectId: seeded.projectId, projectName: SEED.projectName, prNumber: OWNER_PR.number, sourceId: own.id, foreign }));
+    const capped = await seedCapped(pools, own.workspace_id, seeded.userId);
+    writeFileSync(seedFile, JSON.stringify({ investigationId: seeded.investigationId, projectId: seeded.projectId, projectName: SEED.projectName, prNumber: OWNER_PR.number, sourceId: own.id, foreign, capped }));
     app = await createApp([], { verifier: new FakeIdentityVerifier() }, { database: { appPool: pools.app, authPool: pools.auth } });
     await app.listen(PORT, HOST);
     await startGrantHook(pools, seeded.projectId);

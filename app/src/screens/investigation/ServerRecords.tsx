@@ -98,7 +98,7 @@ export function ServerRecords() {
       {v.state === 'empty' && <StateBlock kind="empty" title={copy.noEvidence.title} body={copy.noEvidence.body} />}
       {v.state === 'ok' && (
         <>
-          {v.capped && <p className="srv-incomplete" data-testid="server-records-capped">{s.capped(EVIDENCE_LIST_LIMIT)}</p>}
+          {v.capped && <p className="srv-incomplete" data-testid="server-records-capped"><Text s={s.capped(EVIDENCE_LIST_LIMIT)} /></p>}
           {v.incomplete && !v.capped && <p className="srv-incomplete">{s.incomplete}</p>}
           <section aria-labelledby="srv-records-ev" className="srv-group">
             <h3 id="srv-records-ev">{s.recordsTitle}</h3>
