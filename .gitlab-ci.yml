@@ -11,9 +11,12 @@ stages:
   - classify
   - suites
   - publish # only the manual image jobs; not part of the suites, the child pipeline or `gate`
+  - release # Kawalys release images (web pipeline on the default branch, KAWALYS_RELEASE); after `gate`
+  - deploy # preflight, plan and the approval-gated deploy (.gitlab/ci/deploy/release.gitlab-ci.yml)
 
-# Manual, protected-ref-only image builds in validation mode (BACK-221): bff-image-depot (Depot, OIDC) and bff-image-native
-# (BuildKit fallback), each with its own tag and the same verification. No rule runs them in a merge request, push or classify flow.
+# Manual, protected-ref-only image builds in validation mode (BACK-221): <name>-image-depot (Depot, OIDC) and <name>-image-native
+# (BuildKit fallback) for bff and web, each with its own tag and the same verification. No rule runs them in a merge request,
+# push or classify flow. The release jobs reuse them with release rules (.gitlab/ci/deploy/release.gitlab-ci.yml).
 include:
   - local: .gitlab/ci/components/image-build.gitlab-ci.yml
     inputs:
@@ -21,6 +24,15 @@ include:
       dockerfile: deploy/pilot/server.Dockerfile
       registry_path: images/bff
       depot_project_id: kp07twl6xp
+  - local: .gitlab/ci/components/image-build.gitlab-ci.yml
+    inputs:
+      name: web
+      dockerfile: deploy/pilot/web.Dockerfile
+      registry_path: images/web
+      depot_project_id: kp07twl6xp
+      # The Descope project id the sign-in page is built for: a PUBLIC identifier (as in .github/workflows/images.yml).
+      build_arg: VITE_KAWALYS_DESCOPE_PROJECT_ID=P3MW4c80PMtyApvtGSONYmXy9fGt
+  - local: .gitlab/ci/deploy/release.gitlab-ci.yml
 
 # One pipeline per change: merge request pipelines, pushes to the default branch, and manual or API runs (manual = full run).
 # No branch pipeline is created for a branch that has an open merge request. A new commit cancels the older pipeline of the
@@ -66,6 +78,8 @@ classify:
       bash .github/scripts/test-deploy-workflow.sh
       bash .gitlab/ci/check-ci-contract.sh
       bash .gitlab/ci/test-select-suites.sh
+      bash .gitlab/ci/deploy/test-kawalys-release.sh
+      sh .gitlab/ci/components/test-image-publish.sh
     # Event mapping, fail-closed validation of the classifier output and the child pipeline: .gitlab/ci/select-suites.sh.
     # It never looks at a path; the canonical classifier decides. Tests: .gitlab/ci/test-select-suites.sh.
     - bash .gitlab/ci/select-suites.sh

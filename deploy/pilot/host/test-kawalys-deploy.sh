@@ -332,6 +332,26 @@ check '! called "pull"' "refused before pull"
 check '! called "checkout"' "refused before checkout"
 check 'release_env_unchanged' "release.env untouched"
 
+# BACK-221: a GitLab-registry release replacing a GHCR one deploys; each slot accepts only its own image path.
+GL="registry.gitlab.com/qanater-group2/kawalys/images"
+setup good_deploy_gitlab_registry_over_ghcr
+P_BFF="$GL/bff@sha256:$(printf 'c%.0s' {1..64})" P_WEB="$GL/web@sha256:$(printf 'd%.0s' {1..64})"
+run deploy
+common deployed
+check 'release_env_is "$P_BFF" "$P_WEB"' "release.env holds the GitLab-registry digests"
+check 'called "^pull using KAWALYS_BFF_IMAGE=$P_BFF"' "pull used the GitLab-registry digest"
+
+for bad in "registry.gitlab.com/other-group/kawalys/images/bff@sha256:$(printf 'c%.0s' {1..64})" \
+  "$GL/web@sha256:$(printf 'c%.0s' {1..64})" "$GL/bff:latest"; do
+  setup "invalid_gitlab_bff_${bad##*/}"
+  P_BFF="$bad"
+  run deploy
+  common refused
+  check 'has "KAWALYS_FAIL reason=bff_image_invalid"' "refuses $bad in the bff slot"
+  check '! called "pull"' "refused before pull"
+  check 'release_env_unchanged' "release.env untouched"
+done
+
 setup preflight_failure
 sed -i '/^KAWALYS_ALLOWED_HOSTS=/d' "$ROOT/.env.pilot"
 run deploy

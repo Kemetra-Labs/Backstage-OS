@@ -1,23 +1,42 @@
 # Shared steps of the image-build component (.gitlab/ci/components/image-build.gitlab-ci.yml). Sourced, not executed: the job's
 # script lines run in one shell, so the variables set here stay visible to the later lines. POSIX sh (alpine ash). Needs curl, jq.
 #
-#   image_preflight <depot|native>   refuse a redirected server or registry; for depot, refuse a static token and a missing ID token
+#   image_preflight <depot|native> <name> <registry path> <platform> [<KEY=VALUE build arg>]
+#                                    (arguments from the component inputs, never from variables); refuse a redirected server or registry; for depot, refuse a static token and a missing ID token
 #   image_auth                       write ~/.docker/config.json with the job's own ephemeral registry credential
-#   image_verify                     registry digest == build digest, then SBOM (spdx) and provenance (slsa) attestations present
+#   image_verify                     registry digest == build digest, then SBOM (spdx) and provenance (slsa) attestations
+#                                    present; writes image-<name>.ref (<registry path>@<digest>)
 #
-# Input (environment): IMAGE_REGISTRY_PATH (repository under $CI_REGISTRY_IMAGE); image_verify also reads
-# /tmp/meta.json (the build's metadata file with "containerimage.digest"). Sets IMAGE_TAG (<builder>-pipeline-<id>), REPO_PATH and IMAGE.
+# Sets IMAGE_NAME, IMAGE_REGISTRY_PATH (repository under $CI_REGISTRY_IMAGE), IMAGE_PLATFORM and IMAGE_BUILD_ARG from the
+# preflight arguments, overwriting any variable of the same name; image_verify also reads
+# /tmp/meta.json (the build's metadata file with "containerimage.digest"). Optional IMAGE_TAG_PREFIX (a-z). Sets IMAGE_TAG
+# ([<prefix>-]<builder>-pipeline-<id>), REPO_PATH and IMAGE.
 
 image_preflight() {
-  builder="$1"
+  builder="$1" IMAGE_NAME="$2" IMAGE_REGISTRY_PATH="$3" IMAGE_PLATFORM="$4" IMAGE_BUILD_ARG="${5:-}"
   echo "builder=$builder ref=$CI_COMMIT_REF_NAME protected=$CI_COMMIT_REF_PROTECTED source=$CI_PIPELINE_SOURCE"
   # Web and API pipelines accept pipeline variables, which override predefined ones: never send the job credential elsewhere.
   test "$CI_SERVER_URL" = "https://gitlab.com" && test "$CI_REGISTRY" = "registry.gitlab.com" \
     || { echo "[FAIL] unexpected CI_SERVER_URL or CI_REGISTRY"; exit 1; }
   # The tag is derived here, not read from a variable: a pipeline variable must not overwrite another run's evidence.
-  IMAGE_TAG="$builder-pipeline-$CI_PIPELINE_ID"
+  case "${IMAGE_TAG_PREFIX:-}" in *[!a-z]*) echo "[FAIL] invalid IMAGE_TAG_PREFIX"; exit 1 ;; esac
+  IMAGE_TAG="${IMAGE_TAG_PREFIX:+$IMAGE_TAG_PREFIX-}$builder-pipeline-$CI_PIPELINE_ID"
   case "${IMAGE_REGISTRY_PATH:-}" in
     ''|*..*|*[!a-z0-9/_.-]*|[!a-z0-9]*) echo "[FAIL] invalid IMAGE_REGISTRY_PATH"; exit 1 ;;
+  esac
+  case "${IMAGE_NAME:-}" in
+    ''|*[!a-z0-9-]*|[!a-z0-9]*) echo "[FAIL] invalid IMAGE_NAME"; exit 1 ;;
+  esac
+  case "${IMAGE_PLATFORM:-}" in
+    linux/amd64|linux/arm64) ;;
+    *) echo "[FAIL] invalid IMAGE_PLATFORM"; exit 1 ;;
+  esac
+  # One optional public build argument, KEY=VALUE, no space or shell character: it is expanded unquoted into the command.
+  case "${IMAGE_BUILD_ARG:-}" in
+    '') ;;
+    [!A-Z_]*|*[!A-Za-z0-9_=.-]*|*=*=*) echo "[FAIL] invalid IMAGE_BUILD_ARG"; exit 1 ;;
+    [A-Z_]*=*) ;;
+    *) echo "[FAIL] invalid IMAGE_BUILD_ARG"; exit 1 ;;
   esac
   if [ "$builder" = depot ]; then
     # A static token would bypass OIDC.
@@ -26,7 +45,7 @@ image_preflight() {
   fi
   REPO_PATH="${CI_REGISTRY_IMAGE#$CI_REGISTRY/}/$IMAGE_REGISTRY_PATH"
   IMAGE="$CI_REGISTRY/$REPO_PATH:$IMAGE_TAG"
-  export IMAGE_TAG REPO_PATH IMAGE
+  export IMAGE_TAG REPO_PATH IMAGE IMAGE_NAME IMAGE_PLATFORM IMAGE_BUILD_ARG
   echo "image: $IMAGE"
 }
 
@@ -74,4 +93,6 @@ image_verify() {
   grep -qi spdx /tmp/predicates.txt && grep -qi 'slsa.dev/provenance' /tmp/predicates.txt \
     || { echo "[FAIL] SBOM (spdx) or provenance (slsa) attestation missing"; exit 1; }
   echo "[OK] $IMAGE: registry digest equals the build digest; SBOM and provenance attestations present"
+  # Handed to release jobs as an artifact file (never a dotenv report: a pipeline variable would override that).
+  printf '%s\n' "$CI_REGISTRY/$REPO_PATH@$build_digest" > "image-$IMAGE_NAME.ref"
 }

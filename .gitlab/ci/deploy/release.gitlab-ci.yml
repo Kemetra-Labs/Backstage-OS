@@ -1,0 +1,100 @@
+# Kawalys release and deploy on GitLab (BACK-221), the port of .github/workflows/images.yml + deploy-kawalys.yml.
+# Owner setup and trust: docs/DEPLOY-KAWALYS-GITLAB.md. The GitHub workflows stay in place as the rollback path.
+#
+# Start: set the protected project variable KAWALYS_RELEASE to depot (or native during a Depot outage), then Build >
+# Pipelines > Run pipeline on the default branch, with NO pipeline variables (project setting: no one may set them).
+# A web pipeline runs every suite, so `gate` (a `needs` of every job here) is the full required check for this exact commit.
+#   <name>-release-<builder>  build, push and verify bff and web (component jobs, release rules), tag <builder>-pipeline-<id>
+#   kawalys-deploy-preflight  the two verified digests of THIS pipeline, cross-checked in the registry; planned ledger
+#   kawalys-deploy-plan       environment kawalys-plan (tier other): GitLab OIDC -> plan role, KawalysDeployPlan, admission
+#   kawalys-deploy            manual; environment kawalys-pilot (tier production, owner approval): deploy role, KawalysDeploy
+# Not playing kawalys-deploy is the dry run. Values pass between jobs as artifact files, never dotenv reports.
+
+variables:
+  # Default only: the release switch is the protected project variable KAWALYS_RELEASE, never a pipeline variable.
+  KAWALYS_RELEASE: "none"
+
+.kawalys-release-base:
+  stage: release
+  interruptible: false
+  needs: [gate]
+  variables:
+    IMAGE_TAG_PREFIX: release # tag release-<builder>-pipeline-<id>: a played validation job (no prefix) never overwrites it
+
+# Each builder job is the component job with release rules: automatic, never allowed to fail, one builder per pipeline.
+bff-release-depot:
+  extends: [bff-image-depot, .kawalys-release-base]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $KAWALYS_RELEASE == "depot"'
+web-release-depot:
+  extends: [web-image-depot, .kawalys-release-base]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $KAWALYS_RELEASE == "depot"'
+bff-release-native:
+  extends: [bff-image-native, .kawalys-release-base]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $KAWALYS_RELEASE == "native"'
+web-release-native:
+  extends: [web-image-native, .kawalys-release-base]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $KAWALYS_RELEASE == "native"'
+
+.kawalys-deploy-base:
+  stage: deploy
+  image: node:24.22-bookworm # Node 24 runs deploy-admission.mjs (type stripping), as in classify
+  interruptible: false
+  resource_group: deploy-kawalys # one preflight, plan or deploy at a time, never cancelled
+  variables:
+    GIT_DEPTH: "1"
+    DEBIAN_FRONTEND: noninteractive
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends jq awscli >/dev/null
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && ($KAWALYS_RELEASE == "depot" || $KAWALYS_RELEASE == "native")'
+  artifacts:
+    when: always
+    paths:
+      - release/ # never holds the ID token (kawalys-release.sh writes it under mktemp, outside the project)
+    expire_in: 1 year # ledgers are evidence; never re-run an old kawalys-deploy as a rollback (docs/DEPLOY-KAWALYS-GITLAB.md)
+
+kawalys-deploy-preflight:
+  extends: .kawalys-deploy-base
+  # optional: only one builder's jobs exist; a missing image file then fails the preflight (fail closed).
+  needs:
+    - gate
+    - { job: bff-release-depot, optional: true }
+    - { job: web-release-depot, optional: true }
+    - { job: bff-release-native, optional: true }
+    - { job: web-release-native, optional: true }
+  script:
+    - env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD bash .gitlab/ci/deploy/kawalys-release.sh preflight
+
+kawalys-deploy-plan:
+  extends: .kawalys-deploy-base
+  needs: [kawalys-deploy-preflight]
+  environment:
+    name: kawalys-plan
+    action: prepare # no deployment record; the protected environment and its tier reach the ID token
+    deployment_tier: other
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  script:
+    - env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD bash .gitlab/ci/deploy/kawalys-release.sh plan
+
+kawalys-deploy:
+  extends: .kawalys-deploy-base
+  needs: [kawalys-deploy-preflight, kawalys-deploy-plan]
+  environment:
+    name: kawalys-pilot
+    deployment_tier: production
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: sts.amazonaws.com
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && ($KAWALYS_RELEASE == "depot" || $KAWALYS_RELEASE == "native")'
+      when: manual # playing it is the "deploy" mode; the protected environment then waits for the owner's approval
+      allow_failure: false
+  script:
+    - env -u BASH_ENV -u ENV -u NODE_OPTIONS -u LD_PRELOAD bash .gitlab/ci/deploy/kawalys-release.sh deploy
