@@ -2,14 +2,18 @@
 
 /* screen header */
 .screen-head { display: grid; gap: 8px; }
+/* BACK-225 polish: a short gold rule under every screen title, the one brand accent per screen. */
+.screen-head h1::after { content: ""; display: block; width: 44px; height: 3px; margin-top: 10px; border-radius: 2px; background: linear-gradient(to right, var(--gold), transparent); }
+[dir="rtl"] .screen-head h1::after { background: linear-gradient(to left, var(--gold), transparent); }
 .screen-head .lede { font-size: 15.5px; color: var(--ink-2); max-width: 72ch; }
 .crumbs a { color: var(--ink-2); }
 .crumbs a:hover { color: var(--gold-hi); }
 .crumbs a, .crumbs span[aria-current] { display: inline-flex; align-items: center; min-height: 24px; }
 
 /* panels: one surface level, never nested */
-.panel { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); min-width: 0; align-content: start; }
-.panel-default { background: var(--surface); }
+.panel { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); min-width: 0; align-content: start;
+  box-shadow: inset 0 1px 0 var(--line-2), 0 22px 44px -30px rgba(0, 0, 0, .6); }
+.panel-default { background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 55%, var(--surface)), var(--surface) 160px); }
 .panel-raised { background: var(--surface-2); }
 .panel-stage { background: radial-gradient(120% 100% at 30% 0%, #0f1d30 0%, var(--surface) 70%); }
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }

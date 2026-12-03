@@ -19,11 +19,16 @@
   --gold-soft: rgba(221, 170, 87, .13);
   --gold-line: rgba(221, 170, 87, .42);
   --green: #24C98B;
-  --amber: #F4B64B;
+  --amber: #F2804A; /* BACK-225 polish: attention moved from amber to orange so it never reads as the brand gold */
   --coral: #EF6572;
   --coral-line: rgba(239, 101, 114, .42);
   --violet-ink: #B7AAE8;
   --blue: #5B9BF0;
+  /* BACK-225 polish: "sight", the horizon cyan of the lenses, used only for the ambient glow behind the host screens. */
+  --sight: #2DE2EC;
+  --sight-glow: rgba(45, 226, 236, .11);
+  --sight-line: rgba(45, 226, 236, .28);
+  --gold-glow: rgba(221, 170, 87, .06);
   --unk: #9AA7B8;
   --unk-line: rgba(154, 167, 184, .40);
   --obs: var(--green);

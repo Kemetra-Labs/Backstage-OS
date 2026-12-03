@@ -50,7 +50,7 @@ function createMaterialPool(): MaterialPool {
   };
   // Honest semantic palette from tokens.css: never green/healthy when health is unknown.
   const prReady = new MeshStandardMaterial({ color: '#5B9BF0', roughness: 0.55, metalness: 0.15 });
-  const prDraft = new MeshStandardMaterial({ color: '#F4B64B', roughness: 0.6, metalness: 0.12 });
+  const prDraft = new MeshStandardMaterial({ color: '#F2804A', roughness: 0.6, metalness: 0.12 });
   const prStale = new MeshStandardMaterial({ color: '#A37B35', roughness: 0.75, metalness: 0.08 });
   const prUnknown = new MeshStandardMaterial({ color: '#9AA7B8', roughness: 0.75, metalness: 0.08 });
   const selectedRing = new MeshStandardMaterial({
