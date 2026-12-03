@@ -12,7 +12,7 @@ only then do they move, unchanged, to a shared GitLab CI/CD catalog project. No 
 |---|---|
 | GitLab Ultimate | Central quality authority: the classifier, the mandatory gate, the merge decision (after the mirror flip), the registry |
 | Smart CI (classifier) | Decides which suites a change needs; one source of truth per repository, fail-closed on drift |
-| CircleCI | Executes the heavy browser suite when `KAWALYS_HEAVY_EXECUTOR=circleci` (`large`, 1 worker, sized from the A4 benchmark); GitLab verifies its result for the exact commit (section 2) |
+| CircleCI | Executes the heavy browser suite when `.circleci/heavy-suite.json` says `executor: circleci` (default sizing `large`, 1 worker, from the A4 benchmark); GitLab verifies its result for the exact commit (section 2) |
 | Depot | Accelerated container builds, official `depot build` with GitLab OIDC; today manual validation (see section 3) |
 | Native GitLab runners | Always-available execution and fallback for every suite and for image builds |
 
@@ -33,14 +33,20 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
    validated, with the proven A4 values as defaults).
 3. **GitLab verifies; it never trusts a status.** The verifier job (`app-e2e-circleci-verify`, `.gitlab/ci/circleci/verify.sh`)
    reads CircleCI's API and passes only when the newest push-triggered CircleCI pipeline for the exact checked-out commit and
-   branch has workflow `kawalys-heavy` and job `app-e2e-complete` in success. Failed, cancelled, errored, missing, stale (other
-   commit), unreachable or still running at the deadline all fail `gate`; this closes the V1a/V1b gap without commit statuses.
-   Coverage is enforced on the CircleCI side: `app-e2e-complete` fails unless every node reported and the JUnit totals equal the
-   Playwright inventory of that commit with 0 failed.
+   branch has workflow `kawalys-heavy` in success. Failed, cancelled, errored, missing, stale (other commit), unreachable or still
+   running at the deadline all fail `gate`, and so does a setup workflow (`kawalys-select`) that finished without starting
+   `kawalys-heavy` (CircleCI's switch or selection disagreed with GitLab's); this closes the V1a/V1b gap without commit statuses.
+   Coverage is enforced on the CircleCI side by Playwright test id (`.circleci/completeness.mjs`): every node left its JSON report,
+   every test of the commit's inventory ran exactly once and none outside it, none failed or was flaky, and every skipped test
+   carries a skip/fixme reason approved for its spec file in `heavy-suite.json` `allowed_skips`. A skip without a reason (a crashed
+   or interrupted node) or with an unapproved reason fails it.
 4. **Official integrations first, least privilege.** CircleCI starts from its own GitLab push trigger; GitLab launches nothing in
    CircleCI and holds no CircleCI write credential. The one credential is `CIRCLECI_VERIFIER_TOKEN`: a Viewer-only bot in this org
-   only, masked and hidden, not protected (feature branches are unprotected; owner decision 2026-12-03), environment scope
-   `circleci-verify` so only the verifier job receives it. CircleCI write access (trigger, rerun) stays owner-only.
+   only, masked and hidden, environment scope `circleci-verify`. That environment is protected with owner-only "Allowed to deploy",
+   and the verifier is a deployment job in it, so a pipeline started by anyone else cannot run it and never receives the token,
+   on any branch. Before activation, prove with a negative test that a job declaring the same environment with
+   `action: access` (or `prepare`/`verify`) does not receive the token when run by a user outside "Allowed to deploy"; if it
+   does, do not activate. CircleCI write access (trigger, rerun) stays owner-only.
 5. **Limits.** Merged-results pipelines and merge trains test a merge commit CircleCI never builds; the verifier refuses them (use
    `native`). Routing another suite means a `ROUTED` entry, its own CircleCI workflow and completeness check, and the same evidence:
    identical test count, and failed, missing and stale results each blocking the merge.
