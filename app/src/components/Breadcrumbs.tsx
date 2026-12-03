@@ -4,7 +4,7 @@ import { Text } from './Text';
 export interface Crumb {
   /** Copy with {braces} for left-to-right tokens. */
   readonly label: string;
-  /** Route href (from hrefFor). The last crumb has none: it is the current page. */
+  /** Route href (from carry in the app context). The last crumb has none: it is the current page. */
   readonly href?: string;
 }
 

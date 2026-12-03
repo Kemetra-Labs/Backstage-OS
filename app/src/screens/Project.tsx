@@ -3,7 +3,6 @@ import { useApp } from '../app/AppContext';
 import { L } from '../components/L';
 import { ScreenHeader } from '../components/ScreenHeader';
 import type { WorldComponent, WorldProject } from '../contract/world';
-import { hrefFor } from '../nav/routes';
 import { DEFAULT_FILTERS, deliveryRows, risksFor, sourceRows, type Filters } from '../view/projectView';
 import { componentById, projectById, triadOf } from '../view/world';
 import '../styles/screens/project.css';
@@ -35,14 +34,14 @@ export function Project({ projectId, componentId }: Props) {
 }
 
 function ProjectBody({ project, component }: { readonly project: WorldProject; readonly component: WorldComponent | undefined }) {
-  const { lang, persona, shell } = useApp();
+  const { lang, persona, shell, carry } = useApp();
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [mode, setMode] = useState<ViewMode>('map');
   const narrow = useNarrow();
   const t = hostCopy('PROJECT_COPY', lang);
-  const projectHref = hrefFor({ name: 'project', projectId: project.id });
+  const projectHref = carry({ name: 'project', projectId: project.id });
   const crumbs = [
-    { label: shell.nav.portfolio, href: hrefFor({ name: 'portfolio' }) },
+    { label: shell.nav.portfolio, href: carry({ name: 'portfolio' }) },
     component ? { label: `{${project.name}}`, href: projectHref } : { label: `{${project.name}}` },
     ...(component ? [{ label: `{${component.name}}` }] : []),
   ];

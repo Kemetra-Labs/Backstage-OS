@@ -7,12 +7,12 @@ import { useApp } from '../app/AppContext';
 import { toHostRoute, toMapContext } from '../bridge/mapContext';
 import { mapRoute } from '../bridge/lensState';
 import { fallbackNode, MissionMapBC } from '../lenses/screens/MissionMapBC';
-import { hrefFor } from '../nav/routes';
+import { carryNow } from '../nav/carry';
 import './lensStyles';
 import { hostCopy } from '../i18n/host';
 
 export default function MissionMapLens() {
-  const { persona, lang, route } = useApp();
+  const { persona, lang, route, carry } = useApp();
   const copy = hostCopy('MAP_LENS_COPY', lang);
   const ctx = useMemo(() => toMapContext({ persona, lang, route }), [persona, lang, route]);
   // The link describes what the map is showing: the selected node, or the node the map falls back to when none is selected.
@@ -22,7 +22,7 @@ export default function MissionMapLens() {
   // restricted id is not kept in the URL, the history or a copied link. (replaceState: no new history entry, no navigation.)
   useEffect(() => {
     if (route.name === 'map' && route.node !== undefined && ctx.node === null) {
-      window.history.replaceState(null, '', `${window.location.search}${hrefFor(mapRoute(ctx, {}))}`);
+      window.history.replaceState(null, '', `${window.location.search}${carryNow(mapRoute(ctx, {}))}`);
     }
   }, [route, ctx]);
 
@@ -31,7 +31,7 @@ export default function MissionMapLens() {
       <MissionMapBC />
       <p className="kv2-host-link">
         {project
-          ? <a href={hrefFor(project)} data-testid="map-open-project">{copy.openProject}</a>
+          ? <a href={carry(project)} data-testid="map-open-project">{copy.openProject}</a>
           : <span data-testid="map-no-project">{copy.noProject}</span>}
         {project && <span className="kv2-host-note"> {copy.openProjectNote}</span>}
       </p>

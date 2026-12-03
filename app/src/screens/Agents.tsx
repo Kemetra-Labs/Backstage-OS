@@ -3,7 +3,6 @@ import { useApp } from '../app/AppContext';
 import { LensBoundary } from '../components/LensBoundary';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
-import { hrefFor } from '../nav/routes';
 import { agentRoster } from '../view/agentView';
 import '../styles/screens/agents.css';
 import { ActivityHistory } from './agents/ActivityHistory';
@@ -20,7 +19,7 @@ const AgentFlightDeckLens = lazy(() => import('./AgentFlightDeckLens'));
  * the default view and is unchanged.
  */
 export function Agents() {
-  const { shell, lang, persona, world, route } = useApp();
+  const { shell, lang, persona, world, route, carry } = useApp();
   const copy = hostCopy('AGENTS_COPY', lang);
   const views = hostCopy('AGENTS_VIEW_COPY', lang);
   const deck = route.name === 'agents' && route.view === 'deck';
@@ -28,8 +27,8 @@ export function Agents() {
     <>
       <ScreenHeader title={shell.nav.agents} lede={<Text s={copy.lede} />} />
       <nav className="view-switch" aria-label={views.label}>
-        <a href={hrefFor({ name: 'agents' })} aria-current={deck ? undefined : 'page'} data-view="roster">{views.roster}</a>
-        <a href={hrefFor({ name: 'agents', view: 'deck' })} aria-current={deck ? 'page' : undefined} data-view="deck">{views.deck}</a>
+        <a href={carry({ name: 'agents' })} aria-current={deck ? undefined : 'page'} data-view="roster">{views.roster}</a>
+        <a href={carry({ name: 'agents', view: 'deck' })} aria-current={deck ? 'page' : undefined} data-view="deck">{views.deck}</a>
       </nav>
       {deck ? (
         <LensBoundary label="Agent Flight Deck" fallback={<p className="note" role="status" data-testid="deck-failed">{views.failed}</p>}>

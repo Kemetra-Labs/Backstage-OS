@@ -11,7 +11,6 @@ import { StageMap } from '../components/StageMap';
 import { Breadcrumbs } from '../components/Breadcrumbs';
 import { DemoNote } from '../components/DemoMark';
 import { Text } from '../components/Text';
-import { hrefFor } from '../nav/routes';
 import { crumbTrail } from '../view/investigationView';
 import { investigationById } from '../view/world';
 import { CorrelationPanel } from './investigation/CorrelationPanel';
@@ -32,7 +31,7 @@ type CopyState = 'idle' | 'copied' | 'failed';
  * Everything shown comes from the persona view; the screen never reads the fixture fields itself.
  */
 export function InvestigationRoom({ persona, lang, copy }: Props) {
-  const { world, investigation } = useApp();
+  const { world, investigation, carry } = useApp();
   const view = viewFor(persona, investigation);
   const [openId, setOpenId] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<CopyState>('idle');
@@ -67,8 +66,8 @@ export function InvestigationRoom({ persona, lang, copy }: Props) {
   const explorerText = hostCopy('INVESTIGATION', lang).openExplorer;
   // Portfolio and the product are links; the case itself is the current page.
   const crumbHrefs = [
-    hrefFor({ name: 'portfolio' }),
-    summary ? hrefFor({ name: 'project', projectId: summary.projectId, componentId: summary.componentId }) : undefined,
+    carry({ name: 'portfolio' }),
+    summary ? carry({ name: 'project', projectId: summary.projectId, componentId: summary.componentId }) : undefined,
     undefined,
   ];
   const stage = <StageMap nodes={view.nodes} persona={persona} copy={copy} lang={lang} />;
@@ -135,7 +134,7 @@ export function InvestigationRoom({ persona, lang, copy }: Props) {
           copy={copy}
           lang={lang}
           onClose={close}
-          explorer={{ href: hrefFor({ name: 'evidence', id: item.id, from: meta.id }), label: explorerText }}
+          explorer={{ href: carry({ name: 'evidence', id: item.id, from: meta.id }), label: explorerText }}
         />
       )}
     </>

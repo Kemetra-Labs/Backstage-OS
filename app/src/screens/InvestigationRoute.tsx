@@ -3,7 +3,6 @@ import '../styles/screens/investigation.css';
 import { useApp } from '../app/AppContext';
 import { LensBoundary } from '../components/LensBoundary';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { hrefFor } from '../nav/routes';
 import { investigationById } from '../view/world';
 import { InvestigationRoom } from './InvestigationRoom';
 import { CaseNotFound, SummaryRoom } from './investigation/SummaryRoom';
@@ -17,7 +16,7 @@ const ReplayLens = lazy(() => import('./ReplayLens'));
  * (`#/investigation/<id>/replay[/<event>]`). Other known cases get a summary room; unknown ids an error state.
  */
 export function InvestigationRoute({ id }: { readonly id: string }) {
-  const { persona, lang, copy, world, investigation, route } = useApp();
+  const { persona, lang, copy, world, investigation, route, carry } = useApp();
   const inv = investigationById(world, id);
   if (!inv) return <CaseNotFound id={id} />;
   if (!(inv.fullRoom && id === investigation.id)) return <SummaryRoom id={id} />;
@@ -25,8 +24,8 @@ export function InvestigationRoute({ id }: { readonly id: string }) {
   const replay = route.name === 'investigation' && route.view === 'replay';
   const switcher = (
     <nav className="view-switch" aria-label={views.label}>
-      <a href={hrefFor({ name: 'investigation', id })} aria-current={replay ? undefined : 'page'} data-view="room">{views.room}</a>
-      <a href={hrefFor({ name: 'investigation', id, view: 'replay' })} aria-current={replay ? 'page' : undefined} data-view="replay">{views.replay}</a>
+      <a href={carry({ name: 'investigation', id })} aria-current={replay ? undefined : 'page'} data-view="room">{views.room}</a>
+      <a href={carry({ name: 'investigation', id, view: 'replay' })} aria-current={replay ? 'page' : undefined} data-view="replay">{views.replay}</a>
     </nav>
   );
   if (!replay) return <>{switcher}<InvestigationRoom persona={persona} lang={lang} copy={copy} /></>;

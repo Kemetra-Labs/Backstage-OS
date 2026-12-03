@@ -5,6 +5,9 @@ import type { Lang, Persona } from './contract/types';
 import { INV_DEMO_7 } from './fixture/inv-demo-7';
 import { WORLD } from './fixture/world';
 import { authorizedInvestigation, authorizedWorld } from './view/authorize';
+import { viewContextFor } from './view/contextPolicy';
+import { hrefCarrying } from './nav/context';
+import { useHash } from './nav/carry';
 import type { Route } from './nav/routes';
 import { useRoute } from './nav/useRoute';
 import { AppShell } from './shell/AppShell';
@@ -78,6 +81,7 @@ export function App() {
 function MainApp() {
   const [{ persona, lang }, setState] = useState(initial);
   const route = useRoute();
+  const hash = useHash();
   // Live mode only (BACK-51 P2): one session store for the app's life, above every screen. The default build creates none.
   const [session] = useState(() => (LIVE ? new SessionStore() : null));
   // BACK-127: the first check, and a read-only re-check when the owner comes back (tab visible, online); no timer.
@@ -91,6 +95,10 @@ function MainApp() {
 
   const world = useMemo(() => authorizedWorld(WORLD, persona), [persona]);
   const investigation = useMemo(() => authorizedInvestigation(INV_DEMO_7, persona), [persona]);
+
+  // BACK-124: every link carries the view context of the current hash; the parts this screen cannot show are reported, not dropped.
+  const carry = useCallback((next: Route) => hrefCarrying(hash, next), [hash]);
+  const viewContext = useMemo(() => viewContextFor(hash, route, world), [hash, route, world]);
 
   const setPersona = useCallback((p: Persona) => setState((s) => ({ ...s, persona: p })), []);
   const setLang = useCallback((l: Lang) => setState((s) => ({ ...s, lang: l })), []);
@@ -118,8 +126,8 @@ function MainApp() {
   }, [lang, title]);
 
   const value = useMemo<AppState>(
-    () => ({ persona, lang, copy, shell, route, world, investigation, setPersona, setLang }),
-    [persona, lang, copy, shell, route, world, investigation, setPersona, setLang],
+    () => ({ persona, lang, copy, shell, route, carry, viewContext, world, investigation, setPersona, setLang }),
+    [persona, lang, copy, shell, route, carry, viewContext, world, investigation, setPersona, setLang],
   );
 
   return (

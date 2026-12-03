@@ -9,11 +9,10 @@ import { AttentionEvidence } from './portfolio/AttentionEvidence';
 import { GitHubReads } from './portfolio/GitHubReads';
 import { ProductEntry } from './portfolio/ProductEntry';
 import { hostCopy } from '../i18n/host';
-import { hrefFor } from '../nav/routes';
 
 /** Portfolio / Mission Overview (BACK-11): one entry per product and an evidence-linked attention list. */
 export function Portfolio() {
-  const { shell, lang, persona, world } = useApp();
+  const { shell, lang, persona, world, carry } = useApp();
   const c = hostCopy('PORTFOLIO_COPY', lang);
   const [filter, setFilter] = useState<ProductFilter>('all');
   const v = useMemo(() => portfolioView(world, persona, lang, filter), [world, persona, lang, filter]);
@@ -34,7 +33,7 @@ export function Portfolio() {
       </Panel>
       <GitHubReads />
       {/* BACK-121: the Code Review Room, a read-only drill-down of these reads (outside the panel: the panel itself holds no link). */}
-      <p className="pf-review-entry"><a href={hrefFor({ name: 'review' })} data-testid="portfolio-review-entry">{c.review.entry}</a></p>
+      <p className="pf-review-entry"><a href={carry({ name: 'review' })} data-testid="portfolio-review-entry">{c.review.entry}</a></p>
     </>
   );
 }

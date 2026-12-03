@@ -1,6 +1,5 @@
 import { useApp } from '../app/AppContext';
 import { formatAge } from '../i18n/format';
-import { hrefFor } from '../nav/routes';
 import { decisionDetailView } from '../view/decisionView';
 import { Panel } from '../components/Panel';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -17,9 +16,9 @@ import '../styles/screens/decisions.css';
 /** Decision detail (BACK-13). Everything is display: no option is selectable and nothing here decides. */
 export function DecisionDetail({ id }: { readonly id: string }) {
   const { persona, lang, copy, shell, c, style } = useDecisionsUi();
-  const { world } = useApp();
+  const { world, carry } = useApp();
   const v = decisionDetailView(world, id, persona, lang);
-  const inbox = { label: shell.nav.decisions, href: hrefFor({ name: 'decisions' }) };
+  const inbox = { label: shell.nav.decisions, href: carry({ name: 'decisions' }) };
 
   if (!v) {
     return (
@@ -95,11 +94,11 @@ export function DecisionDetail({ id }: { readonly id: string }) {
       <Panel id="dec-links" title={c.linksTitle} testId="dec-links">
         <div className="dec-links">
           {v.investigationId && (
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'investigation', id: v.investigationId })}>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'investigation', id: v.investigationId })}>
               <Text s={c.openCase(v.investigationId)} />
             </a>
           )}
-          <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'project', projectId: v.projectId })}>
+          <a className="btn btn-quiet btn-link" href={carry({ name: 'project', projectId: v.projectId })}>
             <Text s={c.viewProject(v.projectName)} />
           </a>
         </div>
