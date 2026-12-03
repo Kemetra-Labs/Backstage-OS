@@ -714,10 +714,11 @@ run nonsense
 common refused
 
 # ------------------------------------------------------------------ BACK-52 GitHub source
-gh_settings() { # app inst source arn [deployment environments]
+gh_settings() { # app inst source arn [deployment environments] [refresh minutes]
   printf '# test\nKAWALYS_GITHUB_APP_ID=%s\nKAWALYS_GITHUB_INSTALLATION_ID=%s\nKAWALYS_APPROVED_SOURCES=%s\nKAWALYS_GITHUB_KEY_SECRET_ARN=%s\n' \
     "$1" "$2" "$3" "$4" > "$ROOT/repo/deploy/pilot/github-source.env"
   if [[ $# -ge 5 ]]; then printf 'KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=%s\n' "$5" >> "$ROOT/repo/deploy/pilot/github-source.env"; fi
+  if [[ $# -ge 6 ]]; then printf 'KAWALYS_GITHUB_REFRESH_MINUTES=%s\n' "$6" >> "$ROOT/repo/deploy/pilot/github-source.env"; fi
 }
 
 setup github_off_without_settings_file
@@ -863,6 +864,45 @@ printf 'KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=aws-lab\n' >> "$ROOT/.env.pilot"
 run deploy
 common refused
 check 'has "KAWALYS_FAIL reason=github_settings_conflict"' "the deployment environments set in .env.pilot refuse"
+
+# BACK-227: the refresh interval comes from the release's github-source.env, never from .env.pilot.
+setup github_refresh_on_deploy
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "" 15
+run deploy
+common deployed
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh=15 deploy=unset :: "' \
+  "the refresh interval (BACK-227) reaches up with the other settings"
+
+setup github_refresh_upper_bound_accepted
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "" 10080
+run deploy
+common deployed
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh=10080 deploy=unset :: "' \
+  "one week, the BFF's upper bound, is accepted"
+
+setup github_refresh_empty_stays_unset
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "" ""
+run deploy
+common deployed
+check 'called "^GHENV docker keymatch=yes app=5978049 inst=187128514 src=$GH_SOURCE refresh= deploy=unset :: "' \
+  "an empty interval is not exported: no scheduler"
+
+i=0
+for bad in '14' '10081' '015' '15m' '-1' '0' '1e2' '15 ' '99999999999999999999' '15;touch /tmp/pwn'; do
+  i=$((i + 1))
+  setup "github_refresh_invalid_refused_$i"
+  gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "" "$bad"
+  run deploy
+  common refused
+  check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "refresh interval '$bad' refuses"
+  check '! called "^aws "' "no aws call for an invalid refresh interval"
+  check '! called "pull"' "refused before pull"
+done
+
+setup plan_refuses_an_invalid_refresh_interval
+gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN" "" 5
+run plan
+check 'has "KAWALYS_FAIL reason=github_settings_invalid"' "plan reports the invalid interval like deploy"
 
 setup github_rollback_starts_previous_release_without_github
 gh_settings 5978049 187128514 "$GH_SOURCE" "$GH_ARN"
