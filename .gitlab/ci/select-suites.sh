@@ -10,8 +10,11 @@
 # Env in:  CI_PIPELINE_SOURCE, CI_MERGE_REQUEST_DIFF_BASE_SHA, CI_COMMIT_BEFORE_SHA
 # Env opt: CLASSIFIER (default .github/scripts/classify-changes.sh), FRAGMENT_DIR (default .gitlab/ci/jobs),
 #          OUT_DIR (default .), HEAD_REF (default HEAD),
-#          KAWALYS_HEAVY_EXECUTOR (native | circleci, default native): who executes the ROUTED suites (owner decision 2026-12-03,
-#          BACK-221). circleci writes the suite's verifier fragment instead of its native fragment, never both; any other value stops.
+#          HEAVY_CONFIG (default .circleci/heavy-suite.json): its `executor` (native | circleci) says who executes the ROUTED
+#          suites (owner decision 2026-12-03, BACK-221). It is committed and reviewed, and CircleCI reads the same file, so CircleCI
+#          runs a suite only when GitLab waits for it. circleci writes the suite's verifier fragment instead of its native
+#          fragment, never both. KAWALYS_HEAVY_EXECUTOR=native (a CI/CD variable) is the emergency fallback to native execution;
+#          it can only lower the executor to native. Any other value, or an unreadable executor, stops.
 # Out:     $OUT_DIR/classifier.out, $OUT_DIR/child-pipeline.yml, and a "Selected / Skipped" summary on stdout.
 # Tests:   .gitlab/ci/test-select-suites.sh
 set -uo pipefail

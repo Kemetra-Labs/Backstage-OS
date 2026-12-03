@@ -1,16 +1,21 @@
 # App browser suite executed on CircleCI (BACK-221; owner decision 2026-12-03: CircleCI runs the heavy tests, GitLab decides).
-# select-suites.sh writes this fragment INSTEAD of app-e2e.yml when KAWALYS_HEAVY_EXECUTOR=circleci, so the suite keeps exactly one
-# mandatory executor. CircleCI starts from its own GitLab push trigger and runs .circleci/config.yml (workflow kawalys-heavy:
-# Chromium 2 nodes, WebKit 5 nodes, then app-e2e-complete, which fails unless every node reported and the JUnit totals equal the
-# Playwright inventory of the commit). This job does not trust GitLab commit statuses (any Developer can post one under the same
-# name): it reads CircleCI's API with a read-only token and passes only when the newest CircleCI pipeline for this exact checked-out
-# commit has kawalys-heavy and app-e2e-complete in success. Failed, cancelled, missing, stale (other commit), unreachable or still
-# running at the deadline all fail the job and therefore `gate`. Fallback: KAWALYS_HEAVY_EXECUTOR=native (or unset) runs app-e2e.yml.
+# select-suites.sh writes this fragment INSTEAD of app-e2e.yml when the committed .circleci/heavy-suite.json says
+# executor=circleci (and no KAWALYS_HEAVY_EXECUTOR=native override is set), so the suite keeps exactly one mandatory executor.
+# CircleCI reads the same file and the same Smart CI classifier, so it runs the suite exactly for the commits GitLab waits on
+# (.circleci/config.yml, select.mjs, heavy.yml; app-e2e-complete checks every test of the commit's inventory by id).
+# This job does not trust GitLab commit statuses (any Developer can post one under the same name): it reads CircleCI's API with a
+# read-only token and passes only when the newest push-triggered CircleCI pipeline for this exact checked-out commit and branch
+# has kawalys-heavy and app-e2e-complete in success. Failed, cancelled, errored, not started, missing, stale (other commit),
+# unreachable or still running at the deadline all fail the job and therefore `gate`.
 #
-# Needs (project CI/CD variables, set by the owner): CIRCLECI_VERIFIER_TOKEN (CircleCI Viewer-only bot token; masked and hidden,
-# not protected because feature branches are not protected: owner decision 2026-12-03; environment scope `circleci-verify`, so
-# only this job receives it, not dependency install scripts or scanners in other jobs) and CIRCLECI_ORG_ID (public org UUID).
-# The CircleCI project id is fixed below. CircleCI write access (trigger, rerun) stays owner-only: it is gate-equivalent.
+# Trust boundary for the token (owner correction 2026-12-03): CIRCLECI_VERIFIER_TOKEN (CircleCI Viewer-only bot, masked and hidden)
+# is scoped to the environment `circleci-verify`, and that environment is PROTECTED with "Allowed to deploy" = the owner only.
+# This job is a deployment to it (no `action: access`/`prepare`/`verify`: those do not enforce the protection), so GitLab runs it,
+# and hands it the token, only in pipelines of an allowed user; for anyone else the job fails before any script runs, as does
+# any other job a branch adds with the same environment. The token is therefore never reachable from a pipeline that someone
+# without that access started, even though feature branches are unprotected. A pipeline the owner starts runs the branch's
+# code: start pipelines only for branches you trust while the switch is on, or override with KAWALYS_HEAVY_EXECUTOR=native.
+# CIRCLECI_ORG_ID (public org UUID) is an ordinary variable. CircleCI write access (trigger, rerun) stays owner-only.
 #
 # Merged-results pipelines and merge trains test a merge commit GitLab never pushes, so CircleCI cannot build it: the job stops
 # at once instead of timing out (the project uses plain merge request pipelines; enabling those needs a different design).
@@ -22,8 +27,8 @@ app-e2e-circleci-verify:
   timeout: 60 minutes
   allow_failure: false
   environment:
-    name: circleci-verify # scopes CIRCLECI_VERIFIER_TOKEN to this job; access only, no deployment is recorded
-    action: access
+    name: circleci-verify # protected environment, owner-only deploy: the only job that receives CIRCLECI_VERIFIER_TOKEN
+    deployment_tier: testing
   rules:
     - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
       when: delayed

@@ -2,7 +2,8 @@
 # BACK-221 A4: verify a CircleCI result for the exact commit GitLab is testing, from CircleCI's own API (not GitLab commit
 # statuses, which any Developer can post under the same name). Fail-closed: success only when the newest CircleCI pipeline
 # for this branch whose revision equals the checked-out commit has the named workflow in `success` and the required job in
-# `success`. Failed, errored, canceled, unauthorized, missing or still running at the deadline all fail.
+# `success`. Failed, errored, canceled, unauthorized, missing or still running at the deadline all fail; so does a setup
+# workflow (kawalys-select) that finished without starting the named workflow (its switch or selection disagrees with GitLab's).
 # POSIX sh; needs curl and jq. Used by .gitlab/ci/jobs/app-e2e-circleci.yml (owner decision 2026-12-03, BACK-221).
 #
 #   verify.sh <project-slug> <branch> <workflow> <required-job>
@@ -12,6 +13,7 @@ set -eu
 slug="$1" branch="$2" workflow="$3" job="$4"
 api="${CIRCLECI_API:-https://circleci.com/api/v2}"
 timeout="${VERIFY_TIMEOUT:-3600}" interval="${VERIFY_INTERVAL:-30}"
+select_wf=kawalys-select not_selected=0 # the setup workflow (.circleci/config.yml) that continues with the heavy workflow
 [ -n "${CIRCLECI_VERIFIER_TOKEN:-}" ] || { echo "[FAIL] CIRCLECI_VERIFIER_TOKEN is not available to this pipeline"; exit 1; }
 # circleci/<org uuid>/<project uuid>: an unset or malformed org id fails here, never as a broad API query.
 printf '%s' "$slug" | grep -Eqx 'circleci/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' \
@@ -38,7 +40,18 @@ while :; do
     echo "[FAIL] CircleCI pipeline $pipe for commit $sha errored (invalid config?)"; exit 1
   fi
   if [ -n "$pipe" ]; then
-    wf=$(get "pipeline/$pipe/workflow" | jq -c --arg n "$workflow" '[.items[] | select(.name == $n)] | sort_by(.created_at) | last // empty') || wf=""
+    wfs=$(get "pipeline/$pipe/workflow") || wfs=""
+    wf=$(printf '%s' "$wfs" | jq -c --arg n "$workflow" '[.items[] | select(.name == $n)] | sort_by(.created_at) | last // empty' 2>/dev/null) || wf=""
+    sel=$(printf '%s' "$wfs" | jq -r --arg n "$select_wf" '[.items[] | select(.name == $n)] | sort_by(.created_at) | last | .status // empty' 2>/dev/null) || sel=""
+    if [ -z "$wf" ]; then
+      case "$sel" in
+        success) # the setup job ended without continuing: CircleCI's executor switch or Smart CI selection disagrees with GitLab's
+          not_selected=$((not_selected + 1))
+          [ "$not_selected" -lt 2 ] || { echo "[FAIL] CircleCI's $select_wf did not start $workflow for commit $sha (heavy-suite.json executor or Smart CI selection differs from GitLab's); fix the switch or set KAWALYS_HEAVY_EXECUTOR=native"; exit 1; } ;;
+        failed|error|canceled|unauthorized|failing|not_run)
+          echo "[FAIL] CircleCI's $select_wf is $sel for commit $sha"; exit 1 ;;
+      esac
+    fi
     if [ -n "$wf" ]; then
       wf_id=$(printf '%s' "$wf" | jq -r .id); wf_status=$(printf '%s' "$wf" | jq -r .status)
       case "$wf_status" in
