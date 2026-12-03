@@ -223,3 +223,20 @@ test('default build: no live-mode demo marker or live strip, the fixture strip a
   await expect(page.locator('.topbar .sources')).toContainText('Retail Tower OS');
   await expect(page.locator('.side-group')).toHaveText('Projects');
 });
+
+// LI-A01 (BACK-120): the Portfolio -> Code Review Room hop. The default build keeps its one entry (no per-project links, which
+// exist only in live mode), and that entry reaches the room by keyboard in both languages.
+for (const lang of LANGS) {
+  test(`portfolio -> Code Review Room ${lang}: the entry is outside the reads panel and reaches the room by keyboard`, async ({ page }) => {
+    const errors = await load(page, { lang });
+    await expect(page.getByTestId('portfolio-review-projects')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-github').locator('a')).toHaveCount(0);
+    const entry = page.getByTestId('portfolio-review-entry');
+    await entry.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#\/review$/);
+    await expect(page.locator('h1')).toHaveText(lang === 'ar' ? 'غرفة مراجعة الشيفرة' : 'Code Review Room');
+    await expect(page.getByTestId('review-room')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

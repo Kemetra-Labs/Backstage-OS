@@ -1,6 +1,6 @@
 // BACK-51 P1: the live-mode switch and the two live reads. The fetcher is injected: nothing here touches the network.
 import { describe, expect, it, vi } from 'vitest';
-import { CITED_RESOLVE_MAX, citationsToResolve, investigationIdFrom, LIVE, liveMode, liveStateKind, projectIdFrom, readAccess, readCognitionSearches, readInvestigation, readPortfolio, searchQueriesFrom } from './reads';
+import { CITED_RESOLVE_MAX, citationsToResolve, investigationIdFrom, LIVE, liveMode, liveStateKind, projectIdFrom, readAccess, reviewSearchFor, readCognitionSearches, readInvestigation, readPortfolio, searchQueriesFrom } from './reads';
 
 const ID = '00000000-0000-4000-8000-000000000004';
 
@@ -222,6 +222,13 @@ describe('COG-07 live shadow search', () => {
   it('takes the project from ?project= only as a UUID', () => {
     expect(projectIdFrom(`?project=${ID}`)).toBe(ID);
     for (const s of ['', '?project=', '?project=abc', `?project=${ID}/x`, '?project=../auth/me']) expect(projectIdFrom(s), s).toBeNull();
+  });
+
+  it('LI-A01: builds the room address for one project, keeping the rest of the address, and refuses anything but a UUID', () => {
+    expect(reviewSearchFor('', ID)).toBe(`?project=${ID}`);
+    expect(reviewSearchFor(`?lang=ar&persona=owner&project=${'0'.repeat(8)}`, ID)).toBe(`?lang=ar&persona=owner&project=${ID}`);
+    expect(projectIdFrom(reviewSearchFor('?lang=ar', ID) ?? '')).toBe(ID);
+    for (const bad of ['', 'abc', `${ID}/x`, '../auth/me', `${ID}&project=x`]) expect(reviewSearchFor('?lang=en', bad), bad).toBeNull();
   });
 
   it('takes up to five non-empty ?q= queries of at most 500 characters, in order', () => {

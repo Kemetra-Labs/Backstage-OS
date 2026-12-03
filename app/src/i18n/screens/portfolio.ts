@@ -65,6 +65,8 @@ export interface ReviewCopy {
   readonly lede: string;
   /** The Portfolio's link to the room. */
   readonly entry: string;
+  /** LI-A01: live only, after a project's name: its own link to the room, so the room opens that project. */
+  readonly projectEntry: string;
   readonly demo: string;
   readonly liveUnavailable: { readonly title: string; readonly body: string };
   readonly listTitle: string;
@@ -250,6 +252,7 @@ const en: PortfolioCopy = {
     title: 'Code Review Room',
     lede: 'Which pull requests are open, which are drafts, how long each has gone without an update, and whether each list is complete as of its read. Read only: nothing here changes a pull request.',
     entry: 'Code Review Room: pull requests by repository',
+    projectEntry: 'its pull requests in the Code Review Room',
     demo: 'Demo data: synthetic pull requests, not live',
     liveUnavailable: {
       title: 'Pull request evidence is not connected yet',
@@ -490,6 +493,7 @@ const ar: PortfolioCopy = {
     title: 'غرفة مراجعة الشيفرة',
     lede: 'أي طلبات الدمج مفتوحة، وأيها مسودات، وكم مضى على كل منها دون تحديث، وهل كل قائمة كاملة وقت قراءتها. للقراءة فقط: لا شيء هنا يغيّر طلب دمج.',
     entry: 'غرفة مراجعة الشيفرة: طلبات الدمج حسب المستودع',
+    projectEntry: 'طلبات الدمج الخاصة به في غرفة مراجعة الشيفرة',
     demo: 'بيانات تجريبية: طلبات دمج اصطناعية، ليست حية',
     liveUnavailable: {
       title: 'أدلة طلبات الدمج غير موصولة بعد',

@@ -182,6 +182,17 @@ export function projectIdFrom(search: string): string | null {
   return v !== null && UUID.test(v) ? v : null;
 }
 
+/**
+ * LI-A01 (BACK-120): the address of the Code Review Room for one project, keeping the rest of the current address (language,
+ * persona) and replacing only `?project=`. null for anything but a UUID, so no link is built from an unchecked value.
+ */
+export function reviewSearchFor(search: string, projectId: string): string | null {
+  if (!UUID.test(projectId)) return null;
+  const params = new URLSearchParams(search);
+  params.set('project', projectId);
+  return `?${params.toString()}`;
+}
+
 /** The shadow search queries from the address, `?q=...` (repeatable): up to five, each non-blank and within the server bound. */
 export const MAX_SHADOW_QUERIES = 5;
 export function searchQueriesFrom(search: string): string[] {
