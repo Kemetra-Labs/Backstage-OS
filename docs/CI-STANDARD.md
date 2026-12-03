@@ -58,11 +58,14 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 
 ### How routing works
 The child pipeline holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`). With
-`KAWALYS_HEAVY_EXECUTOR=circleci`, a routed suite's fragment is swapped for its verifier fragment
+`executor: circleci` in `.circleci/heavy-suite.json`, a routed suite's fragment is swapped for its verifier fragment
 (`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 10 minutes in `delayed` state (no runner, no compute minutes), then polls
-every 30 s on the small runner. CircleCI runs `.circleci/config.yml`: Chromium 2 nodes, WebKit 5 nodes with the S1 split, `large`,
-1 worker, then the completeness job. The drift check (`check-ci-contract.sh`) validates `ROUTED`, so each suite keeps exactly one
-mandatory executor.
+every 30 s on the small runner. On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
+`.circleci/select.mjs` validates `heavy-suite.json`, stops when the executor is `native`, runs the Smart CI classifier with the
+base GitLab uses (merge base with `main` on a branch, the previous revision on `main`, a full run when none is known) and stops
+when `app_e2e=false`. Otherwise it continues the pipeline with `.circleci/heavy.yml` (`kawalys-heavy`), passing the sizing as
+parameters: Chromium and WebKit node counts (S1 split), resource class and workers, then the completeness job per project. The
+drift check (`check-ci-contract.sh`) validates `ROUTED`, so each suite keeps exactly one mandatory executor.
 
 ## 3. Image builds
 
@@ -127,8 +130,10 @@ Allocation rules across the portfolio:
    GitLab about 147 compute minutes of WebKit per full run, plus Chromium, for about 1,550 CircleCI credits of WebKit (A4
    benchmark, same speed and the same 1,435 tests). Depot builds images. GitLab minutes carry orchestration, quality gates,
    scanners and the light suites.
-2. **No duplicated workload.** A suite runs on one executor per pipeline; the switch picks which. With the switch off, CircleCI
-   still runs on push and its result is advisory only: turn the CircleCI trigger off too if that run is not wanted.
+2. **No duplicated workload.** A suite runs on one executor per pipeline; the switch picks which. With `executor: native`,
+   CircleCI runs only its small setup job and starts nothing else; with `circleci`, it starts the suite only when Smart CI selects
+   it, so a docs-only or server-only change costs one setup job. The emergency override (`KAWALYS_HEAVY_EXECUTOR=native`) acts on
+   GitLab only: CircleCI keeps following the committed file, so a long fallback also commits `native`.
 3. **Provider independence.** Native GitLab execution stays able to carry every mandatory suite and image build alone, so the end
    of any external credit removes speed, never quality. Tests and Dockerfiles carry no provider-specific code; only the executor
    fragment and the image-build component know the provider.
