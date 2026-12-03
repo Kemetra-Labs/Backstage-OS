@@ -9,6 +9,7 @@
 
 stages:
   - classify
+  - test # GitLab security scanners (.gitlab/ci/security/scanners.gitlab-ci.yml): non-blocking, start at pipeline start, never needed by `gate`
   - suites
   - publish # only the manual image jobs; not part of the suites, the child pipeline or `gate`
   - release # Kawalys release images (web pipeline on the default branch, KAWALYS_RELEASE); after `gate`
@@ -33,6 +34,8 @@ include:
       # The Descope project id the sign-in page is built for: a PUBLIC identifier (as in .github/workflows/images.yml).
       build_arg: VITE_KAWALYS_DESCOPE_PROJECT_ID=P3MW4c80PMtyApvtGSONYmXy9fGt
   - local: .gitlab/ci/deploy/release.gitlab-ci.yml
+  # Ultimate security scanners (A6, BACK-188): SAST, IaC, secret detection, dependency scanning. allow_failure; not part of `gate`.
+  - local: .gitlab/ci/security/scanners.gitlab-ci.yml
 
 # One pipeline per change: merge request pipelines, pushes to the default branch, and manual or API runs (manual = full run).
 # No branch pipeline is created for a branch that has an open merge request. A new commit cancels the older pipeline of the

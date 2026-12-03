@@ -1,0 +1,60 @@
+# GitLab Ultimate security scanners (slice A6, BACK-188). Findings are visible in the merge request security widget, the pipeline
+# Security tab and, for the default branch, the vulnerability report. Docs and design: docs/CI-STANDARD.md section 7.
+#
+# Non-blocking by design: every scanner job has allow_failure: true. Nothing here touches `classify`, `gate`, the child pipeline or a
+# suite, and no scanner is part of the required check. Blocking comes later, from a merge request approval policy (owner decision,
+# BACK-189), never from this file.
+#
+# Where they run: the parent pipeline's existing workflow rules decide (merge requests to the default branch, pushes to the default
+# branch, web/api). The scanners' own MR/branch rules are replaced by .security-scan-rules (one job per pipeline either way), which
+# also keeps the repository's interruptible convention: cancelled by a newer commit in a merge request, never on the default branch.
+# `needs: []` starts them at pipeline start, in parallel with `gate`, so they add no wall time and `gate` never waits for them.
+#
+# Pinned catalog components (official, gitlab.com/components): sast and iac-sast 3.5.0, secret-detection 2.4.1. Dependency scanning
+# uses the versioned template Dependency-Scanning.v2 (the SBOM-based analyzer, GitLab's recommended method; analyzer image tag 2).
+# Container scanning is deferred (docs/CI-STANDARD.md section 7). Do not copy a scanner template into this file; override only here.
+include:
+  - component: gitlab.com/components/sast/sast@3.5.0
+    inputs:
+      stage: test
+      enable_mr_pipelines: true
+      run_advanced_sast: true # GitLab Advanced SAST (cross-file, Ultimate); covers the JavaScript/TypeScript in app/ and server/
+  - component: gitlab.com/components/sast/iac-sast@3.5.0 # KICS: the Dockerfiles under deploy/pilot (and any other IaC file found)
+    inputs:
+      stage: test
+      enable_mr_pipelines: true
+  - component: gitlab.com/components/secret-detection/secret-detection@2.4.1
+    inputs:
+      stage: test
+      enable_mr_pipelines: true
+  - template: Jobs/Dependency-Scanning.v2.gitlab-ci.yml
+    inputs:
+      stage: test # the npm lockfiles of app/ and server/ (SBOM + advisory match); dependency resolution jobs never apply (no Maven/Gradle/Python)
+
+.security-scan-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+
+# Overrides: only rules (see above), needs and a timeout. Each job keeps the component's image, script and report artifacts.
+# `extends` is not used here: it would replace the component job's own `extends`.
+gitlab-advanced-sast:
+  needs: []
+  timeout: 30m
+  rules: !reference [.security-scan-rules, rules]
+
+kics-iac-sast:
+  needs: []
+  timeout: 15m
+  rules: !reference [.security-scan-rules, rules]
+
+secret_detection:
+  needs: []
+  timeout: 15m
+  rules: !reference [.security-scan-rules, rules]
+
+dependency-scanning:
+  needs: []
+  timeout: 15m
+  rules: !reference [.security-scan-rules, rules]
