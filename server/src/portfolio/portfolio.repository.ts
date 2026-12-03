@@ -9,6 +9,8 @@ import { runWithWorkspaceContext } from '../db/workspace-context';
 import { UUID } from '../evidence/evidence.types';
 import { PROJECT_VISIBLE } from '../evidence/visibility';
 import { summarizeProject, summarizeSource, type BatchRow, type ProjectSummary } from './portfolio.model';
+import { identityView, NO_CURATED_MAP, type CuratedProductMap, type PortfolioSourceRow } from './product-map-file';
+import type { VisibleMap } from './product-map';
 
 /** At most this many projects, ordered by key; the list says when it was cut (`capped`). Documented in server/README.md. */
 export const PROJECT_LIMIT = 100;
@@ -26,14 +28,8 @@ const GRANTED = (alias: string) =>
  */
 export const PORTFOLIO_PROVIDER = 'github';
 
-interface SourceRow {
-  project_id: string;
-  project_key: string;
-  project_name: string;
-  source_id: string;
-  provider: string;
-  external_ref: string;
-}
+/** The row shape is defined once, beside the identity join that also reads it. */
+type SourceRow = PortfolioSourceRow;
 
 interface EvidenceRow {
   id: string;
@@ -63,7 +59,11 @@ export const LATEST_READ = `
    ORDER BY e.source_id, e.source_ref, e.id`;
 
 export class PortfolioRepository {
-  constructor(private readonly pool: pg.Pool) {}
+  /** `curated`: the startup-checked curated identity records (LI-A05, BACK-138); none by default. */
+  constructor(
+    private readonly pool: pg.Pool,
+    private readonly curated: CuratedProductMap = NO_CURATED_MAP,
+  ) {}
 
   /** Every visible project (at most PROJECT_LIMIT) with its granted sources; `withItems` adds the latest read's items. */
   async list(workspaceId: string, user: string, options: { projectId?: string; withItems: boolean }, log?: ReadLog): Promise<ProjectSummary[]> {
@@ -79,6 +79,18 @@ export class PortfolioRepository {
     return this.read(workspaceId, user, { withItems: false });
   }
 
+  /**
+   * LI-A05: the reader's product identity view over the same rows as the portfolio list (granted GitHub sources only, at most
+   * PROJECT_LIMIT projects) plus the curated records. `capped`, as on the list: more visible projects exist than the view holds,
+   * so a reader is never shown a cut map as the whole one. Not exposed on a route yet. No evidence is read, so nothing is logged.
+   */
+  identity(workspaceId: string, user: string): Promise<{ view: VisibleMap; capped: boolean }> {
+    return runWithWorkspaceContext(this.pool, workspaceId, async (c) => {
+      const { sources, capped } = await visibleSources(c, user, null);
+      return { view: identityView(workspaceId, sources, this.curated), capped };
+    });
+  }
+
   private async read(
     workspaceId: string,
     user: string,
@@ -87,25 +99,7 @@ export class PortfolioRepository {
   ): Promise<{ projects: ProjectSummary[]; capped: boolean }> {
     if (options.projectId !== undefined && !UUID.test(options.projectId)) return { projects: [], capped: false };
     return runWithWorkspaceContext(this.pool, workspaceId, async (c) => {
-      // One more than the limit is read, to learn whether the list was cut; the extra project is dropped below.
-      const { rows: read } = await c.query<SourceRow>(
-        `WITH visible AS (
-           SELECT p.id, p.key, p.name FROM projects p
-            WHERE ($2::uuid IS NULL OR p.id = $2)
-              AND ${PROJECT_VISIBLE('p.id')}
-              AND EXISTS (SELECT 1 FROM sources ps WHERE ps.project_id = p.id AND ps.provider = '${PORTFOLIO_PROVIDER}' AND ${GRANTED('ps')})
-            ORDER BY p.key LIMIT ${PROJECT_LIMIT + 1})
-         SELECT v.id AS project_id, v.key AS project_key, v.name AS project_name,
-                s.id AS source_id, s.provider, s.external_ref
-           FROM visible v JOIN sources s ON s.project_id = v.id
-          WHERE s.provider = '${PORTFOLIO_PROVIDER}' AND ${GRANTED('s')}
-          ORDER BY v.key, s.external_ref, s.id`,
-        [user, options.projectId ?? null],
-      );
-      const projectIds = [...new Set(read.map((r) => r.project_id))];
-      const capped = projectIds.length > PROJECT_LIMIT;
-      const kept = new Set(projectIds.slice(0, PROJECT_LIMIT));
-      const sources = capped ? read.filter((r) => kept.has(r.project_id)) : read;
+      const { sources, capped } = await visibleSources(c, user, options.projectId ?? null);
       if (sources.length === 0) return { projects: [], capped: false };
       const { rows: evidence } = await c.query<EvidenceRow>(LATEST_READ, [user, sources.map((s) => s.source_id)]);
       const projects = assemble(sources, evidence, options.withItems);
@@ -114,6 +108,30 @@ export class PortfolioRepository {
       return { projects, capped };
     });
   }
+}
+
+/** The visible projects (at most PROJECT_LIMIT, by key) and their granted GitHub sources; `capped` when more visible projects exist. */
+async function visibleSources(c: pg.PoolClient, user: string, projectId: string | null): Promise<{ sources: SourceRow[]; capped: boolean }> {
+  // One more than the limit is read, to learn whether the list was cut; the extra project is dropped below.
+  const { rows: read } = await c.query<SourceRow>(
+    `WITH visible AS (
+       SELECT p.id, p.key, p.name FROM projects p
+        WHERE ($2::uuid IS NULL OR p.id = $2)
+          AND ${PROJECT_VISIBLE('p.id')}
+          AND EXISTS (SELECT 1 FROM sources ps WHERE ps.project_id = p.id AND ps.provider = '${PORTFOLIO_PROVIDER}' AND ${GRANTED('ps')})
+        ORDER BY p.key LIMIT ${PROJECT_LIMIT + 1})
+     SELECT v.id AS project_id, v.key AS project_key, v.name AS project_name,
+            s.id AS source_id, s.provider, s.external_ref
+       FROM visible v JOIN sources s ON s.project_id = v.id
+      WHERE s.provider = '${PORTFOLIO_PROVIDER}' AND ${GRANTED('s')}
+      ORDER BY v.key, s.external_ref, s.id`,
+    [user, projectId],
+  );
+  const projectIds = [...new Set(read.map((r) => r.project_id))];
+  const capped = projectIds.length > PROJECT_LIMIT;
+  const kept = new Set(projectIds.slice(0, PROJECT_LIMIT));
+  const sources = capped ? read.filter((r) => kept.has(r.project_id)) : read;
+  return { sources, capped };
 }
 
 function assemble(sources: readonly SourceRow[], evidence: readonly EvidenceRow[], withItems: boolean): ProjectSummary[] {

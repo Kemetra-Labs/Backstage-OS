@@ -33,6 +33,7 @@ import { COGNITION_READ_BUDGET_MS } from "./cognition/cognition.controller";
 import { MemoryRepository } from "./memory/memory.repository";
 import { PortfolioModule } from "./portfolio/portfolio.module";
 import { PortfolioRepository } from "./portfolio/portfolio.repository";
+import { loadCuratedProductMap } from "./portfolio/product-map-file";
 import { SafeErrorFilter } from "./http/safe-error.filter";
 import { originCheck } from "./http/origin-check";
 import { requestIdMiddleware } from "./http/request-id";
@@ -68,6 +69,8 @@ export async function createApp(
   // Same rule for the GitHub App settings and the refresh interval (BACK-52): malformed stops startup, absent means off.
   const githubApp = loadGithubAppConfig(process.env);
   const refreshMinutes = loadRefreshMinutes(process.env);
+  // Same rule for the curated product identity file (LI-A05, BACK-138): a malformed map stops startup.
+  const curatedMap = loadCuratedProductMap();
   const db = options.database;
   // An interval without a database or complete App settings does nothing: say so once, with no values.
   if (refreshMinutes !== null && (!db || githubApp === null)) {
@@ -91,7 +94,7 @@ export async function createApp(
     const reads = evidenceReadLimiter(options.writeClock ?? Date.now);
     imports.push(EvidenceModule.register(evidence, workspaces, reads, options.writeClock));
     imports.push(InvestigationModule.register(new InvestigationRepository(db.appPool), evidence, workspaces, reads, options.writeClock));
-    imports.push(PortfolioModule.register(new PortfolioRepository(db.appPool), workspaces, reads));
+    imports.push(PortfolioModule.register(new PortfolioRepository(db.appPool, curatedMap), workspaces, reads));
     // BACK-183: the owner's evidence access log and read scope (existing audit.read capability, read-only).
     imports.push(GovernanceModule.register(new GovernanceRepository(db.appPool, approval), workspaces));
     // COG-07 live search (owner decision 2026-11-27): read-only, rate limited per user, time-bounded per read.
