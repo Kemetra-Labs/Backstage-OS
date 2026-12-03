@@ -22,19 +22,24 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 
 1. **GitLab decides.** A change merges only when GitLab's merge check passes: the `gate` job green and every reported status
    green. External platforms report into GitLab; they never decide alone.
-2. **Native execution is mandatory until delegation is proven.** Every mandatory suite runs on GitLab runners. This is the current
-   state, not a permanent rule.
-3. **CircleCI advisory is an interim safety mode.** Its status is shown, never counted: a missing result is "no signal", never a
-   pass (GitLab does not block on an absent external status; BACK-221 V1a). It ends per suite when that suite is promoted (5).
-4. **Official integrations first.** CircleCI runs from its native GitLab integration (GitLab push and merge request events) and
-   reports its workflow statuses back to the GitLab commit. GitLab's own merge controls ("Pipelines must succeed") enforce the
-   result. No API-trigger job, poller or extra service. Custom logic is added only where a documented native capability is shown
-   to be insufficient, and only with owner approval for any credential it needs.
-5. **Promotion of a suite to delegated execution** requires, for that repository and suite, evidence that a **failed**, a
-   **missing** and a **stale** (other SHA) CircleCI result each block the merge, the same test count as the native run, a rehearsed
-   fallback (switch off: native runs) and owner approval. Known gap: GitLab does not block on an absent external status (V1a), so
-   missing and stale are not covered natively; closing that gap needs a small check that reads the commit's statuses, and the job
-   token cannot read them (V1b). Until that is approved and proven, the suite stays native and mandatory.
+2. **One mandatory executor per suite, chosen by a switch.** Owner decision 2026-12-03 (BACK-221): GitLab orchestrates and decides,
+   CircleCI runs the heavy and frequent suites to preserve GitLab compute minutes, Depot builds images. The project CI/CD variable
+   `KAWALYS_HEAVY_EXECUTOR` (`native` by default, or `circleci`) picks the executor of the suites in `ROUTED`
+   (`select-suites.sh`): with `circleci` the suite's verifier fragment replaces its native jobs, never both. Unset or `native` is
+   the fallback; any other value stops the pipeline.
+3. **GitLab verifies; it never trusts a status.** The verifier job (`app-e2e-circleci-verify`, `.gitlab/ci/circleci/verify.sh`)
+   reads CircleCI's API and passes only when the newest push-triggered CircleCI pipeline for the exact checked-out commit and
+   branch has workflow `kawalys-heavy` and job `app-e2e-complete` in success. Failed, cancelled, errored, missing, stale (other
+   commit), unreachable or still running at the deadline all fail `gate`; this closes the V1a/V1b gap without commit statuses.
+   Coverage is enforced on the CircleCI side: `app-e2e-complete` fails unless every node reported and the JUnit totals equal the
+   Playwright inventory of that commit with 0 failed.
+4. **Official integrations first, least privilege.** CircleCI starts from its own GitLab push trigger; GitLab launches nothing in
+   CircleCI and holds no CircleCI write credential. The one credential is `CIRCLECI_VERIFIER_TOKEN`: a Viewer-only bot in this org
+   only, masked and hidden, not protected (feature branches are unprotected; owner decision 2026-12-03), environment scope
+   `circleci-verify` so only the verifier job receives it. CircleCI write access (trigger, rerun) stays owner-only.
+5. **Limits.** Merged-results pipelines and merge trains test a merge commit CircleCI never builds; the verifier refuses them (use
+   `native`). Routing another suite means a `ROUTED` entry, its own CircleCI workflow and completeness check, and the same evidence:
+   identical test count, and failed, missing and stale results each blocking the merge.
 6. **No duplicate mandatory tests.** A selected suite has exactly one mandatory executor per pipeline. Promotion removes the native
    job for that suite; it never adds a second mandatory run. The fallback is the same switch turned off.
 7. **External failure cannot be hidden, native failure cannot be overridden.** A delegated failure blocks the merge; a native
