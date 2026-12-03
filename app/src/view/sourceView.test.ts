@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../fixture/world';
-import { affectedBy, productSources, providersInUse } from './sourceView';
+import type { SourceAuthority } from '../contract/types';
+import { affectedBy, productSources, providersInUse, readingTrustOf, SOURCE_TRUST_STATES, trustStateOf } from './sourceView';
 
 const products = productSources(WORLD);
 const row = (product: string, provider: string) => products.find((p) => p.id === product)?.rows.find((r) => r.provider === provider);
@@ -67,5 +68,44 @@ describe('providersInUse and affectedBy', () => {
       { product: 'Khepri', provider: 'datadog' },
       { product: 'Seshat-BI', provider: 'github' },
     ]);
+  });
+});
+
+// LI-A04 (R03/REM-D03, BACK-132): eight trust states, never merged into "good" or into "outage".
+describe('trust states', () => {
+  const real = (o: Partial<SourceAuthority>): SourceAuthority => ({
+    provider: 'github', connectivity: 'reachable', lastSuccessAt: '2026-11-29T11:55:00Z', ageMinutes: 5, ttlSeconds: 1800, synthetic: false, ...o,
+  });
+
+  it('has exactly the eight states, in a stable order', () => {
+    expect(SOURCE_TRUST_STATES).toEqual(['verified', 'partial', 'stale', 'unknown', 'unavailable', 'failed', 'notApplicable', 'syntheticDemo']);
+  });
+
+  it('reads a real source for what it is', () => {
+    expect(trustStateOf(real({}))).toBe('verified');
+    expect(trustStateOf(real({ ageMinutes: 300 }))).toBe('stale');
+    expect(trustStateOf(real({ lastSuccessAt: null, ageMinutes: null }))).toBe('unknown');
+    expect(trustStateOf(real({ connectivity: 'unavailable' }))).toBe('unavailable');
+    expect(trustStateOf(real({ connectivity: 'unavailable', lastSuccessAt: null, ageMinutes: null }))).toBe('unavailable');
+    expect(trustStateOf(real({ connectivity: 'not_configured', lastSuccessAt: null, ageMinutes: null }))).toBe('notApplicable');
+  });
+
+  it('never calls a synthetic reading verified, and keeps what it simulates apart', () => {
+    const demo = real({ synthetic: true });
+    expect(trustStateOf(demo)).toBe('syntheticDemo');
+    expect(readingTrustOf(demo)).toBe('verified');
+    for (const p of products) for (const r of p.rows) {
+      expect(r.trust, `${p.id} ${r.provider}`).toBe('syntheticDemo');
+      expect(r.trust).not.toBe('verified');
+    }
+  });
+
+  it('keeps unavailable, not set up and unknown apart in the fixture rows', () => {
+    expect(row('KH', 'jira')?.reading).toBe('unavailable');
+    expect(row('SB', 'github')?.reading).toBe('notApplicable');
+    expect(row('RT', 'github')?.reading).toBe('verified');
+    // An unreachable source with an old read is unavailable, not merely stale; a source never set up is not an outage.
+    expect(readingTrustOf(real({ connectivity: 'unavailable', ageMinutes: 300 }))).toBe('unavailable');
+    expect(readingTrustOf(real({ connectivity: 'not_configured' }))).not.toBe('unavailable');
   });
 });

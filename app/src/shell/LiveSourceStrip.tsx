@@ -1,22 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../app/AppContext';
 import { useLiveRead } from '../app/useLiveRead';
-import { hostCopy } from '../i18n/host';
 import { readPortfolio } from '../live/reads';
 import { liveSourceStrip, type StripState } from '../view/liveSourceStrip';
 
 /** How often the strip re-ages the read it holds. */
 const TICK_MS = 30_000;
 
-/** Existing source-chip classes, so the strip keeps its look: only a current read is green, nothing unknown is. */
+/** Existing source-chip classes, so the strip keeps its look: only a verified read is green, nothing unknown or partial is. */
 const CLASS: Readonly<Record<StripState, string>> = {
-  notConnected: 'conn-not_configured fresh-unknown',
+  notApplicable: 'conn-not_configured fresh-unknown',
   reading: 'fresh-unknown',
   unknown: 'fresh-unknown',
-  notReadYet: 'fresh-unknown',
+  partial: 'conn-reachable fresh-unknown',
   unavailable: 'conn-unavailable fresh-unknown',
+  failed: 'conn-unavailable fresh-unknown',
   stale: 'conn-reachable fresh-stale',
-  current: 'conn-reachable fresh-current',
+  verified: 'conn-reachable fresh-current',
 };
 
 /**
@@ -25,7 +25,7 @@ const CLASS: Readonly<Record<StripState, string>> = {
  * the fixture strip, whose states (reachable, current, stale, unreachable) were synthetic.
  */
 export function LiveSourceStrip() {
-  const { lang, copy, shell } = useApp();
+  const { copy, shell } = useApp();
   const read = useLiveRead(readPortfolio, 'source-strip');
   // The strip lives for the whole session and is read once, so its age must keep moving: a read that was current when it came in
   // turns stale on its own (no request is made by the tick).
@@ -35,8 +35,8 @@ export function LiveSourceStrip() {
     return () => clearInterval(t);
   }, []);
   const chips = useMemo(() => liveSourceStrip(read, now), [read, now]);
-  const words = hostCopy('PORTFOLIO_COPY', lang).github.status;
-  const word = (s: StripState): string => (s === 'notConnected' ? shell.live.strip.notConnected : s === 'reading' ? shell.live.strip.reading : words[s]);
+  // LI-A04: a provider with no connection says "Not connected" (its trust state is not applicable); the rest use the trust words.
+  const word = (s: StripState): string => (s === 'notApplicable' ? shell.live.strip.notConnected : s === 'reading' ? shell.live.strip.reading : copy.trust[s]);
   return (
     <section className="sources" aria-labelledby="topbar-sources-label">
       <p id="topbar-sources-label" className="sources-label">{shell.live.strip.label}</p>
@@ -44,7 +44,7 @@ export function LiveSourceStrip() {
         {chips.map((c) => (
           <li key={c.provider} className={`source ${CLASS[c.state]}`} data-provider={c.provider} data-state={c.state}>
             <bdi dir="ltr" className="source-name">{copy.provider[c.provider]}</bdi>
-            <span className="source-dim" data-dim={c.state === 'notConnected' || c.state === 'unavailable' ? 'connectivity' : 'freshness'}>{word(c.state)}</span>
+            <span className="source-dim" data-dim={c.state === 'notApplicable' || c.state === 'unavailable' || c.state === 'failed' ? 'connectivity' : 'freshness'}>{word(c.state)}</span>
           </li>
         ))}
       </ul>

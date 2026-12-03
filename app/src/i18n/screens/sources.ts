@@ -1,6 +1,7 @@
 // Source health copy (demo only). {braces} mark left-to-right tokens; Latin digits in both languages.
 import type { Lang, Provider } from '../../contract/types';
 import type { SourceBuckets } from '../../view/portfolioView';
+import type { SourceTrustState } from '../../view/sourceView';
 
 export interface IntegrationCopy {
   /** What Kawalys would read (read-only). */
@@ -31,6 +32,16 @@ export interface SourcesCopy {
     readonly synthetic: string;
     readonly summaryRow: string;
     readonly ttlSeconds: (s: number) => string;
+    /** LI-A04: the trust state column. */
+    readonly trust: string;
+    /** A synthetic row: what its reading simulates, after the Synthetic demo word. */
+    readonly simulates: (state: string) => string;
+  };
+  /** LI-A04: what each of the eight trust states means; none of them is merged into another. */
+  readonly trustLegend: {
+    readonly title: string;
+    readonly intro: string;
+    readonly meaning: Readonly<Record<SourceTrustState, string>>;
   };
   readonly summary: (s: SourceBuckets) => string;
   readonly stateHeading: string;
@@ -70,6 +81,22 @@ const en: SourcesCopy = {
     synthetic: 'Synthetic',
     summaryRow: 'Summary',
     ttlSeconds: (s) => `${s} s`,
+    trust: 'Trust state',
+    simulates: (st) => `simulates: ${st}`,
+  },
+  trustLegend: {
+    title: 'Trust states',
+    intro: 'Each source is in exactly one of these states. Only Verified is a good result, and none of them is a verdict on the product itself.',
+    meaning: {
+      verified: 'Read from the source within its time limit.',
+      partial: 'Some of the answer was read; the rest was left out, so the whole is not known.',
+      stale: 'The last good read is older than its time limit.',
+      unknown: 'No usable read yet, so nothing can be said. Never treated as good.',
+      unavailable: 'The source could not be reached or did not serve the read (no answer, a timeout, its own outage or a rate limit). Older data, if any, is not current.',
+      failed: 'The source answered, but refused the read or sent an answer that could not be used.',
+      notApplicable: 'This source is not set up for the product, so no read is expected. Not an outage.',
+      syntheticDemo: 'Made-up demo data. It is never verified, whatever state it simulates.',
+    },
   },
   summary: (s) => {
     const parts = [`${s.current} of ${s.total} sources current`];
@@ -123,6 +150,22 @@ const ar: SourcesCopy = {
     synthetic: 'اصطناعي',
     summaryRow: 'الخلاصة',
     ttlSeconds: (s) => `${s} ث`,
+    trust: 'حالة الثقة',
+    simulates: (st) => `يحاكي: ${st}`,
+  },
+  trustLegend: {
+    title: 'حالات الثقة',
+    intro: 'كل مصدر في حالة واحدة فقط من هذه الحالات. وحدها حالة «مُتحقَّق منه» نتيجة جيدة، ولا واحدة منها حكم على المنتج نفسه.',
+    meaning: {
+      verified: 'قُرئ من المصدر ضمن حدّه الزمني.',
+      partial: 'قُرئ جزء من الإجابة وتُرك الباقي، فالكل غير معروف.',
+      stale: 'آخر قراءة ناجحة أقدم من حدّها الزمني.',
+      unknown: 'لا توجد قراءة صالحة بعد، فلا يمكن قول شيء. لا تُعامل أبدًا على أنها جيدة.',
+      unavailable: 'تعذّر الوصول إلى المصدر أو لم يُقدّم القراءة (لا إجابة، أو انتهاء المهلة، أو انقطاع لديه، أو حدّ للطلبات). البيانات الأقدم، إن وُجدت، ليست حديثة.',
+      failed: 'أجاب المصدر، لكنه رفض القراءة أو أرسل إجابة تعذّر استخدامها.',
+      notApplicable: 'هذا المصدر غير مُعد لهذا المنتج، فلا يُنتظر منه قراءة. ليس انقطاعًا.',
+      syntheticDemo: 'بيانات عرض مختلقة. لا يُتحقَّق منها أبدًا، أيًّا كانت الحالة التي تحاكيها.',
+    },
   },
   summary: (s) => {
     const parts = [`${s.current} من ${s.total} مصادر حديثة`];
