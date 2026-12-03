@@ -60,6 +60,17 @@ fake errored "$SHA" success success
 sed -i 's/"state":"created"/"state":"errored"/g' "$T/errored/project/$SLUG/pipeline_Q_branch=pilot_P_2Fcircleci-webkit"
 if env CIRCLECI_API="file://$T/errored" VERIFY_SHA="$SHA" VERIFY_TIMEOUT=600 VERIFY_INTERVAL=600 CIRCLECI_VERIFIER_TOKEN=x ${SH:-sh} "$HERE/verify.sh" "$SLUG" pilot/circleci-webkit kawalys-heavy app-e2e-complete > "$T/out" 2>&1
 then FAILED=$((FAILED+1)); echo "FAIL [errored_pipeline accepted]"; elif grep -q errored "$T/out"; then PASSED=$((PASSED+1)); else FAILED=$((FAILED+1)); echo "FAIL [errored_pipeline]: $(cat "$T/out")"; fi
+# the setup workflow decides whether CircleCI has work: finished without the heavy workflow (switch or Smart CI selection differs
+# from GitLab's) fails fast, a failed setup fails fast, a setup still running waits (and fails at the deadline)
+fast() { # fast <label> <case dir> <expected text>: must fail well before a 600 s deadline, naming the reason
+  if env CIRCLECI_API="file://$T/$2" VERIFY_SHA="$SHA" VERIFY_TIMEOUT=600 VERIFY_INTERVAL=0 CIRCLECI_VERIFIER_TOKEN=x ${SH:-sh} "$HERE/verify.sh" "$SLUG" pilot/circleci-webkit kawalys-heavy app-e2e-complete > "$T/out" 2>&1
+  then FAILED=$((FAILED+1)); echo "FAIL [$1 accepted]"; elif grep -q "$3" "$T/out"; then PASSED=$((PASSED+1)); else FAILED=$((FAILED+1)); echo "FAIL [$1]: $(cat "$T/out")"; fi; }
+fake notsel "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"success","created_at":"x"}]}' > "$T/notsel/pipeline/p1/workflow"
+fast not_selected_by_circleci notsel "did not start kawalys-heavy"
+fake selfail "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"failed","created_at":"x"}]}' > "$T/selfail/pipeline/p1/workflow"
+fast setup_failed selfail "kawalys-select is failed"
+fake selrun "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"running","created_at":"x"}]}' > "$T/selrun/pipeline/p1/workflow"
+run fail setup_still_running_at_deadline selrun
 # the token is never printed
 fake leak "$SHA" success success
 env CIRCLECI_API="file://$T/leak" VERIFY_SHA="$SHA" VERIFY_TIMEOUT=0 CIRCLECI_VERIFIER_TOKEN=s3cr3t-token-value ${SH:-sh} "$HERE/verify.sh" "$SLUG" pilot/circleci-webkit kawalys-heavy app-e2e-complete > "$T/out" 2>&1

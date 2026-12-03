@@ -27,7 +27,7 @@ HEAD_REF="${HEAD_REF:-HEAD}"
 # classifier flag -> fragment file. Must list every flag the classifier prints (checked below, and against the classifier, ci.yml and ci-gate.sh by check-ci-contract.sh).
 PAIRS=(app:app-check.yml app_e2e:app-e2e.yml live_e2e:live-e2e.yml server:server.yml g1:g1.yml pilot:pilot-smoke.yml)
 # Heavy suites CircleCI can execute: flag -> verifier fragment. The verifier job proves the CircleCI result for this exact commit
-# (.gitlab/ci/circleci/verify.sh); it is the suite's one mandatory executor when KAWALYS_HEAVY_EXECUTOR=circleci.
+# (.gitlab/ci/circleci/verify.sh); it is the suite's one mandatory executor when the committed executor is circleci.
 ROUTED=(app_e2e:app-e2e-circleci.yml)
 
 die() { echo "select-suites: FAIL: $*" >&2; exit 1; }
