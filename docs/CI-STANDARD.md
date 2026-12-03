@@ -46,12 +46,13 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
    failure is never cleared by an external success.
 8. **Depot manual execution is a validation mode, not the final build policy** (section 3).
 
-### How delegation fits without redesign
-The child pipeline already holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`).
-Promoting suite X means a per-suite switch (default native) that stops `select-suites.sh` writing that fragment; CircleCI, started
-by its own GitLab integration, then carries the suite and its status is enforced by GitLab's merge check. GitLab launches nothing
-in CircleCI. The drift check (`check-ci-contract.sh`) extends so each suite has exactly one mandatory executor. Not built until
-the first suite meets item 5.
+### How routing works
+The child pipeline holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`). With
+`KAWALYS_HEAVY_EXECUTOR=circleci`, a routed suite's fragment is swapped for its verifier fragment
+(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 10 minutes in `delayed` state (no runner, no compute minutes), then polls
+every 30 s on the small runner. CircleCI runs `.circleci/config.yml`: Chromium 2 nodes, WebKit 5 nodes with the S1 split, `large`,
+1 worker, then the completeness job. The drift check (`check-ci-contract.sh`) validates `ROUTED`, so each suite keeps exactly one
+mandatory executor.
 
 ## 3. Image builds
 
