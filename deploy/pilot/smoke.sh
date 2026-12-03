@@ -307,6 +307,10 @@ op_run dist/ops/source-disconnect.js
 check "source-disconnect.js runs in the image and refuses without a source id (usage)" refused_with "source-disconnect: usage:"
 op_run dist/ops/source-disconnect.js 0b5d8f2e-4c1a-4f7e-9a3b-2d6c8e1f0a9b
 check "source-disconnect.js reads the database and refuses: no owner bound" refused_with "source-disconnect: no owner is bound yet"
+op_run dist/ops/source-reconnect.js
+check "source-reconnect.js runs in the image and refuses without a source id (usage)" refused_with "source-reconnect: usage:"
+op_run dist/ops/source-reconnect.js 0b5d8f2e-4c1a-4f7e-9a3b-2d6c8e1f0a9b
+check "source-reconnect.js reads the database and refuses: no owner bound (BACK-228)" refused_with "source-reconnect: no owner is bound yet"
 check "the operator commands left no extra container behind (run --rm)" test "$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.oneoff=True -q | wc -l)" = 0
 check_headers() { # $1 label, $2 url
   local h; h="$(curl -skI --max-time 10 "$2")"

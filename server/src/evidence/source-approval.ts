@@ -10,6 +10,7 @@
 // `connectSource` creates a source only for an identity in that set; with the variable unset or empty nothing is
 // approved and every connect is refused (fail-closed). A malformed entry throws a ConfigError at startup and is
 // never ignored; the error names the variable and never echoes the value. References are lower-cased.
+import type pg from 'pg';
 import { ConfigError } from '../config/database-config';
 import { REPO_REF } from '../connectors/github/github.observer';
 import { SOURCE_PROVIDERS, type SourceProvider } from './evidence.types';
@@ -67,6 +68,22 @@ export class Reauthorization {
     const age = nowMs - this.issuedAtMs;
     return age >= 0 && age <= REAUTH_MAX_AGE_MS;
   }
+}
+
+/**
+ * BACK-228: the Reauthorization for an operator reconnect, from the sign-in time of `userId`'s NEWEST ACTIVE session
+ * (not revoked, not past its absolute expiry), read here from the auth database. `sessions.created_at` is set by the
+ * database default and no role may insert it (migrations/0002), so it is the real sign-in time. Null when the user
+ * has no active session. Freshness is NOT decided here: reconnectSource checks it against its own clock, twice.
+ * It lives next to the mint so a caller never handles a time it could choose.
+ */
+export async function newestSessionReauthorization(authPool: pg.Pool, userId: string): Promise<Reauthorization | null> {
+  const { rows } = await authPool.query<{ created_at: Date }>(
+    `SELECT created_at FROM sessions WHERE user_id = $1 AND revoked_at IS NULL AND absolute_expires_at > now()
+     ORDER BY created_at DESC LIMIT 1`,
+    [userId],
+  );
+  return rows[0] ? Reauthorization.fromSessionIssuedAt(rows[0].created_at.getTime()) : null;
 }
 
 function invalid(): ConfigError {
