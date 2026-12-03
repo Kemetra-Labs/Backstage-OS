@@ -87,6 +87,7 @@ Modes:
 - [ ] A single `gate` job; every mandatory suite runs natively.
 - [ ] `.gitattributes` LF rules for CI scripts and YAML.
 - [ ] Image builds through the component, with the project's own inputs.
+- [ ] Security scanners through `.gitlab/ci/security/scanners.gitlab-ci.yml` (section 7), non-blocking first.
 - [ ] Its own Depot project and its own trust relationship for its GitLab project ID, protected refs only (never widened to a
       namespace); no `DEPOT_TOKEN` variable. Each new trust needs owner approval.
 - [ ] No static CI credential unless approved for a promoted suite.
@@ -115,3 +116,52 @@ Allocation rules across the portfolio:
    of any external credit removes speed, never quality. Tests and Dockerfiles carry no provider-specific code; only the executor
    fragment and the image-build component know the provider.
 4. **Before a repository is adopted,** estimate its monthly minutes and credits against this table.
+
+## 7. Security layer (GitLab Ultimate scanners)
+
+GitLab Ultimate's scanners are the security evidence on every change. They are quality, not speed, and they run natively on GitLab
+runners (no other provider). Slice A6, BACK-188; owner approved 2026-12-03. Everything lives in one reusable file,
+`.gitlab/ci/security/scanners.gitlab-ci.yml`, included once from `.gitlab-ci.yml` (plus the `test` stage).
+
+| Scanner | Job | Source (pinned) | Covers |
+|---|---|---|---|
+| SAST | `gitlab-advanced-sast` | component `gitlab.com/components/sast/sast@3.5.0`, `run_advanced_sast: true` | JavaScript and TypeScript in `app/` and `server/`, cross-file |
+| IaC scanning | `kics-iac-sast` | component `gitlab.com/components/sast/iac-sast@3.5.0` | Dockerfiles under `deploy/pilot`, any other IaC file KICS knows |
+| Secret detection | `secret_detection` | component `gitlab.com/components/secret-detection/secret-detection@2.4.1` | the commits of the change (merge request) or the push |
+| Dependency scanning | `dependency-scanning` | template `Jobs/Dependency-Scanning.v2.gitlab-ci.yml` | the npm lockfiles (SBOM-based analyzer) |
+| Container scanning | not enabled | see below | the release images `images/bff`, `images/web` |
+
+Rules of the layer:
+1. **Non-blocking first.** Every job has `allow_failure: true`; none is part of `gate`, the classifier, the child pipeline or a
+   suite. A finding or a scanner failure never blocks a merge. Blocking is a policy decision (below), never a job setting.
+2. **Same pipelines as everything else.** The parent workflow rules decide: merge requests to the default branch, pushes to the
+   default branch, web/api. One scanner job per pipeline, in the `test` stage, `needs: []` so it starts with the pipeline, in
+   parallel with `gate` and never awaited by it or by release and deploy.
+3. **Interruptible in merge requests only,** like the suites: a newer commit cancels the older merge request scan, a default-branch
+   scan is never cancelled. The scanners' own MR/branch rules are replaced by one shared rule (`.security-scan-rules`) for this.
+4. **Pinned, not copied.** Catalog components carry an exact tag; dependency scanning is the versioned `v2` template (a template
+   follows the GitLab.com version; analyzer images use their major tag). Bump a pin in one place; never paste a template.
+5. **Where findings show.** Merge request security widget (new findings against the target branch), pipeline Security tab, and,
+   from the default-branch pipeline, the vulnerability report. The first default-branch scan is the baseline.
+6. **Cost.** Four small jobs per pipeline, started at pipeline start; they add compute minutes, not wall time.
+
+Dependency scanning: the "Dependency scanning using SBOM" analyzer is GitLab's recommended method; the Gemnasium-based template is
+deprecated (17.9) and proposed for removal in 20.0, so the older `Jobs/Dependency-Scanning.gitlab-ci.yml` is not used. The `v2`
+template is opt-in (a versioned template), not the default.
+
+**Container scanning is deferred** until the release images can be scanned where they exist. They are built only in release jobs
+on protected web pipelines on the default branch (`KAWALYS_RELEASE`), so a scan job cannot run, and cannot be proven, in a merge
+request; adding it unproven to the release path is the risk. Planned shape: a `container_scanning` job per image (`bff`, `web`),
+`needs` the matching `<name>-release-<builder>` job, `CS_IMAGE` = `$CI_REGISTRY_IMAGE/images/<name>:release-<builder>-pipeline-$CI_PIPELINE_ID`,
+the release rules, `allow_failure: true`, `needs` not added to the deploy jobs. It is enabled at the first real release run, with
+that run as its proof.
+
+**Later step (owner decision, BACK-189):** enforcement through GitLab policies, not through this file: a merge request approval
+policy (for example, require security approval for new critical or high findings from SAST, secret detection and dependency
+scanning) and, if the scanners should no longer depend on this CI file, a scan execution policy or security configuration profile
+for the project (or the group, for the other products). It needs: the policy project and its owner, the scanner list and severity
+threshold chosen from the first baseline, a rollout in a non-enforcing mode first, a named exception route, and a decision on
+existing findings (dismiss or accept with reason in the vulnerability report). Until then the layer is evidence only.
+
+Adopting repository: include the same file (or copy it into the shared catalog project with the second adopter, section 4), keep
+the `test` stage, and set the scanner stage and the supported-language inputs for that product.
