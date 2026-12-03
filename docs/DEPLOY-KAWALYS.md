@@ -57,12 +57,17 @@ The permission policy of **kawalys-plan-role** is below. For **kawalys-deploy-ro
     "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:managed-instance/<mi-NODE_ID>"]},
   {"Sid": "ReadResults", "Effect": "Allow",
    "Action": ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation"], "Resource": "*"},
+  {"Sid": "PlanOnlyReadDocumentHashes", "Effect": "Allow", "Action": "ssm:DescribeDocument", "Resource": [
+    "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:document/KawalysDeployPlan",
+    "arn:aws:ssm:<REGION>:<ACCOUNT_ID>:document/KawalysDeploy"]},
   {"Sid": "NoShellNoSessionNoDocumentWrites", "Effect": "Deny", "Action": ["ssm:StartSession",
     "ssm:CreateDocument", "ssm:UpdateDocument", "ssm:UpdateDocumentDefaultVersion", "ssm:DeleteDocument",
     "ssm:UpdateDocumentMetadata", "ssm:ModifyDocumentPermission"], "Resource": "*"},
   {"Sid": "NoRunShellScript", "Effect": "Deny", "Action": "ssm:SendCommand",
    "Resource": "arn:aws:ssm:*:*:document/AWS-RunShellScript"}]}
 ```
+The `PlanOnlyReadDocumentHashes` statement belongs to the plan role only (BACK-203 A4; the deploy role does not need it). Before each plan, `kawalys-ssm-run.sh` compares the AWS-reported SHA-256 of each document's default version with `deploy/pilot/ssm/<name>.yaml` in the commit the run checked out. On a mismatch it refuses before sending anything, which means a merged host-script change that was not uploaded yet. Without the permission every plan refuses, so add the statement before the first plan that runs this check. The GitLab plan role (BACK-221) needs the same statement.
+
 There is no `iam:*` deny. The policy grants no IAM action, so it would be redundant; give each role no other policy. Set each role's ARN as the variable of its environment (section 1).
 
 ## 4. What the workflow checks before it touches AWS
