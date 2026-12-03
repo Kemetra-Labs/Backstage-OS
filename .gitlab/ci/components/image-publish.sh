@@ -4,8 +4,10 @@
 #   image_preflight <depot|native> <name> <registry path> <platform> [<KEY=VALUE build arg>]
 #                                    (arguments from the component inputs, never from variables); refuse a redirected server or registry; for depot, refuse a static token and a missing ID token
 #   image_auth                       write ~/.docker/config.json with the job's own ephemeral registry credential
+#   image_source_revision            print the checked-out commit (git rev-parse HEAD), the revision the build must record
 #   image_verify                     registry digest == build digest, then SBOM (spdx) and provenance (slsa) attestations
-#                                    present; writes image-<name>.ref (<registry path>@<digest>)
+#                                    present and the provenance records the checked-out commit; writes image-<name>.ref
+#   provenance_revision <file>       print the git revision recorded in a provenance attestation (in-toto statement)
 #
 # Sets IMAGE_NAME, IMAGE_REGISTRY_PATH (repository under $CI_REGISTRY_IMAGE), IMAGE_PLATFORM and IMAGE_BUILD_ARG from the
 # preflight arguments, overwriting any variable of the same name; image_verify also reads
@@ -66,6 +68,22 @@ image_run_build() {
   [ "$rc" -eq 0 ] || { echo "[FAILED] build or push failed (see log above)"; exit 1; }
 }
 
+# The commit is read from the checkout, not from CI_COMMIT_SHA: a pipeline variable can override a predefined one.
+image_source_revision() {
+  rev=$(git rev-parse HEAD 2>/dev/null) || rev=""
+  case "$rev" in
+    [0-9a-f]*) [ "${#rev}" -eq 40 ] && { printf '%s\n' "$rev"; return 0; } ;;
+  esac
+  echo "[FAIL] cannot read the checked-out commit (git missing or not a repository)" >&2
+  return 1
+}
+
+# BuildKit records the source in its own provenance metadata as vcs.revision (SLSA v0.2 under predicate.metadata, v1 under
+# predicate.runDetails.metadata). Search for it rather than hard-coding one layout; print nothing when it is absent.
+provenance_revision() {
+  jq -r '[.. | objects | select(has("vcs")) | .vcs | objects | .revision // empty] | first // empty' "$1"
+}
+
 # The GitLab registry does not accept the job credential as basic auth on /v2 (BACK-221 V2b), so exchange it for a short-lived
 # pull-scope bearer token at $CI_SERVER_URL/jwt/auth (the flow of the passing verification job, pipeline 3138829025).
 image_verify() {
@@ -85,14 +103,25 @@ image_verify() {
   atts=$(jq -r '.manifests[]? | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest' /tmp/index.json)
   [ -n "$atts" ] || { echo "[FAIL] no attestation manifests (SBOM and provenance missing)"; exit 1; }
   : > /tmp/predicates.txt
+  : > /tmp/provenance-layers.txt
   for att in $atts; do
-    curl -fsS -H "Authorization: Bearer $tok" -H "$hdr" "https://$CI_REGISTRY/v2/$REPO_PATH/manifests/$att" \
-      | jq -r '.layers[]?.annotations["in-toto.io/predicate-type"] // empty' >> /tmp/predicates.txt
+    curl -fsS -H "Authorization: Bearer $tok" -H "$hdr" "https://$CI_REGISTRY/v2/$REPO_PATH/manifests/$att" > /tmp/att.json
+    jq -r '.layers[]?.annotations["in-toto.io/predicate-type"] // empty' /tmp/att.json >> /tmp/predicates.txt
+    jq -r '.layers[]? | select((.annotations["in-toto.io/predicate-type"] // "") | test("slsa.dev/provenance")) | .digest' \
+      /tmp/att.json >> /tmp/provenance-layers.txt
   done
   echo "attestation predicate types: $(sort -u /tmp/predicates.txt | tr '\n' ' ')"
   grep -qi spdx /tmp/predicates.txt && grep -qi 'slsa.dev/provenance' /tmp/predicates.txt \
     || { echo "[FAIL] SBOM (spdx) or provenance (slsa) attestation missing"; exit 1; }
-  echo "[OK] $IMAGE: registry digest equals the build digest; SBOM and provenance attestations present"
+  # The provenance must name the commit that was checked out (BACK-221 cp3 / A3): every provenance layer, no exception.
+  want_rev=$(image_source_revision) || exit 1
+  for layer in $(cat /tmp/provenance-layers.txt); do
+    curl -fsSL -H "Authorization: Bearer $tok" "https://$CI_REGISTRY/v2/$REPO_PATH/blobs/$layer" > /tmp/provenance.json
+    got_rev=$(provenance_revision /tmp/provenance.json)
+    echo "provenance revision: ${got_rev:-<none>} (checked out: $want_rev)"
+    [ "$got_rev" = "$want_rev" ] || { echo "[FAIL] provenance does not record the checked-out commit"; exit 1; }
+  done
+  echo "[OK] $IMAGE: registry digest equals the build digest; SBOM and provenance attestations present; provenance names $want_rev"
   # Handed to release jobs as an artifact file (never a dotenv report: a pipeline variable would override that).
   printf '%s\n' "$CI_REGISTRY/$REPO_PATH@$build_digest" > "image-$IMAGE_NAME.ref"
 }
