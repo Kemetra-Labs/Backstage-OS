@@ -12,7 +12,7 @@ only then do they move, unchanged, to a shared GitLab CI/CD catalog project. No 
 |---|---|
 | GitLab Ultimate | Central quality authority: the classifier, the mandatory gate, the merge decision (after the mirror flip), the registry |
 | Smart CI (classifier) | Decides which suites a change needs; one source of truth per repository, fail-closed on drift |
-| CircleCI | Execution capacity for selected heavy suites, through its native GitLab integration; today advisory (see section 2) |
+| CircleCI | Executes the heavy browser suite when `.circleci/heavy-suite.json` says `executor: circleci` (default sizing `large`, 1 worker, from the A4 benchmark); GitLab verifies its result for the exact commit (section 2) |
 | Depot | Accelerated container builds, official `depot build` with GitLab OIDC; today manual validation (see section 3) |
 | Native GitLab runners | Always-available execution and fallback for every suite and for image builds |
 
@@ -22,31 +22,55 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 
 1. **GitLab decides.** A change merges only when GitLab's merge check passes: the `gate` job green and every reported status
    green. External platforms report into GitLab; they never decide alone.
-2. **Native execution is mandatory until delegation is proven.** Every mandatory suite runs on GitLab runners. This is the current
-   state, not a permanent rule.
-3. **CircleCI advisory is an interim safety mode.** Its status is shown, never counted: a missing result is "no signal", never a
-   pass (GitLab does not block on an absent external status; BACK-221 V1a). It ends per suite when that suite is promoted (5).
-4. **Official integrations first.** CircleCI runs from its native GitLab integration (GitLab push and merge request events) and
-   reports its workflow statuses back to the GitLab commit. GitLab's own merge controls ("Pipelines must succeed") enforce the
-   result. No API-trigger job, poller or extra service. Custom logic is added only where a documented native capability is shown
-   to be insufficient, and only with owner approval for any credential it needs.
-5. **Promotion of a suite to delegated execution** requires, for that repository and suite, evidence that a **failed**, a
-   **missing** and a **stale** (other SHA) CircleCI result each block the merge, the same test count as the native run, a rehearsed
-   fallback (switch off: native runs) and owner approval. Known gap: GitLab does not block on an absent external status (V1a), so
-   missing and stale are not covered natively; closing that gap needs a small check that reads the commit's statuses, and the job
-   token cannot read them (V1b). Until that is approved and proven, the suite stays native and mandatory.
+2. **One mandatory executor per suite, chosen by a switch.** Owner decision 2026-12-03 (BACK-221): GitLab orchestrates and decides,
+   CircleCI runs the heavy and frequent suites to preserve GitLab compute minutes, Depot builds images. The committed file
+   `.circleci/heavy-suite.json` (`executor`: `native` by default, or `circleci`) picks the executor of the suites in `ROUTED`
+   (`select-suites.sh`): with `circleci` the suite's verifier fragment replaces its native jobs, never both. Activation is a
+   reviewed one-word change to that file. The CI/CD variable `KAWALYS_HEAVY_EXECUTOR=native` is the emergency fallback; it can only
+   lower the executor, and any other value stops the pipeline. CircleCI reads the same file and runs the same Smart CI classifier
+   in a setup job (`.circleci/select.mjs`), so it starts the suite only for the commits GitLab waits on: no duplicate of a native
+   run, no run for a change that does not need the suite. The same file sets the CircleCI sizing (resource class, workers, nodes;
+   validated, with the proven A4 values as defaults).
+3. **GitLab verifies; it never trusts a status.** The verifier job (`app-e2e-circleci-verify`, `.gitlab/ci/circleci/verify.sh`)
+   reads CircleCI's API and passes only when the newest push-triggered CircleCI pipeline for the exact checked-out commit and
+   branch has workflow `kawalys-heavy` in success. Failed, cancelled, errored, missing, stale (other commit), unreachable or still
+   running at the deadline all fail `gate`, and so does a setup workflow (`kawalys-select`) that finished without starting
+   `kawalys-heavy` (CircleCI's switch or selection disagreed with GitLab's); this closes the V1a/V1b gap without commit statuses.
+   Coverage is enforced on the CircleCI side by Playwright test id (`.circleci/completeness.mjs`): every node left its JSON report,
+   every test of the commit's inventory ran exactly once and none outside it, none failed or was flaky, and every skipped test
+   carries a skip/fixme reason approved for its spec file in `heavy-suite.json` `allowed_skips`. A skip without a reason (a crashed
+   or interrupted node) or with an unapproved reason fails it.
+4. **Official integrations first, least privilege.** CircleCI starts from its own GitLab push trigger; GitLab launches nothing in
+   CircleCI and holds no CircleCI write credential. The one credential is `CIRCLECI_VERIFIER_TOKEN`: a Viewer-only bot in this org
+   only, masked and hidden, environment scope `circleci-verify`. That environment is protected with owner-only "Allowed to deploy",
+   and the verifier is a deployment job in it, so a pipeline started by anyone else cannot run it and never receives the token,
+   on any branch. CircleCI write access (trigger, rerun) stays owner-only.
+   **Accepted temporary risk (owner decision 2026-12-03, solo-developer trust model):** whether a job declaring the same
+   environment with `action: access`, `prepare`, `verify` or `stop` also gets the token when run by a user outside "Allowed to
+   deploy" is not verified (GitLab issues 300784 and 390025 suggest it may). Today the project has a single human owner, so no
+   such user exists; the exposure is limited to a Viewer-only, org-scoped, revocable token. **Before any developer is onboarded or
+   access is widened**, run the isolation test: a dummy `KAWALYS_CANARY` variable scoped to `circleci-verify`, branch
+   `canary/protected-env-check` (web pipelines only; each job prints only PRESENT or ABSENT), a positive run by the owner, then a
+   run and job retries by a Developer account. Any PRESENT for the Developer blocks the onboarding until it is fixed.
+5. **Limits.** Merged-results pipelines and merge trains test a merge commit CircleCI never builds; the verifier refuses them (use
+   `native`). Routing another suite means a `ROUTED` entry, its own CircleCI workflow and completeness check, and the same evidence:
+   identical test count, and failed, missing and stale results each blocking the merge.
 6. **No duplicate mandatory tests.** A selected suite has exactly one mandatory executor per pipeline. Promotion removes the native
    job for that suite; it never adds a second mandatory run. The fallback is the same switch turned off.
 7. **External failure cannot be hidden, native failure cannot be overridden.** A delegated failure blocks the merge; a native
    failure is never cleared by an external success.
 8. **Depot manual execution is a validation mode, not the final build policy** (section 3).
 
-### How delegation fits without redesign
-The child pipeline already holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`).
-Promoting suite X means a per-suite switch (default native) that stops `select-suites.sh` writing that fragment; CircleCI, started
-by its own GitLab integration, then carries the suite and its status is enforced by GitLab's merge check. GitLab launches nothing
-in CircleCI. The drift check (`check-ci-contract.sh`) extends so each suite has exactly one mandatory executor. Not built until
-the first suite meets item 5.
+### How routing works
+The child pipeline holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`). With
+`executor: circleci` in `.circleci/heavy-suite.json`, a routed suite's fragment is swapped for its verifier fragment
+(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 10 minutes in `delayed` state (no runner, no compute minutes), then polls
+every 30 s on the small runner. On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
+`.circleci/select.mjs` validates `heavy-suite.json`, stops when the executor is `native`, runs the Smart CI classifier with the
+base GitLab uses (merge base with `main` on a branch, the previous revision on `main`, a full run when none is known) and stops
+when `app_e2e=false`. Otherwise it continues the pipeline with `.circleci/heavy.yml` (`kawalys-heavy`), passing the sizing as
+parameters: Chromium and WebKit node counts (S1 split), resource class and workers, then the completeness job per project. The
+drift check (`check-ci-contract.sh`) validates `ROUTED`, so each suite keeps exactly one mandatory executor.
 
 ## 3. Image builds
 
@@ -107,11 +131,14 @@ from job durations (BACK-220 readiness report).
 | BrowserStack | Automate Mobile, 5 parallel, to 2027-10-19 | none | not in CI |
 
 Allocation rules across the portfolio:
-1. **Expiring credit first.** CircleCI ends first: spend it on the work that proves delegation (section 2, item 5) and on
-   advisory runs of the heaviest suites (WebKit), not on work GitLab already does for free. Depot next (expiry to record). GitLab
-   minutes are the base load.
-2. **No duplicated workload.** A suite runs on one executor per pipeline; an advisory external run is the only allowed overlap and
-   is limited to the suites being validated for promotion.
+1. **Heavy and frequent suites on CircleCI.** With the switch on, CircleCI carries the browser suite (section 2), which saves
+   GitLab about 147 compute minutes of WebKit per full run, plus Chromium, for about 1,550 CircleCI credits of WebKit (A4
+   benchmark, same speed and the same 1,435 tests). Depot builds images. GitLab minutes carry orchestration, quality gates,
+   scanners and the light suites.
+2. **No duplicated workload.** A suite runs on one executor per pipeline; the switch picks which. With `executor: native`,
+   CircleCI runs only its small setup job and starts nothing else; with `circleci`, it starts the suite only when Smart CI selects
+   it, so a docs-only or server-only change costs one setup job. The emergency override (`KAWALYS_HEAVY_EXECUTOR=native`) acts on
+   GitLab only: CircleCI keeps following the committed file, so a long fallback also commits `native`.
 3. **Provider independence.** Native GitLab execution stays able to carry every mandatory suite and image build alone, so the end
    of any external credit removes speed, never quality. Tests and Dockerfiles carry no provider-specific code; only the executor
    fragment and the image-build component know the provider.

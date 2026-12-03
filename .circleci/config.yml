@@ -1,0 +1,33 @@
+# Kawalys heavy test executor, setup stage (BACK-221; owner decision 2026-12-03: GitLab orchestrates and decides, CircleCI runs
+# the heavy and frequent suites to preserve GitLab compute minutes, Depot builds images).
+#
+# Started by CircleCI's GitLab push trigger. This setup workflow decides whether CircleCI has any work (.circleci/select.mjs):
+# only when the committed .circleci/heavy-suite.json says executor=circleci AND Smart CI (the same classifier GitLab runs)
+# selects the browser suite for this change does it continue the pipeline with .circleci/heavy.yml, sized by heavy-suite.json.
+# Otherwise it ends after one small job: no duplicate of the native suite, no run for a change that does not need it.
+# CircleCI decides nothing about merging: GitLab's job app-e2e-circleci-verify reads the result for the exact commit.
+# This project holds no secrets and no contexts; the continuation key is CircleCI's own per-pipeline key.
+version: 2.1
+setup: true
+
+jobs:
+  select:
+    docker:
+      - image: node:22.22-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Exact commit (HEAD == CIRCLE_SHA1 == pipeline revision)
+          command: |
+            head="$(git rev-parse HEAD)"
+            echo "HEAD=$head CIRCLE_SHA1=$CIRCLE_SHA1 revision=<< pipeline.git.revision >> branch=${CIRCLE_BRANCH:-}"
+            [ "$head" = "$CIRCLE_SHA1" ] && [ "$head" = "<< pipeline.git.revision >>" ]
+      - run:
+          name: Executor switch and Smart CI selection
+          command: BASE_REVISION="<< pipeline.git.base_revision >>" node .circleci/select.mjs
+
+workflows:
+  kawalys-select:
+    jobs:
+      - select

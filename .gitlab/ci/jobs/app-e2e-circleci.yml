@@ -1,0 +1,54 @@
+# App browser suite executed on CircleCI (BACK-221; owner decision 2026-12-03: CircleCI runs the heavy tests, GitLab decides).
+# select-suites.sh writes this fragment INSTEAD of app-e2e.yml when the committed .circleci/heavy-suite.json says
+# executor=circleci (and no KAWALYS_HEAVY_EXECUTOR=native override is set), so the suite keeps exactly one mandatory executor.
+# CircleCI reads the same file and the same Smart CI classifier, so it runs the suite exactly for the commits GitLab waits on
+# (.circleci/config.yml, select.mjs, heavy.yml; app-e2e-complete checks every test of the commit's inventory by id).
+# This job does not trust GitLab commit statuses (any Developer can post one under the same name): it reads CircleCI's API with a
+# read-only token and passes only when the newest push-triggered CircleCI pipeline for this exact checked-out commit and branch
+# has kawalys-heavy and app-e2e-complete in success. Failed, cancelled, errored, not started, missing, stale (other commit),
+# unreachable or still running at the deadline all fail the job and therefore `gate`.
+#
+# Trust boundary for the token (owner correction 2026-12-03): CIRCLECI_VERIFIER_TOKEN (CircleCI Viewer-only bot, masked and hidden)
+# is scoped to the environment `circleci-verify`, and that environment is PROTECTED with "Allowed to deploy" = the owner only.
+# This job is a deployment to it (no `action: access`/`prepare`/`verify`: those do not enforce the protection), so GitLab runs it,
+# and hands it the token, only in pipelines of an allowed user; for anyone else the job fails before any script runs, as does
+# any other job a branch adds with the same environment. The token is therefore never reachable from a pipeline that someone
+# without that access started, even though feature branches are unprotected. A pipeline the owner starts runs the branch's
+# code: start pipelines only for branches you trust while the switch is on, or override with KAWALYS_HEAVY_EXECUTOR=native.
+# CIRCLECI_ORG_ID (public org UUID) is an ordinary variable. CircleCI write access (trigger, rerun) stays owner-only.
+#
+# Merged-results pipelines and merge trains test a merge commit GitLab never pushes, so CircleCI cannot build it: the job stops
+# at once instead of timing out (the project uses plain merge request pipelines; enabling those needs a different design).
+#
+# Cost: it waits in `delayed` state (no runner, no compute minutes) for the first 10 minutes of the CircleCI run (about 17 min),
+# then polls every 30 s on the small runner.
+app-e2e-circleci-verify:
+  image: alpine:3.22
+  timeout: 60 minutes
+  allow_failure: false
+  environment:
+    name: circleci-verify # protected environment, owner-only deploy: the only job that receives CIRCLECI_VERIFIER_TOKEN
+    deployment_tier: testing
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      when: delayed
+      start_in: 10 minutes
+      interruptible: true
+    - when: delayed
+      start_in: 10 minutes
+      interruptible: false
+  variables:
+    GIT_DEPTH: "1"
+    CIRCLECI_PROJECT_ID: 23bc7dca-d089-4cae-8391-07b636071cd4
+    VERIFY_TIMEOUT: "2700" # 45 min after the job starts: the CircleCI run takes about 17 min
+    VERIFY_INTERVAL: "30"
+  script:
+    # verify.sh's test hooks (VERIFY_SHA, CIRCLECI_API) must never come from a project, group or pipeline variable here.
+    - unset VERIFY_SHA CIRCLECI_API
+    - |
+      case "${PARENT_MR_EVENT_TYPE:-}" in merged_result | merge_train)
+        echo "[FAIL] $PARENT_MR_EVENT_TYPE pipelines test a merge commit CircleCI never builds; use KAWALYS_HEAVY_EXECUTOR=native"; exit 1 ;;
+      esac
+    - apk add --no-cache curl jq git >/dev/null
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - sh .gitlab/ci/circleci/verify.sh "circleci/${CIRCLECI_ORG_ID:-}/$CIRCLECI_PROJECT_ID" "${PARENT_SOURCE_BRANCH:-}" kawalys-heavy app-e2e-complete

@@ -9,7 +9,12 @@
 #
 # Env in:  CI_PIPELINE_SOURCE, CI_MERGE_REQUEST_DIFF_BASE_SHA, CI_COMMIT_BEFORE_SHA
 # Env opt: CLASSIFIER (default .github/scripts/classify-changes.sh), FRAGMENT_DIR (default .gitlab/ci/jobs),
-#          OUT_DIR (default .), HEAD_REF (default HEAD)
+#          OUT_DIR (default .), HEAD_REF (default HEAD),
+#          HEAVY_CONFIG (default .circleci/heavy-suite.json): its `executor` (native | circleci) says who executes the ROUTED
+#          suites (owner decision 2026-12-03, BACK-221). It is committed and reviewed, and CircleCI reads the same file, so CircleCI
+#          runs a suite only when GitLab waits for it. circleci writes the suite's verifier fragment instead of its native
+#          fragment, never both. KAWALYS_HEAVY_EXECUTOR=native (a CI/CD variable) is the emergency fallback to native execution;
+#          it can only lower the executor to native. Any other value, or an unreadable executor, stops.
 # Out:     $OUT_DIR/classifier.out, $OUT_DIR/child-pipeline.yml, and a "Selected / Skipped" summary on stdout.
 # Tests:   .gitlab/ci/test-select-suites.sh
 set -uo pipefail
@@ -21,6 +26,9 @@ HEAD_REF="${HEAD_REF:-HEAD}"
 
 # classifier flag -> fragment file. Must list every flag the classifier prints (checked below, and against the classifier, ci.yml and ci-gate.sh by check-ci-contract.sh).
 PAIRS=(app:app-check.yml app_e2e:app-e2e.yml live_e2e:live-e2e.yml server:server.yml g1:g1.yml pilot:pilot-smoke.yml)
+# Heavy suites CircleCI can execute: flag -> verifier fragment. The verifier job proves the CircleCI result for this exact commit
+# (.gitlab/ci/circleci/verify.sh); it is the suite's one mandatory executor when the committed executor is circleci.
+ROUTED=(app_e2e:app-e2e-circleci.yml)
 
 die() { echo "select-suites: FAIL: $*" >&2; exit 1; }
 
@@ -29,6 +37,23 @@ case "${CI_PIPELINE_SOURCE:-}" in
   push) EVENT=push; BASE="${CI_COMMIT_BEFORE_SHA:-}" ;; # all zeros on a new branch: the classifier turns it into a full run
   *) EVENT=workflow_dispatch; BASE="" ;;                # web, api, anything unknown: the classifier runs every suite
 esac
+
+HEAVY_CONFIG="${HEAVY_CONFIG:-.circleci/heavy-suite.json}"
+HEAVY_EXECUTOR="$(jq -er '.executor | select(type == "string")' "$HEAVY_CONFIG" 2>/dev/null)" || die "no executor in $HEAVY_CONFIG"
+case "$HEAVY_EXECUTOR" in native | circleci) ;; *) die "$HEAVY_CONFIG executor is '$HEAVY_EXECUTOR', not native or circleci" ;; esac
+case "${KAWALYS_HEAVY_EXECUTOR:-}" in
+  "") ;;
+  native) HEAVY_EXECUTOR=native ;; # emergency fallback; CircleCI may still run for this commit, but nothing waits for it
+  *) die "KAWALYS_HEAVY_EXECUTOR is '$KAWALYS_HEAVY_EXECUTOR': it can only be native (activation is the committed $HEAVY_CONFIG)" ;;
+esac
+# fragment_for <flag> <native fragment>: the routed fragment when the executor is circleci and the flag is routed, else the native one
+fragment_for() {
+  local r
+  if [[ "$HEAVY_EXECUTOR" == circleci ]]; then
+    for r in "${ROUTED[@]}"; do [[ "${r%%:*}" == "$1" ]] && { echo "${r#*:}"; return; }; done
+  fi
+  echo "$2"
+}
 
 mkdir -p "$OUT_DIR"
 OUT="$OUT_DIR/classifier.out"
@@ -51,7 +76,7 @@ done <"$OUT"
 
 selected=() skipped=()
 for pair in "${PAIRS[@]}"; do
-  flag="${pair%%:*}"; file="${pair#*:}"
+  flag="${pair%%:*}"; file="$(fragment_for "${pair%%:*}" "${pair#*:}")"
   [[ "$(grep -c "^$flag=" "$OUT")" -eq 1 ]] || die "flag $flag must appear exactly once"
   if grep -qx "$flag=true" "$OUT"; then
     [[ -f "$FRAGMENT_DIR/$file" ]] || die "flag $flag is true but $FRAGMENT_DIR/$file does not exist"
@@ -70,7 +95,7 @@ done
   for pair in "${PAIRS[@]}"; do
     flag="${pair%%:*}"
     for s in "${selected[@]}"; do
-      [[ "$s" == "$flag" ]] && echo "  - local: .gitlab/ci/jobs/${pair#*:}"
+      [[ "$s" == "$flag" ]] && echo "  - local: .gitlab/ci/jobs/$(fragment_for "$flag" "${pair#*:}")"
     done
   done
   # A child pipeline needs at least one job.
@@ -83,3 +108,4 @@ done
 cat "$OUT_DIR/child-pipeline.yml"
 echo "Selected (${mode}): ${selected[*]:-none}"
 echo "Skipped: ${skipped[*]:-none}"
+echo "Heavy executor: $HEAVY_EXECUTOR"

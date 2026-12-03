@@ -66,7 +66,8 @@ run_select() {
   local src="$1" base="$2"; shift 2
   rm -rf "$WORK/out"
   OUTTXT="$(env CI_PIPELINE_SOURCE="$src" CI_MERGE_REQUEST_DIFF_BASE_SHA="$base" CI_COMMIT_BEFORE_SHA="$base" \
-    CLASSIFIER="$CLASSIFIER" FRAGMENT_DIR="$FRAGMENTS" OUT_DIR="$WORK/out" "$@" bash "$SELECT" 2>/dev/null)"
+    CLASSIFIER="$CLASSIFIER" FRAGMENT_DIR="$FRAGMENTS" OUT_DIR="$WORK/out" HEAVY_CONFIG="$ROOT/.circleci/heavy-suite.json" "$@" \
+    bash "$SELECT" 2>/dev/null)"
   RC=$?
 }
 
@@ -327,6 +328,133 @@ done
 # the parent calls this script and no longer holds a second flag table
 grep -q 'select-suites.sh' "$ROOT/.gitlab-ci.yml" && ok || bad ".gitlab-ci.yml does not call select-suites.sh"
 if grep -q 'app:app-check.yml' "$ROOT/.gitlab-ci.yml"; then bad ".gitlab-ci.yml still carries its own flag table"; else ok; fi
+
+# ---------------------------------------------------------------- E. heavy-suite executor switch (.circleci/heavy-suite.json, BACK-221)
+# The committed executor decides: circleci replaces the routed suite's native fragment with its verifier fragment (never both),
+# native keeps the native one. KAWALYS_HEAVY_EXECUTOR can only lower it to native (emergency fallback); anything else, and a
+# missing or malformed executor, stops the pipeline. The suites GitHub would run are unchanged: only the GitLab executor changes.
+NATIVE_APP="app-check app-e2e live-e2e"; ROUTED_APP="app-check app-e2e-circleci live-e2e"
+heavy_cfg() { printf '%s' "$1" > "$WORK/heavy.json"; }
+executor_case() { # executor_case <name> <committed executor> <override or -unset-> <expected jobs> [source]
+  local env_args=(HEAVY_CONFIG="$WORK/heavy.json")
+  heavy_cfg "{\"executor\":\"$2\"}"
+  [[ "$3" == -unset- ]] || env_args+=(KAWALYS_HEAVY_EXECUTOR="$3")
+  run_select "${5:-merge_request_event}" "$BASE_SHA" "${env_args[@]}"
+  local gl; gl="$(fmt "$(gitlab_jobs)")"
+  if [[ "$RC" -eq 0 && "$gl" == "$4" ]]; then ok; else bad "executor $1: rc=$RC want [$4] got [$gl]"; fi
+}
+case_with bash -c 'echo x >>app/src/live/http.ts'
+run_select merge_request_event "$BASE_SHA"
+[[ "$RC" -eq 0 && "$(fmt "$(gitlab_jobs)")" == "$NATIVE_APP" ]] && ok || bad "the committed heavy-suite.json does not run the suite natively"
+executor_case "committed native" native -unset- "$NATIVE_APP"
+executor_case "committed native, override native" native native "$NATIVE_APP"
+executor_case "committed native, empty override" native "" "$NATIVE_APP"
+executor_case "committed circleci, frontend change" circleci -unset- "$ROUTED_APP"
+grep -q '^Heavy executor: circleci$' <<<"$OUTTXT" && ok || bad "select-suites does not report the heavy executor"
+executor_case "committed circleci, emergency override native" circleci native "$NATIVE_APP"
+executor_case "committed circleci, full run" circleci -unset- "app-check app-e2e-circleci g1 live-e2e pilot-smoke server" web
+case_with bash -c 'echo x >>server/src/auth/session.ts'
+executor_case "committed circleci, backend only (nothing routed)" circleci -unset- "live-e2e server"
+case_with bash -c 'echo x >>docs/qa/report.md'
+executor_case "committed circleci, documentation only" circleci -unset- "noop"
+for v in circleci CircleCI none true 1 " native"; do # the variable can never raise the executor
+  heavy_cfg '{"executor":"native"}'; run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$WORK/heavy.json" KAWALYS_HEAVY_EXECUTOR="$v"
+  [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: KAWALYS_HEAVY_EXECUTOR='$v' was accepted"
+done
+for c in '{"executor":"CircleCI"}' '{"executor":"circleci-advisory"}' '{"executor":""}' '{"executor":true}' '{}' '{' ''; do
+  heavy_cfg "$c"; run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$WORK/heavy.json"
+  [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: heavy-suite.json '$c' was accepted"
+done
+run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$WORK/no-such.json"
+[[ "$RC" -ne 0 ]] && ok || bad "fail-closed: a missing heavy-suite.json was accepted"
+# the routed fragment: exactly the verifier job, mandatory (no allow_failure, never manual), on the catch-all rule, delayed at most
+# 15 minutes (a delayed job holds no runner), and it verifies the CircleCI completeness job of the exact commit.
+RF="$FRAGMENTS/app-e2e-circleci.yml"
+routed_ok="$(python3 - "$RF" <<'EOF2' | tr -d '\r'
+import re, sys, yaml
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+bad = []
+jobs = [k for k in doc if not k.startswith(".")]
+if jobs != ["app-e2e-circleci-verify"]:
+    bad.append("jobs %s" % jobs)
+job = doc.get("app-e2e-circleci-verify", {})
+if job.get("allow_failure") not in (None, False) or job.get("when") in ("manual", "never"):
+    bad.append("job can be skipped or fail silently")
+rules = job.get("rules", [])
+if not rules or "if" in rules[-1]:
+    bad.append("no catch-all rule")
+for r in rules:
+    if r.get("when") != "delayed":
+        bad.append("rule %s is not delayed" % r)
+    m = re.fullmatch(r"(\d+) minutes?", str(r.get("start_in", "")))
+    if not m or int(m.group(1)) > 15:
+        bad.append("start_in %s is not 1-15 minutes" % r.get("start_in"))
+script = " ".join(job.get("script", []))
+if "verify.sh" not in script or "kawalys-heavy app-e2e-complete" not in script:
+    bad.append("does not verify kawalys-heavy/app-e2e-complete")
+if "CIRCLECI_VERIFIER_TOKEN" in script:
+    bad.append("token referenced on the command line")
+if "unset VERIFY_SHA CIRCLECI_API" not in script:
+    bad.append("verify.sh test hooks are not unset")
+if "merged_result | merge_train" not in script:
+    bad.append("merged-results and merge-train pipelines are not refused")
+if job.get("allow_failure") is not False:
+    bad.append("allow_failure is not explicitly false")
+env = job.get("environment", {})
+if env.get("name") != "circleci-verify":
+    bad.append("token environment missing (environment circleci-verify)")
+if env.get("action", "start") != "start":
+    bad.append("environment action %s does not enforce the protected environment (must be a deployment)" % env.get("action"))
+print("; ".join(bad))
+EOF2
+)"
+[[ -z "$routed_ok" ]] && ok || bad "routed fragment: $routed_ok"
+# CircleCI: the setup config only selects (one small job running select.mjs); the heavy continuation has the workflow and job the
+# verifier names, the completeness job requires both browser jobs and covers both projects with the configured node counts, the
+# sizing is parameterized with the proven values as defaults (heavy-suite.json overrides them; select.mjs validates it).
+circle_ok="$(python3 - "$ROOT/.circleci/config.yml" "$ROOT/.circleci/heavy.yml" "$ROOT/.circleci/heavy-suite.json" <<'EOF2' | tr -d '\r'
+import json, sys, yaml
+setup, heavy, cfg = yaml.safe_load(open(sys.argv[1])), yaml.safe_load(open(sys.argv[2])), json.load(open(sys.argv[3]))
+bad = []
+if setup.get("setup") is not True or list(setup.get("workflows", {})) != ["kawalys-select"] or list(setup.get("jobs", {})) != ["select"]:
+    bad.append("config.yml is not the setup stage (setup: true, workflow kawalys-select, job select)")
+if "node .circleci/select.mjs" not in str(setup.get("jobs", {})):
+    bad.append("the setup job does not run select.mjs")
+wf = heavy.get("workflows", {}).get("kawalys-heavy", {}).get("jobs", [])
+names = [j if isinstance(j, str) else list(j)[0] for j in wf]
+if sorted(names) != ["app-e2e-chromium", "app-e2e-complete", "app-e2e-webkit"]:
+    bad.append("workflow jobs %s" % names)
+req = [j for j in wf if isinstance(j, dict) and "app-e2e-complete" in j]
+if not req or sorted(req[0]["app-e2e-complete"].get("requires", [])) != ["app-e2e-chromium", "app-e2e-webkit"]:
+    bad.append("app-e2e-complete does not require both browser jobs")
+jobs = heavy["jobs"]
+for p in ("chromium", "webkit"):
+    j = jobs["app-e2e-%s" % p]
+    if j.get("parallelism") != "<< pipeline.parameters.%s-nodes >>" % p:
+        bad.append("%s node count is not the %s-nodes parameter" % (p, p))
+    if j.get("resource_class") != "<< pipeline.parameters.browser-resource-class >>":
+        bad.append("%s resource class is not the browser-resource-class parameter" % p)
+if "chromium:<< pipeline.parameters.chromium-nodes >> webkit:<< pipeline.parameters.webkit-nodes >>" not in str(jobs["app-e2e-complete"]):
+    bad.append("completeness check does not cover both projects with the configured node counts")
+if "completeness.mjs" not in str(jobs["app-e2e-complete"]):
+    bad.append("completeness check does not run completeness.mjs")
+if "--workers=<< pipeline.parameters.workers >>" not in str(heavy.get("commands", {})):
+    bad.append("the worker count is not the workers parameter")
+d = {k: v.get("default") for k, v in heavy.get("parameters", {}).items()}
+if d != {"browser-resource-class": "large", "workers": 1, "chromium-nodes": 2, "webkit-nodes": 5}:
+    bad.append("parameter defaults %s are not the proven A4 values" % d)
+if "filters" in str(setup) + str(heavy):
+    bad.append("branch filters: a filtered branch would leave the verifier without a result")
+print("; ".join(bad))
+EOF2
+)"
+[[ -z "$circle_ok" ]] && ok || bad ".circleci: $circle_ok"
+# drift in the routing table is detected
+drift "ROUTED names an unknown flag" "sed -i 's/^ROUTED=(app_e2e:/ROUTED=(e2e_app:/' $PAIRSF"
+drift "ROUTED fragment deleted" "rm .gitlab/ci/jobs/app-e2e-circleci.yml"
+drift "ROUTED fragment is also native" "sed -i 's/^ROUTED=(app_e2e:app-e2e-circleci.yml)/ROUTED=(app_e2e:app-e2e.yml)/' $PAIRSF"
+drift "ROUTED fragment no longer defines its job" "sed -i 's/^app-e2e-circleci-verify:/verify:/' .gitlab/ci/jobs/app-e2e-circleci.yml"
+drift "ROUTED lists a flag twice" "sed -i 's/^ROUTED=(app_e2e:app-e2e-circleci.yml)/ROUTED=(app_e2e:app-e2e-circleci.yml app_e2e:app-e2e-circleci.yml)/' $PAIRSF"
 
 echo "select-suites: $PASS passed, $FAIL failed"
 if [[ -n "${MATRIX_OUT:-}" ]]; then

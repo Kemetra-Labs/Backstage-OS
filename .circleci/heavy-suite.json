@@ -1,0 +1,21 @@
+{
+  "executor": "native",
+  "browser_resource_class": "large",
+  "workers": 1,
+  "nodes": { "chromium": 2, "webkit": 5 },
+  "allowed_skips": {
+    "chromium": [
+      ["capture.spec.ts", "set CAPTURE=1 to capture review screenshots"],
+      ["bc-capture.spec.ts", "capture only (BC_CAPTURE=1)"]
+    ],
+    "webkit": [
+      ["capture.spec.ts", "set CAPTURE=1 to capture review screenshots"],
+      ["bc-capture.spec.ts", "capture only (BC_CAPTURE=1)"],
+      ["bc-capture.spec.ts", "captures are taken on chromium only"],
+      ["scroll-regions.spec.ts", "Safari tabs to links and buttons only with the Tab-to-links option"],
+      ["convergence.spec.ts", "Safari tabs to links only with the Tab-to-links option"],
+      ["decisions.spec.ts", "WebKit leaves links out of the Tab order by default (Safari setting); covered on Chromium"],
+      ["investigation.spec.ts", "clipboard permission is Chromium-only in Playwright"]
+    ]
+  }
+}

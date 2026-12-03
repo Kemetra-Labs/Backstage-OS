@@ -1,0 +1,145 @@
+# Kawalys heavy browser suite on CircleCI (BACK-221), the continuation of .circleci/config.yml. Never started directly: the setup
+# job continues with it only for executor=circleci and a change Smart CI selects the browser suite for.
+#
+# Same workload as the native suite (.gitlab/ci/jobs/app-e2e.yml): node:22.22-bookworm, npm-ci.sh, lockfile-pinned Playwright,
+# `playwright install --with-deps`, unchanged test timeouts, Chromium in Playwright shards, WebKit in duration-balanced shards
+# (.gitlab/ci/e2e-split.mjs + e2e-timings/webkit.tsv, S1). Sizing comes from .circleci/heavy-suite.json (validated by
+# select.mjs); the defaults below are the proven A4 values: `large` (4 vCPU, 8 GB; CPU-bound at 1.8-3.0 cores, memory at most
+# 1.5 GB), 1 worker (A2: 2 workers timed out on 4 vCPU), Chromium 2 nodes, WebKit 5 nodes.
+# Coverage is enforced, not assumed: app-e2e-complete fails unless every node reported, every test of this commit's Playwright
+# inventory ran exactly once (by test id), none failed, and every skip has an approved reason (.circleci/completeness.mjs).
+version: 2.1
+
+parameters:
+  browser-resource-class:
+    type: enum
+    enum: [medium, medium+, large, xlarge, 2xlarge]
+    default: large
+  workers:
+    type: integer
+    default: 1
+  chromium-nodes:
+    type: integer
+    default: 2
+  webkit-nodes:
+    type: integer
+    default: 5
+
+executors:
+  node:
+    docker:
+      - image: node:22.22-bookworm
+
+commands:
+  exact-commit:
+    steps:
+      - run:
+          name: Exact commit (HEAD == CIRCLE_SHA1 == pipeline revision)
+          command: |
+            head="$(git rev-parse HEAD)"
+            echo "HEAD=$head CIRCLE_SHA1=$CIRCLE_SHA1 revision=<< pipeline.git.revision >> branch=${CIRCLE_BRANCH:-}"
+            [ "$head" = "$CIRCLE_SHA1" ] && [ "$head" = "<< pipeline.git.revision >>" ]
+  npm-ci:
+    steps:
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "app/package-lock.json" }}
+      - run:
+          name: npm ci (app)
+          command: cd app && bash ../.github/scripts/npm-ci.sh
+      - save_cache:
+          key: npm-v1-{{ checksum "app/package-lock.json" }}
+          paths:
+            - ~/.npm
+  browser-node:
+    parameters:
+      project:
+        type: string
+      split:
+        description: duration-balanced file split (S1) instead of Playwright's count-based --shard
+        type: boolean
+        default: false
+    steps:
+      - checkout
+      - exact-commit
+      - npm-ci
+      - run:
+          name: Install << parameters.project >> (lockfile-pinned Playwright)
+          command: cd app && ./node_modules/.bin/playwright install --with-deps << parameters.project >>
+      - run:
+          name: << parameters.project >> node
+          no_output_timeout: 40m
+          command: |
+            set -euo pipefail
+            cd app
+            shard=$((CIRCLE_NODE_INDEX + 1))
+            if [ "<< parameters.split >>" = true ]; then
+              node ../.gitlab/ci/e2e-split.mjs list --timings ../.gitlab/ci/e2e-timings/<< parameters.project >>.tsv --dir e2e --shard "$shard/$CIRCLE_NODE_TOTAL" > shard-files.txt
+              [ -s shard-files.txt ] || { echo "no spec files for node $shard/$CIRCLE_NODE_TOTAL"; exit 1; }
+              set -- $(cat shard-files.txt)
+            else
+              set -- --shard="$shard/$CIRCLE_NODE_TOTAL"
+            fi
+            # Reports go outside test-results/, which Playwright empties at start. JUnit for CircleCI's test views, JSON for the
+            # completeness check.
+            mkdir -p reports
+            PLAYWRIGHT_JUNIT_OUTPUT_FILE="reports/junit-<< parameters.project >>-$shard.xml" \
+            PLAYWRIGHT_JSON_OUTPUT_FILE="reports/report-<< parameters.project >>-$shard.json" \
+              npm run e2e -- --project=<< parameters.project >> --workers=<< pipeline.parameters.workers >> --reporter=list,junit,json "$@"
+      - store_test_results:
+          path: app/reports
+      - store_artifacts:
+          path: app/test-results
+      - persist_to_workspace:
+          root: app
+          paths:
+            - reports
+
+jobs:
+  app-e2e-chromium:
+    executor: node
+    resource_class: << pipeline.parameters.browser-resource-class >>
+    parallelism: << pipeline.parameters.chromium-nodes >>
+    steps:
+      - browser-node:
+          project: chromium
+
+  app-e2e-webkit:
+    executor: node
+    resource_class: << pipeline.parameters.browser-resource-class >>
+    parallelism: << pipeline.parameters.webkit-nodes >>
+    steps:
+      - browser-node:
+          project: webkit
+          split: true
+
+  app-e2e-complete:
+    executor: node
+    resource_class: medium
+    steps:
+      - checkout
+      - exact-commit
+      - npm-ci
+      - attach_workspace:
+          at: app
+      - run:
+          name: Completeness (every inventory test ran once by id, none failed, every skip approved)
+          command: |
+            set -euo pipefail
+            sh .circleci/test-completeness.sh
+            cd app
+            for spec in chromium:<< pipeline.parameters.chromium-nodes >> webkit:<< pipeline.parameters.webkit-nodes >>; do
+              project="${spec%%:*}" nodes="${spec#*:}"
+              PLAYWRIGHT_JSON_OUTPUT_FILE="inventory-$project.json" ./node_modules/.bin/playwright test --list --project="$project" --reporter=json > /dev/null
+              node ../.circleci/completeness.mjs "$project" "$nodes" reports "inventory-$project.json" ../.circleci/heavy-suite.json
+            done
+
+workflows:
+  kawalys-heavy:
+    jobs:
+      - app-e2e-chromium
+      - app-e2e-webkit
+      - app-e2e-complete:
+          requires:
+            - app-e2e-chromium
+            - app-e2e-webkit

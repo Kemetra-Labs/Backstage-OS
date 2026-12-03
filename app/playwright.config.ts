@@ -5,6 +5,9 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
   fullyParallel: false,
+  // In CI a committed test.only fails the run instead of silently shrinking the suite (and the inventory the CircleCI
+  // completeness check compares against, BACK-221).
+  forbidOnly: !!process.env.CI,
   workers: 1, // parallel workers against local servers gave false timeouts on Windows (see repo CLAUDE.md)
   reporter: [['list']],
   use: { baseURL: 'http://127.0.0.1:4178', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
