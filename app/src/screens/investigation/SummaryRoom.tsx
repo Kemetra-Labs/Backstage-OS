@@ -6,7 +6,6 @@ import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
 import { formatAge } from '../../i18n/format';
-import { hrefFor } from '../../nav/routes';
 import { crumbTrail, summaryFor } from '../../view/investigationView';
 import { ConflictPanel } from './ConflictPanel';
 import { EvidenceLinks } from './EvidenceLinks';
@@ -15,18 +14,18 @@ import { hostCopy } from '../../i18n/host';
 
 /** Unknown case id: an error state with ways back, never a blank page. */
 export function CaseNotFound({ id }: { readonly id: string }) {
-  const { lang, copy, shell } = useApp();
+  const { lang, copy, shell, carry } = useApp();
   const c = hostCopy('INVESTIGATION', lang);
   return (
     <>
       <ScreenHeader
         title={copy.h1}
-        crumbs={crumbTrail([copy.crumbs[0] ?? '', `{${id}}`], [hrefFor({ name: 'portfolio' }), undefined])}
+        crumbs={crumbTrail([copy.crumbs[0] ?? '', `{${id}}`], [carry({ name: 'portfolio' }), undefined])}
       />
       <StateBlock kind="error" title={c.notFound.title} body={c.notFound.body}>
         <div className="link-row">
-          <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'home' })}>{shell.notFound.home}</a>
-          <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'portfolio' })}>{shell.nav.portfolio}</a>
+          <a className="btn btn-quiet btn-link" href={carry({ name: 'home' })}>{shell.notFound.home}</a>
+          <a className="btn btn-quiet btn-link" href={carry({ name: 'portfolio' })}>{shell.nav.portfolio}</a>
         </div>
       </StateBlock>
     </>
@@ -38,7 +37,7 @@ export function CaseNotFound({ id }: { readonly id: string }) {
  * hand-written health, and every evidence item opens in the Evidence Explorer rather than a drawer.
  */
 export function SummaryRoom({ id }: { readonly id: string }) {
-  const { persona, lang, copy, world } = useApp();
+  const { persona, lang, copy, world, carry } = useApp();
   const s = summaryFor(world, id, persona);
   if (!s) return <CaseNotFound id={id} />;
   const c = hostCopy('INVESTIGATION', lang);
@@ -47,9 +46,9 @@ export function SummaryRoom({ id }: { readonly id: string }) {
   const crumbs = project
     ? crumbTrail(
         [copy.crumbs[0] ?? '', `{${project.name}}`, `{${inv.id}}`],
-        [hrefFor({ name: 'portfolio' }), hrefFor({ name: 'project', projectId: project.id }), undefined],
+        [carry({ name: 'portfolio' }), carry({ name: 'project', projectId: project.id }), undefined],
       )
-    : crumbTrail([copy.crumbs[0] ?? '', `{${inv.id}}`], [hrefFor({ name: 'portfolio' }), undefined]);
+    : crumbTrail([copy.crumbs[0] ?? '', `{${inv.id}}`], [carry({ name: 'portfolio' }), undefined]);
   const meta = (
     <>
       <li><bdi dir="ltr">{inv.id}</bdi></li>
@@ -86,7 +85,7 @@ export function SummaryRoom({ id }: { readonly id: string }) {
       </div>
       <ContextPanel project={project} component={component} />
       <p>
-        <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'investigation', id: 'INV-DEMO-7' })}>
+        <a className="btn btn-quiet btn-link" href={carry({ name: 'investigation', id: 'INV-DEMO-7' })}>
           <Text s={c.summary.openFullRoom('INV-DEMO-7')} />
         </a>
       </p>

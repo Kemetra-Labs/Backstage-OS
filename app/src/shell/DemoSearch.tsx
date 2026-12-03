@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useApp } from '../app/AppContext';
 import { buildIndex, search } from '../nav/search';
+import { parseHash } from '../nav/routes';
 
 /** Searches the synthetic world only. Results are plain route links; nothing is fetched. */
 export function DemoSearch() {
-  const { persona, lang, shell, world } = useApp();
+  const { persona, lang, shell, world, carry } = useApp();
   const index = useMemo(() => buildIndex(world), [world]);
   const [q, setQ] = useState('');
   const results = search(index, q, persona, lang);
@@ -33,7 +34,7 @@ export function DemoSearch() {
             <ul>
               {results.map((r) => (
                 <li key={`${r.kind}:${r.id}`}>
-                  <a href={r.href} onClick={() => setQ('')}>
+                  <a href={carry(parseHash(r.href))} onClick={() => setQ('')}>
                     <span className="search-kind">{shell.search.kind[r.kind]}</span>
                     <bdi dir="ltr" className="ltr">{r.label}</bdi>
                   </a>

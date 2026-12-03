@@ -4,14 +4,13 @@ import { L } from '../../components/L';
 import { Panel } from '../../components/Panel';
 import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
-import { hrefFor } from '../../nav/routes';
 import type { ProductEntry as Entry } from '../../view/portfolioView';
 import { bucketWords } from '../home/SourceHealth';
 import { hostCopy } from '../../i18n/host';
 
 /** One product: summary, the three-part triad, source states in words, counts (or "not read") and a link in. */
 export function ProductEntry({ entry }: { readonly entry: Entry }) {
-  const { lang, persona } = useApp();
+  const { lang, persona, carry } = useApp();
   const c = hostCopy('PORTFOLIO_COPY', lang);
   const f = c.fields;
   const notRead = f.notRead;
@@ -63,7 +62,7 @@ export function ProductEntry({ entry }: { readonly entry: Entry }) {
         </dl>
       </div>
       <div className="pf-links">
-        <a className="btn btn-link" href={hrefFor({ name: 'project', projectId: entry.id })}>
+        <a className="btn btn-link" href={carry({ name: 'project', projectId: entry.id })}>
           <Text s={c.viewProduct(entry.name)} />
         </a>
       </div>

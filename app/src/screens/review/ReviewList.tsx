@@ -2,7 +2,6 @@ import { useApp } from '../../app/AppContext';
 import { Panel } from '../../components/Panel';
 import { StateBlock } from '../../components/StateBlock';
 import { hostCopy } from '../../i18n/host';
-import { hrefFor } from '../../nav/routes';
 import { prsOf, sourcesOf, type PrEntity, type Scene, type SourceEntity } from '../../view/scene';
 import { PrMetaLine, SourceCompleteLine, SourceStatusLine } from './reviewMeta';
 
@@ -16,7 +15,7 @@ interface Props {
  * read, then one row per pull request: draft or not, and time without an update. Read states only, never a health word.
  */
 export function ReviewList({ scene, selected }: Props) {
-  const { lang } = useApp();
+  const { lang, carry } = useApp();
   const pc = hostCopy('PORTFOLIO_COPY', lang);
   const g = pc.github;
   const r = pc.review;
@@ -35,7 +34,7 @@ export function ReviewList({ scene, selected }: Props) {
           <ul className="rows rv-prs">
             {prs.map((p) => (
               <li key={p.id} data-testid="review-pr" data-draft={p.draft} data-idle={p.idleMinutes ?? 'unknown'}>
-                <a href={hrefFor({ name: 'review', sourceId: p.sourceId, number: p.number })} aria-current={selected?.id === p.id ? 'true' : undefined}>
+                <a href={carry({ name: 'review', sourceId: p.sourceId, number: p.number })} aria-current={selected?.id === p.id ? 'true' : undefined}>
                   <bdi dir="ltr" className="rv-no">#{p.number}</bdi> <bdi>{p.title}</bdi>
                 </a>
                 <PrMetaLine pr={p} review={r} />

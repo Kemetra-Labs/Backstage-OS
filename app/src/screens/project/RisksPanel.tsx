@@ -3,7 +3,6 @@ import { useApp } from '../../app/AppContext';
 import { HealthTriad } from '../../components/HealthTriad';
 import { Panel } from '../../components/Panel';
 import { formatAge } from '../../i18n/format';
-import { hrefFor } from '../../nav/routes';
 import type { Risks } from '../../view/projectView';
 import { hostCopy } from '../../i18n/host';
 
@@ -15,7 +14,7 @@ interface Props {
 
 /** Unknowns, unconfirmed links and sources not current. Nothing here is ever drawn green. */
 export function RisksPanel({ projectId, risks, hasComponents }: Props) {
-  const { copy, lang, shell } = useApp();
+  const { copy, lang, shell, carry } = useApp();
   const t = hostCopy('PROJECT_COPY', lang).risks;
   return (
     <Panel id="proj-risks" title={t.title} testId="risks-panel">
@@ -30,7 +29,7 @@ export function RisksPanel({ projectId, risks, hasComponents }: Props) {
         <ul className="rows" data-testid="risk-unknown">
           {risks.unknown.map((u) => (
             <li key={u.id} className="row-item" data-risk-component={u.id} data-reason={u.reason}>
-              <a className="proj-comp-link" href={hrefFor({ name: 'project', projectId, componentId: u.id })}>
+              <a className="proj-comp-link" href={carry({ name: 'project', projectId, componentId: u.id })}>
                 <bdi dir="ltr" className="ltr">{u.name}</bdi>
               </a>
               <HealthTriad triad={u.triad} variant="node" />

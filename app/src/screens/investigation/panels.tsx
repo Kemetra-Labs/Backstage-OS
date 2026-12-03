@@ -5,7 +5,6 @@ import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
 import type { Decision, L10n, WorldComponent, WorldProject } from '../../contract/world';
-import { hrefFor } from '../../nav/routes';
 import { decisionLabel } from '../../view/investigationView';
 import { hostCopy } from '../../i18n/host';
 
@@ -31,7 +30,7 @@ export function MissingPanel({ missing }: { readonly missing: readonly L10n[] })
 
 /** The proposal as a neutral link. Nothing here decides, approves or runs anything. */
 export function DecisionPanel({ decision }: { readonly decision: Decision | undefined }) {
-  const { lang, persona, copy } = useApp();
+  const { lang, persona, copy, carry } = useApp();
   const c = hostCopy('INVESTIGATION', lang).decision;
   const style = persona === 'nontechnical' ? 'plain' : 'standard';
   return (
@@ -42,7 +41,7 @@ export function DecisionPanel({ decision }: { readonly decision: Decision | unde
           <p className="decision-title"><LP t={decision.title} /></p>
           <p className="note"><Text s={c.decidedIn(decision.decidedIn)} /></p>
           <p className="note"><Text s={c.note} /></p>
-          <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'decision', id: decision.id })}>
+          <a className="btn btn-quiet btn-link" href={carry({ name: 'decision', id: decision.id })}>
             <Text s={c.open(decision.id)} />
           </a>
         </>
@@ -60,18 +59,18 @@ interface ContextProps {
 
 /** Links to the product and component this case belongs to. Nontechnical gets the product only, as in the room header. */
 export function ContextPanel({ project, component }: ContextProps) {
-  const { lang, persona } = useApp();
+  const { lang, persona, carry } = useApp();
   const c = hostCopy('INVESTIGATION', lang).context;
   if (!project) return null;
   return (
     <Panel id="inv-context-title" title={c.title} testId="case-context">
       <p><L t={project.summary} /></p>
       <div className="link-row">
-        <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'project', projectId: project.id })}>
+        <a className="btn btn-quiet btn-link" href={carry({ name: 'project', projectId: project.id })}>
           <Text s={c.viewProject(project.name)} />
         </a>
         {component && persona !== 'nontechnical' && (
-          <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'project', projectId: project.id, componentId: component.id })}>
+          <a className="btn btn-quiet btn-link" href={carry({ name: 'project', projectId: project.id, componentId: component.id })}>
             <Text s={c.viewComponent(component.name)} />
           </a>
         )}

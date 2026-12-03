@@ -7,13 +7,12 @@ import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
 import type { WorldComponent, WorldProject } from '../../contract/world';
 import { formatAge } from '../../i18n/format';
-import { hrefFor } from '../../nav/routes';
 import { attentionFor, linkedEvidence, type LinkedEvidence } from '../../view/projectView';
 import { triadOf } from '../../view/world';
 import { hostCopy } from '../../i18n/host';
 
 function EvidenceRow({ item, caseId }: { readonly item: LinkedEvidence; readonly caseId: string | undefined }) {
-  const { copy, lang, persona } = useApp();
+  const { copy, lang, persona, carry } = useApp();
   const t = hostCopy('PROJECT_COPY', lang).selected;
   const v = item.view;
   const style = persona === 'nontechnical' ? 'plain' : 'standard';
@@ -35,7 +34,7 @@ function EvidenceRow({ item, caseId }: { readonly item: LinkedEvidence; readonly
         </span>
       </p>
       {v.targetLabel && <p className="note">{t.target}: <bdi dir="ltr" className="ltr">{v.targetLabel}</bdi></p>}
-      <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'evidence', id: item.id, ...(caseId ? { from: caseId } : {}) })}>
+      <a className="btn btn-quiet btn-link" href={carry({ name: 'evidence', id: item.id, ...(caseId ? { from: caseId } : {}) })}>
         <Text s={t.inspect(item.id)} />
       </a>
     </li>
@@ -49,7 +48,7 @@ interface Props {
 
 /** The component picked in the URL: its triad, facts, linked evidence and related attention. */
 export function ComponentPanel({ project, component }: Props) {
-  const { copy, lang, persona, shell, world } = useApp();
+  const { copy, lang, persona, shell, world, carry } = useApp();
   const t = hostCopy('PROJECT_COPY', lang).selected;
   const layerWords = hostCopy('PROJECT_COPY', lang).layer[persona === 'nontechnical' ? 'plain' : 'standard'];
 
@@ -87,7 +86,7 @@ export function ComponentPanel({ project, component }: Props) {
         )}
       </dl>
       {component.investigationId && (
-        <a className="btn btn-link" href={hrefFor({ name: 'investigation', id: component.investigationId })}>
+        <a className="btn btn-link" href={carry({ name: 'investigation', id: component.investigationId })}>
           <Text s={t.openCase(component.investigationId)} />
         </a>
       )}
@@ -115,7 +114,7 @@ export function ComponentPanel({ project, component }: Props) {
         </ul>
       )}
 
-      <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'project', projectId: project.id })}>{t.closeSelection}</a>
+      <a className="btn btn-quiet btn-link" href={carry({ name: 'project', projectId: project.id })}>{t.closeSelection}</a>
     </Panel>
   );
 }
