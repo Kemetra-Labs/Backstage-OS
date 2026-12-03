@@ -44,6 +44,46 @@ test('the real server serves the observed PR into the room, source-linked, with 
   expect(unexpectedErrors(page)).toEqual([]);
 });
 
+// LI-A01: the whole journey from the Portfolio. Each visible project has its own room link, which opens that project (not the
+// first by key) and keeps the language; the foreign workspace's project gets no link; the PR's source link is the inspector's.
+test('Portfolio -> Code Review Room -> inspector: the project link opens that project, keeps the language, and the foreign one has none', async ({ page }) => {
+  await openLive(page, '/portfolio', { lang: 'ar' });
+  await signIn(page, OWNER_TOKEN);
+  await page.reload();
+  await expect(page.getByTestId('portfolio-github')).toContainText(seed.projectName);
+  await expect(page.getByTestId('portfolio-github').locator('a')).toHaveCount(0);
+  await expect(page.getByTestId(`portfolio-review-project-${seed.foreign.projectId}`)).toHaveCount(0);
+  await expect(page.getByTestId('portfolio-review-projects')).not.toContainText(seed.foreign.projectName);
+
+  const link = page.getByTestId(`portfolio-review-project-${seed.projectId}`);
+  await expect(link).toContainText(seed.projectName);
+  await link.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`[?&]project=${seed.projectId}(&|#)`));
+  await expect(page).toHaveURL(/[?&]lang=ar(&|#)/);
+  await expect(page).toHaveURL(/#\/review$/);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByTestId('review-live')).toBeVisible();
+  await expect(page.getByTestId('review-pr')).toHaveCount(1);
+
+  await page.getByTestId('review-pr').first().locator('a').click();
+  await expect(page.getByTestId('review-inspector').locator(`a[href="https://github.com/example-org/demo-storefront/pull/${seed.prNumber}"]`)).toBeVisible();
+  await expect(page.locator('main [data-health="healthy"]')).toHaveCount(0);
+  expect(unexpectedErrors(page)).toEqual([]);
+});
+
+test('after a revoke the Portfolio offers no room link for that project', async ({ page }) => {
+  await openLive(page, '/portfolio');
+  await signIn(page, OWNER_TOKEN);
+  await page.reload();
+  await expect(page.getByTestId(`portfolio-review-project-${seed.projectId}`)).toBeVisible();
+  expect((await hook('revoke')).status).toBe(204);
+  await page.reload();
+  await expect(page.getByTestId('portfolio-github')).toBeVisible();
+  await expect(page.getByTestId(`portfolio-review-project-${seed.projectId}`)).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Synthetic owner pull request');
+});
+
 test('without ?project the room picks the owner\'s project and never the foreign workspace\'s PR', async ({ page }) => {
   await reviewWithSession(page, {});
   await expect(page.getByTestId('review-list')).toContainText('Synthetic owner pull request');
