@@ -11,7 +11,7 @@ import SCOPE from '../fixture/read-scope-response.json';
 import type { AccessCopy } from '../i18n/screens/access';
 import { hostCopy } from '../i18n/host';
 import { LIVE, readAccess } from '../live/reads';
-import { accessViewFor, type AccessLogView, type AccessView, type ReadScopeView } from '../view/accessView';
+import { accessViewFor, scopeTrust, type AccessLogView, type AccessView, type ReadScopeView, type ScopeRow } from '../view/accessView';
 import { FIXTURE_NOW } from '../view/githubReadView';
 import '../styles/screens/access.css';
 
@@ -37,6 +37,17 @@ function Permissions({ c, scope }: { readonly c: AccessCopy; readonly scope: Ext
       <p className="note" data-testid="access-read-only"><Text s={c.permissions.readOnly} /></p>
     </Panel>
   );
+}
+
+/**
+ * The latest read's word. Live GitHub rows (LI-A06, BACK-132): the trust state the live strip gives the same read. Otherwise the
+ * server's own read states, as before (the fixture, and providers the strip does not read).
+ */
+function ReadWord({ c, s }: { readonly c: AccessCopy; readonly s: ScopeRow }) {
+  const { copy } = useApp();
+  const trust = LIVE ? scopeTrust(s) : null;
+  if (trust) return <span data-dim="state" data-trust={trust}>{copy.trust[trust]}</span>;
+  return <span data-dim="state">{s.state === 'unknown' && s.lastReadAt !== null ? c.readUnknown : c.state[s.state ?? 'unknown']}</span>;
 }
 
 function Sources({ c, scope }: { readonly c: AccessCopy; readonly scope: Extract<ReadScopeView, { kind: 'ok' }> }) {
@@ -75,7 +86,7 @@ function Sources({ c, scope }: { readonly c: AccessCopy; readonly scope: Extract
                       <span className="note">{c.grant.revokedNote}</span>
                     ) : (
                       <>
-                        <span data-dim="state">{s.state === 'unknown' && s.lastReadAt !== null ? c.readUnknown : c.state[s.state]}</span>
+                        <ReadWord c={c} s={s} />
                         {' · '}
                         <HealthTriad triad={s.triad} variant="node" />
                       </>

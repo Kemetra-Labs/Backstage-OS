@@ -4,8 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import LOG from '../fixture/access-log-response.json';
 import SCOPE from '../fixture/read-scope-response.json';
-import { accessViewFor, parseAccessLog, parseReadScope, type ReadScopeView } from './accessView';
-import { FIXTURE_NOW } from './githubReadView';
+import { accessViewFor, parseAccessLog, parseReadScope, scopeTrust, type ReadScopeView } from './accessView';
+import { FIXTURE_NOW, githubReadView } from './githubReadView';
+import { rowTrust } from './liveSourceStrip';
 
 const scopeOk = (body: unknown = SCOPE): Extract<ReadScopeView, { kind: 'ok' }> => {
   const v = parseReadScope(body, FIXTURE_NOW);
@@ -119,5 +120,43 @@ describe('only the owner is shown the page; other personas learn nothing, not ev
     const v = accessViewFor(persona, LOG, SCOPE, FIXTURE_NOW);
     expect(v).toEqual({ kind: 'restricted' });
     expect(accessViewFor(persona, { entries: [], limit: 100, capped: false }, { capabilities: [], sources: [], capped: false }, FIXTURE_NOW)).toEqual(v);
+  });
+});
+
+// LI-A06 (BACK-132): the live Access read column uses the LI-A04 trust words through the strip's rowTrust, and gives a GitHub read
+// the same word the Portfolio and the strip give the same server answer (same state and read time) in a portfolio body.
+describe('LI-A06: a GitHub read is named by the trust state the live strip gives it', () => {
+  const row = (state: string | null, lastReadAt: string | null, provider = 'github') => {
+    const body = structuredClone(SCOPE);
+    Object.assign(body.sources[1]!, { state, lastReadAt, provider });
+    return scopeOk(body).sources[1]!;
+  };
+  /**
+   * The same server answer as one source of a live GET /portfolio body, worded by the strip's rule. The read-scope route carries no
+   * failure reason, so a failure other than denied is given a reason the app has no words for: the most Access can know.
+   */
+  const stripWord = (state: string, lastReadAt: string | null) => {
+    const reason = state === 'ok' ? null : state === 'unknown' && lastReadAt === null ? 'never_read' : state === 'denied' ? 'denied' : 'unclassified';
+    const list = { state: 'ok', reason: null, count: 0, complete: true };
+    const body = { projects: [{ id: 'p', key: 'p', name: 'P', state: 'ok', sources: [{ id: 's', provider: 'github', externalRef: 'o/r', state, reason, lastReadAt, lists: { pullRequests: list, issues: list }, items: [] }] }] };
+    return rowTrust(githubReadView(body, FIXTURE_NOW, 'live').projects[0]!.sources[0]!);
+  };
+  const CASES: ReadonlyArray<[string, string | null, string]> = [
+    ['ok', '2026-11-25T11:55:00.000Z', 'verified'],
+    ['ok', '2026-11-25T10:00:00.000Z', 'stale'],
+    ['ok', '2026-11-26T10:00:00.000Z', 'unknown'],
+    ['stale', '2026-11-25T11:55:00.000Z', 'unknown'],
+    ['unknown', null, 'unknown'],
+    ['unknown', '2026-11-25T11:55:00.000Z', 'unknown'],
+    ['denied', null, 'failed'],
+    ['error', '2026-11-25T11:55:00.000Z', 'unknown'],
+  ];
+  it.each(CASES)('server state %s read at %s is %s, the same word the strip gives it', (state, at, want) => {
+    expect(scopeTrust(row(state, at))).toBe(want);
+    expect(stripWord(state, at)).toBe(want);
+  });
+  it('a revoked grant, and a provider the strip does not read, have no trust word', () => {
+    expect(scopeTrust(scopeOk(SCOPE).sources[0]!)).toBeNull();
+    expect(scopeTrust(row('ok', '2026-11-25T11:55:00.000Z', 'jira'))).toBeNull();
   });
 });
