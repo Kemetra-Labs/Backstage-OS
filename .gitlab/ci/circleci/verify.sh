@@ -13,7 +13,7 @@ set -eu
 slug="$1" branch="$2" workflow="$3" job="$4"
 api="${CIRCLECI_API:-https://circleci.com/api/v2}"
 timeout="${VERIFY_TIMEOUT:-3600}" interval="${VERIFY_INTERVAL:-30}"
-select_wf=kawalys-select not_selected=0 # the setup workflow (.circleci/config.yml) that continues with the heavy workflow
+select_wf=kawalys-select not_selected=0 shown=0 # the setup workflow (.circleci/config.yml) that continues with the heavy workflow
 [ -n "${CIRCLECI_VERIFIER_TOKEN:-}" ] || { echo "[FAIL] CIRCLECI_VERIFIER_TOKEN is not available to this pipeline"; exit 1; }
 # circleci/<org uuid>/<project uuid>: an unset or malformed org id fails here, never as a broad API query.
 printf '%s' "$slug" | grep -Eqx 'circleci/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' \
@@ -33,8 +33,13 @@ while :; do
   state=pending
   # Only pipelines CircleCI's GitLab push trigger started for this branch count: an API- or UI-triggered pipeline may use another
   # config than the commit's own .circleci/config.yml. An errored pipeline (invalid config) fails at once.
-  pl=$(get "project/$slug/pipeline?branch=$enc_branch" \
-    | jq -c --arg sha "$sha" --arg br "$branch" '[.items[] | select(.vcs.revision == $sha and .vcs.branch == $br and .trigger.type == "webhook")] | sort_by(.created_at) | last // empty') || pl=""
+  # GitLab-connected projects may record vcs.revision as a short SHA; the full SHA is then trigger_parameters.gitlab.checkout_sha.
+  # Either field must equal the full 40-character commit: a short-SHA prefix alone never matches.
+  pls=$(get "project/$slug/pipeline?branch=$enc_branch") || pls=""
+  pl=$(printf '%s' "$pls" | jq -c --arg sha "$sha" --arg br "$branch" '[.items[] | select((.vcs.revision == $sha or .trigger_parameters.gitlab.checkout_sha == $sha) and .vcs.branch == $br and .trigger.type == "webhook")] | sort_by(.created_at) | last // empty' 2>/dev/null) || pl=""
+  if [ -z "$pl" ] && [ "$shown" -eq 0 ] && [ -n "$pls" ]; then shown=1 # once: what CircleCI does record for this branch (no secrets)
+    printf '%s' "$pls" | jq -r '"newest pipelines on this branch: " + ([.items[:3][] | "trigger=\(.trigger.type // "-") branch=\(.vcs.branch // "-") revision=\(.vcs.revision // "-") checkout_sha=\(.trigger_parameters.gitlab.checkout_sha // "-")"] | join("; "))' 2>/dev/null || true
+  fi
   pipe=$(printf '%s' "$pl" | jq -r '.id // empty' 2>/dev/null) || pipe=""
   if [ "$(printf '%s' "$pl" | jq -r '.state // empty' 2>/dev/null)" = errored ]; then
     echo "[FAIL] CircleCI pipeline $pipe for commit $sha errored (invalid config?)"; exit 1

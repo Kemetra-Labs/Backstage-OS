@@ -71,6 +71,18 @@ fake selfail "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawaly
 fast setup_failed selfail "kawalys-select is failed"
 fake selrun "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"running","created_at":"x"}]}' > "$T/selrun/pipeline/p1/workflow"
 run fail setup_still_running_at_deadline selrun
+# GitLab-connected projects: vcs.revision is a 12-character short SHA and the full SHA is trigger_parameters.gitlab.checkout_sha
+fake gitlab "${SHA%????????????????????????????}" success success
+sed -i "s/\"trigger\":{\"type\":\"webhook\"}/\"trigger\":{\"type\":\"webhook\"},\"trigger_parameters\":{\"gitlab\":{\"checkout_sha\":\"CHK\"}}/g" "$T/gitlab/project/$SLUG/pipeline_Q_branch=pilot_P_2Fcircleci-webkit"
+sed -i "0,/CHK/s//$OLD/; s/CHK/$SHA/" "$T/gitlab/project/$SLUG/pipeline_Q_branch=pilot_P_2Fcircleci-webkit"
+run ok gitlab_checkout_sha gitlab
+# a different commit that shares the short SHA (same 12-character revision, other checkout_sha) is never accepted
+fake prefix "${SHA%????????????????????????????}" success success
+OTHER="${SHA%????????????????????????????}ffffffffffffffffffffffffffff"
+sed -i "s/\"trigger\":{\"type\":\"webhook\"}/\"trigger\":{\"type\":\"webhook\"},\"trigger_parameters\":{\"gitlab\":{\"checkout_sha\":\"$OTHER\"}}/g" "$T/prefix/project/$SLUG/pipeline_Q_branch=pilot_P_2Fcircleci-webkit"
+run fail short_sha_prefix_only prefix
+# no match: the recorded fields are printed once so a mismatch can be diagnosed
+grep -q "newest pipelines on this branch: trigger=webhook" "$T/out" && PASSED=$((PASSED+1)) || { FAILED=$((FAILED+1)); echo "FAIL [no_match_diagnostic]: $(cat "$T/out")"; }
 # the token is never printed
 fake leak "$SHA" success success
 env CIRCLECI_API="file://$T/leak" VERIFY_SHA="$SHA" VERIFY_TIMEOUT=0 CIRCLECI_VERIFIER_TOKEN=s3cr3t-token-value ${SH:-sh} "$HERE/verify.sh" "$SLUG" pilot/circleci-webkit kawalys-heavy app-e2e-complete > "$T/out" 2>&1
