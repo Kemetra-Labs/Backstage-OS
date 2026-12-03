@@ -6,12 +6,20 @@ import type { EdgeKind, Severity } from '../contract/world';
 export type StateKind = 'loading' | 'empty' | 'error' | 'restricted' | 'unavailable' | 'not_configured' | 'unknown';
 /** The live states a panel can show instead of data (BACK-51 P1); live/reads.ts LiveFailure plus loading. */
 export type LiveStateKey = 'loading' | 'not_found' | 'notChosen' | 'unavailable' | 'invalid' | 'rate_limited' | 'error' | 'locked';
-export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments';
+export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'review' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments';
+/** The headed groups of the main navigation. */
+export type NavGroup = 'overview' | 'engineering' | 'decide' | 'sources';
 
 export interface ShellCopy {
   readonly nav: Readonly<Record<NavKey, string>>;
   readonly navLabel: string;
+  readonly navGroups: Readonly<Record<NavGroup, string>>;
   readonly projectsLabel: string;
+  /**
+   * The top-bar sources button: how many of the listed sources are current. Only a reachable, current source counts, so
+   * unknown, stale, unavailable and not set up all count against it (unknown is never healthy).
+   */
+  readonly sourcesMenu: { readonly label: string; readonly summary: (current: number, total: number) => string };
   readonly menu: string;
   readonly search: {
     readonly label: string;
@@ -110,6 +118,7 @@ const en: ShellCopy = {
     map: 'Mission Map',
     project: 'Project Intelligence',
     investigation: 'Investigation Room',
+    review: 'Code Review Room',
     decisions: 'Decision Inbox',
     agents: 'Agent activity (demo)',
     sources: 'Source health (demo)',
@@ -117,7 +126,9 @@ const en: ShellCopy = {
     deployments: 'Deployment registry (demo)',
   },
   navLabel: 'Main',
+  navGroups: { overview: 'Overview', engineering: 'Engineering', decide: 'Decide and act', sources: 'Sources' },
   projectsLabel: 'Projects',
+  sourcesMenu: { label: 'Sources', summary: (current, total) => `{${current}} of {${total}} current` },
   menu: 'Menu',
   search: {
     label: 'Search demo data',
@@ -219,6 +230,7 @@ const ar: ShellCopy = {
     map: 'خريطة المهام',
     project: 'ذكاء المشروع',
     investigation: 'غرفة التحقيق',
+    review: 'غرفة مراجعة الشيفرة',
     decisions: 'صندوق القرارات',
     agents: 'نشاط الوكلاء (تجريبي)',
     sources: 'صحة المصادر (تجريبي)',
@@ -226,7 +238,9 @@ const ar: ShellCopy = {
     deployments: 'سجل النشر (تجريبي)',
   },
   navLabel: 'الرئيسية',
+  navGroups: { overview: 'نظرة عامة', engineering: 'الهندسة', decide: 'القرار والتنفيذ', sources: 'المصادر' },
   projectsLabel: 'المشاريع',
+  sourcesMenu: { label: 'المصادر', summary: (current, total) => `{${current}} من {${total}} حديثة` },
   menu: 'القائمة',
   search: {
     label: 'بحث في البيانات التجريبية',

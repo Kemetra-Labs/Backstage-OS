@@ -75,9 +75,9 @@ function createFactoryPool(): FactoryPool {
   const trim = new MeshStandardMaterial({ color: '#1F3452', roughness: 0.7, metalness: 0.2 });
   const rail = new MeshStandardMaterial({ color: '#2D486E', roughness: 0.55, metalness: 0.2 });
   const rework = new MeshStandardMaterial({ color: '#EF6572', emissive: new Color('#EF6572'), emissiveIntensity: 0.22, roughness: 0.5 });
-  const depDash = new MeshStandardMaterial({ color: '#F4B64B', roughness: 0.6 });
+  const depDash = new MeshStandardMaterial({ color: '#F2804A', roughness: 0.6 });
   const itemReady = new MeshStandardMaterial({ color: '#5B9BF0', roughness: 0.5, metalness: 0.18 });
-  const itemDraft = new MeshStandardMaterial({ color: '#F4B64B', roughness: 0.6, metalness: 0.12 });
+  const itemDraft = new MeshStandardMaterial({ color: '#F2804A', roughness: 0.6, metalness: 0.12 });
   const itemFailing = new MeshStandardMaterial({ color: '#EF6572', roughness: 0.5, metalness: 0.15 });
   const itemVerified = new MeshStandardMaterial({ color: '#24C98B', roughness: 0.45, metalness: 0.2 });
   const itemStale = new MeshStandardMaterial({ color: '#9AA7B8', roughness: 0.75, metalness: 0.08 });

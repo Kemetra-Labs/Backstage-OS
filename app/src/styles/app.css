@@ -3,7 +3,10 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 380px at 62% -170px, var(--sight-glow), transparent 70%),
+    radial-gradient(720px 420px at 0% 0%, var(--gold-glow), transparent 70%),
+    var(--bg);
   color: var(--ink);
   font: 15px/1.6 var(--f-ui);
 }
@@ -28,9 +31,11 @@ bdi.ltr:not(.inert-link) { display: inline-block; max-width: 100%; overflow-wrap
 
 /* top bar */
 .topbar {
-  display: grid; gap: 12px;
-  padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
-  background: var(--bg-2); border-bottom: 1px solid var(--line);
+  /* One row on wide screens (brand and search, the switches, the sources button); it wraps on narrow ones. */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; position: relative; z-index: 20;
+  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, var(--bg-2), color-mix(in srgb, var(--bg-2) 70%, transparent));
+  border-bottom: 1px solid var(--line); box-shadow: 0 1px 0 var(--sight-line);
 }
 .brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .brand { font-weight: 700; font-size: 17px; letter-spacing: .01em; }
@@ -53,13 +58,13 @@ html[lang="ar"] .live-mark { font-family: var(--f-ar); }
 .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; }
 .seg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .seg-label { font-size: 12px; color: var(--muted); }
-.seg-btns { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-3); border-radius: var(--r-md); overflow: hidden; }
+.seg-btns { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-3); border-radius: 999px; overflow: hidden; background: var(--surface); }
 .seg button {
   min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-inline-end: 1px solid var(--line-3);
   background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer;
 }
 .seg button:last-child { border-inline-end: 0; }
-.seg button[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); font-weight: 600; }
+.seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: var(--gold-ink); font-weight: 600; }
 /* The group clips overflow, so the focus ring sits inside each button; dark ring on the gold pressed state. */
 .seg button:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; border-radius: 6px; }
 .seg button[aria-pressed="true"]:focus-visible { outline-color: var(--gold-ink); }
@@ -165,7 +170,7 @@ html[lang="ar"] .truth { font: 600 12px/1.3 var(--f-ar); letter-spacing: 0; text
 .evidence-item.fresh-unknown { border-inline-start: 3px dotted var(--unk-line); padding-inline-start: 10px; }
 
 .btn {
-  min-height: 44px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--gold-line);
+  min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--gold-line);
   background: transparent; color: var(--gold-hi); font: inherit; font-size: 14px; cursor: pointer; justify-self: start;
 }
 .btn:hover { background: var(--gold-soft); }

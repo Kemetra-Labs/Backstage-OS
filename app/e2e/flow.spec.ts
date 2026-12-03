@@ -92,6 +92,8 @@ for (const lang of LANGS) {
       test(`F-3 source strip ${route} ${lang}/${persona} @${width}`, async ({ page, browserName }) => {
         await open(page, route, { lang, persona, width });
         await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+        // BACK-225: the full strip sits behind the top-bar sources button; its summary line is checked in shell.spec.ts.
+        await page.getByTestId('sources-menu').locator('summary').click();
         const strip = page.getByRole('banner').getByRole('region');
         await expect(strip).toHaveAccessibleName(/Retail Tower/);
         const list = strip.locator('ul');
