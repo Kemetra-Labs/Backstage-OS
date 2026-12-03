@@ -1,5 +1,5 @@
 {
-  "executor": "native",
+  "executor": "circleci",
   "browser_resource_class": "large",
   "workers": 1,
   "nodes": { "chromium": 2, "webkit": 5 },
