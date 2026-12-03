@@ -18,9 +18,13 @@ const NARROW_CALLERS = new Map<string, ReadonlySet<string>>([
   ['ops/source-connect.ts', new Set(['connectSource'])],
   // The operator revoke (BACK-52 activation, A3 b): the one caller of disconnectSource outside the repository.
   ['ops/source-disconnect.ts', new Set(['disconnectSource'])],
+  // The operator reconnect (BACK-228): the one caller of reconnectSource outside the repository, and the one caller of
+  // newestSessionReauthorization, which is defined (and mints) next to the Reauthorization class.
+  ['ops/source-reconnect.ts', new Set(['reconnectSource', 'newestSessionReauthorization'])],
+  ['evidence/source-approval.ts', new Set(['newestSessionReauthorization'])],
 ]);
 const MINT_FILES = new Set(['evidence/source-approval.ts']);
-const WRITE_NAMES = new Set(['connectSource', 'reconnectSource', 'disconnectSource']);
+const WRITE_NAMES = new Set(['connectSource', 'reconnectSource', 'disconnectSource', 'newestSessionReauthorization']);
 const MINT_NAME = 'fromSessionIssuedAt';
 const TEST_SPECIFIER = /(^|\/)test(\/|$)/;
 
@@ -96,15 +100,16 @@ describe('source write-path callers', () => {
     for (const name of [...WRITE_PATH_FILES, ...MINT_FILES, ...NARROW_CALLERS.keys()]) expect(files.has(name)).toBe(true);
   });
 
-  it('only the repository, the local stack and the three narrow BACK-52 callers use connect, reconnect, disconnect or ingest; only the definition mints a Reauthorization; src never imports test code', () => {
+  it('only the repository, the local stack and the narrow BACK-52/BACK-228 callers use connect, reconnect, disconnect or ingest; only the definition mints a Reauthorization; src never imports test code', () => {
     expect(offendingFiles(files)).toEqual([]);
   });
 
-  it('lets the runner ingest, the connect command connect and the disconnect command disconnect, and nothing more (self-test)', () => {
+  it('lets the runner ingest, the connect command connect, the disconnect command disconnect and the reconnect command reconnect, and nothing more (self-test)', () => {
     const ok = new Map([
       ['connectors/github/github.runner.ts', 'await repo.ingest(ws, items);'],
       ['ops/source-connect.ts', 'await repo.connectSource(ws, u, i);'],
       ['ops/source-disconnect.ts', 'await repo.disconnectSource(ws, u, id);'],
+      ['ops/source-reconnect.ts', 'const r = await newestSessionReauthorization(pool, u); await repo.reconnectSource(ws, u, id, r);'],
     ]);
     expect(offendingFiles(ok)).toEqual([]);
     const bad = new Map([
@@ -117,6 +122,12 @@ describe('source write-path callers', () => {
       ['ops/source-disconnect.ts', 'await repo.reconnectSource(ws, u, id, r); await repo.disconnectSource(ws, u, id);'],
       ['ops/source-refresh.ts', 'await repo.disconnectSource(ws, u, id);'],
       ['ops/source-refresh.ts ', 'const go = repo.ingest;'],
+      ['ops/source-reconnect.ts', 'const r = Reauthorization.fromSessionIssuedAt(Date.now()); await repo.reconnectSource(ws, u, id, r);'],
+      ['ops/source-reconnect.ts ', 'await repo.connectSource(ws, u, i);'],
+      ['ops/source-reconnect.ts  ', 'await repo.disconnectSource(ws, u, id);'],
+      ['ops/source-connect.ts  ', 'const r = await newestSessionReauthorization(pool, u);'],
+      ['evidence/source-approval.ts', 'await repo.reconnectSource(ws, u, id, r);'],
+      ['http/rogue-session.ts', 'const r = await newestSessionReauthorization(pool, u);'],
     ]);
     expect(offendingFiles(bad)).toEqual([...bad.keys()]);
   });
