@@ -36,5 +36,23 @@ check fail tag_prefix          web images/web linux/amd64 '' IMAGE_TAG_PREFIX=Re
 check fail redirected_server   web images/web linux/amd64 '' CI_SERVER_URL=https://evil.example
 check fail static_depot_token  web images/web linux/amd64 '' DEPOT_TOKEN=x
 
+# provenance_revision and image_source_revision (A3): the provenance must name the checked-out commit.
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+REV=0123456789abcdef0123456789abcdef01234567
+md='https://mobyproject.org/buildkit@v1#metadata'
+printf '{"predicateType":"https://slsa.dev/provenance/v0.2","predicate":{"metadata":{"%s":{"vcs":{"source":"https://gitlab.com/x","revision":"%s"}}}}}' "$md" "$REV" > "$T/v02.json"
+printf '{"predicateType":"https://slsa.dev/provenance/v1","predicate":{"runDetails":{"metadata":{"%s":{"vcs":{"revision":"%s"}}}}}}' "$md" "$REV" > "$T/v1.json"
+printf '{"predicateType":"https://slsa.dev/provenance/v0.2","predicate":{"metadata":{"%s":{}}}}' "$md" > "$T/none.json"
+prov() { sh -c '. "$1"; provenance_revision "$2"' _ "$HERE/image-publish.sh" "$1"; }
+expect() { if [ "$2" = "$3" ]; then PASSED=$((PASSED + 1)); else FAILED=$((FAILED + 1)); echo "FAIL [$1]: want '$3', got '$2'"; fi; }
+expect provenance_v02  "$(prov "$T/v02.json")"  "$REV"
+expect provenance_v1   "$(prov "$T/v1.json")"   "$REV"
+expect provenance_none "$(prov "$T/none.json")" ""
+srcrev() { (cd "$1" && sh -c '. "$1"; image_source_revision' _ "$HERE/image-publish.sh" 2>/dev/null); }
+mkdir "$T/repo" "$T/plain"
+git -C "$T/repo" init -q && git -C "$T/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m t
+expect source_rev_repo "$(srcrev "$T/repo")" "$(git -C "$T/repo" rev-parse HEAD)"
+if srcrev "$T/plain" >/dev/null; then FAILED=$((FAILED + 1)); echo "FAIL [source_rev_not_repo]: succeeded"; else PASSED=$((PASSED + 1)); fi
+
 echo "test-image-publish: $PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]

@@ -13,7 +13,7 @@
 #   - the default branch is protected;
 #   - a Depot trust relationship for THIS project ID, restricted to protected refs, and no DEPOT_TOKEN variable;
 #   - the native builder needs a privileged runner (GitLab.com hosted Linux runners are).
-# Known, not solved here: the Depot CLI installer is `curl | sh` (version pinned, script not); images are pinned by tag, not digest.
+# Provenance names the checked-out commit and image_verify checks it (A3). Known, not solved here: the Depot CLI installer is `curl | sh` (version pinned, script not); images are pinned by tag, not digest.
 spec:
   inputs:
     name:
@@ -71,7 +71,9 @@ $[[ inputs.name ]]-image-depot:
   variables:
     DEPOT_IN_AUTOMATION: "1"
   before_script:
-    - apk add --no-cache curl ca-certificates jq >/dev/null
+    # git: the Depot CLI reads the commit from the checkout and records it in the provenance (it warned "git not found").
+    - apk add --no-cache curl ca-certificates jq git >/dev/null
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - curl -fsSL https://depot.dev/install-cli.sh | DEPOT_INSTALL_DIR=/usr/local/bin sh -s "$[[ inputs.depot_cli_version ]]"
   script:
     - . .gitlab/ci/components/image-publish.sh
@@ -87,10 +89,13 @@ $[[ inputs.name ]]-image-native:
     name: $[[ inputs.buildkit_image ]]
     entrypoint: [""]
   before_script:
-    - apk add --no-cache curl ca-certificates jq >/dev/null
+    - apk add --no-cache curl ca-certificates jq git >/dev/null
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
   script:
     - . .gitlab/ci/components/image-publish.sh
     - image_preflight native "$[[ inputs.name ]]" "$[[ inputs.registry_path ]]" "$[[ inputs.platform ]]" "$[[ inputs.build_arg ]]"
     - image_auth
-    - image_run_build buildctl-daemonless.sh build --frontend dockerfile.v0 --local context="$[[ inputs.context ]]" --local dockerfile="$(dirname "$[[ inputs.dockerfile ]]")" --opt filename="$(basename "$[[ inputs.dockerfile ]]")" --opt platform="$IMAGE_PLATFORM" ${IMAGE_BUILD_ARG:+--opt build-arg:$IMAGE_BUILD_ARG} --opt attest:sbom= --opt attest:provenance=mode=max --output type=image,name="$IMAGE",push=true --metadata-file /tmp/meta.json
+    # buildctl has no git integration: pass the source and checked-out commit as the frontend's vcs attributes, as buildx does.
+    - IMAGE_REVISION=$(image_source_revision)
+    - image_run_build buildctl-daemonless.sh build --opt vcs:source="$CI_PROJECT_URL" --opt vcs:revision="$IMAGE_REVISION" --frontend dockerfile.v0 --local context="$[[ inputs.context ]]" --local dockerfile="$(dirname "$[[ inputs.dockerfile ]]")" --opt filename="$(basename "$[[ inputs.dockerfile ]]")" --opt platform="$IMAGE_PLATFORM" ${IMAGE_BUILD_ARG:+--opt build-arg:$IMAGE_BUILD_ARG} --opt attest:sbom= --opt attest:provenance=mode=max --output type=image,name="$IMAGE",push=true --metadata-file /tmp/meta.json
     - image_verify
