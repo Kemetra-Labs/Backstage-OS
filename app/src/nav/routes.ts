@@ -144,11 +144,10 @@ export function hrefFor(r: Route): string {
 }
 
 /** Which sidebar entry a route belongs to. */
-export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments' | null {
+export function sectionOf(r: Route): 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'review' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments' | null {
   switch (r.name) {
-    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'agents': case 'sources': case 'access': case 'deployments': return r.name;
+    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'review': case 'agents': case 'sources': case 'access': case 'deployments': return r.name;
     case 'evidence': return 'investigation';
-    case 'review': return 'portfolio';
     case 'decisions': case 'decision': return 'decisions';
     case 'shadow': case 'notFound': return null;
   }
