@@ -113,11 +113,12 @@ from job durations (BACK-220 readiness report).
 | BrowserStack | Automate Mobile, 5 parallel, to 2027-10-19 | none | not in CI |
 
 Allocation rules across the portfolio:
-1. **Expiring credit first.** CircleCI ends first: spend it on the work that proves delegation (section 2, item 5) and on
-   advisory runs of the heaviest suites (WebKit), not on work GitLab already does for free. Depot next (expiry to record). GitLab
-   minutes are the base load.
-2. **No duplicated workload.** A suite runs on one executor per pipeline; an advisory external run is the only allowed overlap and
-   is limited to the suites being validated for promotion.
+1. **Heavy and frequent suites on CircleCI.** With the switch on, CircleCI carries the browser suite (section 2), which saves
+   GitLab about 147 compute minutes of WebKit per full run, plus Chromium, for about 1,550 CircleCI credits of WebKit (A4
+   benchmark, same speed and the same 1,435 tests). Depot builds images. GitLab minutes carry orchestration, quality gates,
+   scanners and the light suites.
+2. **No duplicated workload.** A suite runs on one executor per pipeline; the switch picks which. With the switch off, CircleCI
+   still runs on push and its result is advisory only: turn the CircleCI trigger off too if that run is not wanted.
 3. **Provider independence.** Native GitLab execution stays able to carry every mandatory suite and image build alone, so the end
    of any external credit removes speed, never quality. Tests and Dockerfiles carry no provider-specific code; only the executor
    fragment and the image-build component know the provider.
