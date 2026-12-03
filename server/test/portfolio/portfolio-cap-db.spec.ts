@@ -100,6 +100,15 @@ describe('capped is computed over the projects the reader can see', () => {
     expect(res.body).not.toHaveProperty('limit');
   });
 
+  it('the identity view (LI-A05) reads the same capped rows and says so: the limit many projects, hidden ones never in it', async () => {
+    const { view, capped } = await portfolio.identity(ws, readers['over']!);
+    expect(capped).toBe(true);
+    expect(view.state).toBe('ok');
+    if (view.state !== 'ok') return;
+    expect(view.projects.map((p) => p.key)).toEqual(expectedKeys);
+    expect(view.sources).toHaveLength(PROJECT_LIMIT);
+  });
+
   it('revoking one grant brings a capped reader to exactly the limit: capped turns false', async () => {
     await t!.db.admin.query('UPDATE kawalys.source_grants SET revoked_at = now() WHERE source_id = $1 AND user_id = $2', [visibleSources[PROJECT_LIMIT], readers['over']]);
     const page = await portfolio.listPortfolio(ws, readers['over']!);
