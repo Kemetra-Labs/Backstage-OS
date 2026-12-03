@@ -33,12 +33,13 @@ while :; do
   state=pending
   # Only pipelines CircleCI's GitLab push trigger started for this branch count: an API- or UI-triggered pipeline may use another
   # config than the commit's own .circleci/config.yml. An errored pipeline (invalid config) fails at once.
-  # GitLab-connected projects may record vcs.revision as a short SHA; the full SHA is then trigger_parameters.gitlab.checkout_sha.
-  # Either field must equal the full 40-character commit: a short-SHA prefix alone never matches.
+  # GitLab-connected projects carry no vcs block: the full SHA is trigger_parameters.gitlab.checkout_sha and the branch is
+  # trigger_parameters.gitlab.branch when present (the ?branch= query already filters server-side). The commit must equal the
+  # full 40-character SHA: a short-SHA prefix never matches. A branch field that is present must equal the branch.
   pls=$(get "project/$slug/pipeline?branch=$enc_branch") || pls=""
-  pl=$(printf '%s' "$pls" | jq -c --arg sha "$sha" --arg br "$branch" '[.items[] | select((.vcs.revision == $sha or .trigger_parameters.gitlab.checkout_sha == $sha) and .vcs.branch == $br and .trigger.type == "webhook")] | sort_by(.created_at) | last // empty' 2>/dev/null) || pl=""
+  pl=$(printf '%s' "$pls" | jq -c --arg sha "$sha" --arg br "$branch" '[.items[] | select((.vcs.revision == $sha or .trigger_parameters.gitlab.checkout_sha == $sha) and ((.vcs.branch // .trigger_parameters.gitlab.branch // $br) == $br) and .trigger.type == "webhook")] | sort_by(.created_at) | last // empty' 2>/dev/null) || pl=""
   if [ -z "$pl" ] && [ "$shown" -eq 0 ] && [ -n "$pls" ]; then shown=1 # once: what CircleCI does record for this branch (no secrets)
-    printf '%s' "$pls" | jq -r '"newest pipelines on this branch: " + ([.items[:3][] | "trigger=\(.trigger.type // "-") branch=\(.vcs.branch // "-") revision=\(.vcs.revision // "-") checkout_sha=\(.trigger_parameters.gitlab.checkout_sha // "-")"] | join("; "))' 2>/dev/null || true
+    printf '%s' "$pls" | jq -r '"newest pipelines on this branch: " + ([.items[:3][] | "trigger=\(.trigger.type // "-") branch=\(.vcs.branch // .trigger_parameters.gitlab.branch // "-") revision=\(.vcs.revision // "-") checkout_sha=\(.trigger_parameters.gitlab.checkout_sha // "-")"] | join("; "))' 2>/dev/null || true
   fi
   pipe=$(printf '%s' "$pl" | jq -r '.id // empty' 2>/dev/null) || pipe=""
   if [ "$(printf '%s' "$pl" | jq -r '.state // empty' 2>/dev/null)" = errored ]; then
