@@ -16,6 +16,8 @@ CLASSIFIER="$ROOT/.github/scripts/classify-changes.sh"
 SELECT="$HERE/select-suites.sh"
 FRAGMENTS="$HERE/jobs"
 WORK="$(mktemp -d)"
+# sections A-D test selection with a fixed native executor; the committed heavy-suite.json is checked in section E
+printf '{"executor":"native"}' > "$WORK/native.json"
 trap 'rm -rf "$WORK"' EXIT
 PASS=0
 FAIL=0
@@ -66,7 +68,7 @@ run_select() {
   local src="$1" base="$2"; shift 2
   rm -rf "$WORK/out"
   OUTTXT="$(env CI_PIPELINE_SOURCE="$src" CI_MERGE_REQUEST_DIFF_BASE_SHA="$base" CI_COMMIT_BEFORE_SHA="$base" \
-    CLASSIFIER="$CLASSIFIER" FRAGMENT_DIR="$FRAGMENTS" OUT_DIR="$WORK/out" HEAVY_CONFIG="$ROOT/.circleci/heavy-suite.json" "$@" \
+    CLASSIFIER="$CLASSIFIER" FRAGMENT_DIR="$FRAGMENTS" OUT_DIR="$WORK/out" HEAVY_CONFIG="$WORK/native.json" "$@" \
     bash "$SELECT" 2>/dev/null)"
   RC=$?
 }
@@ -344,8 +346,9 @@ executor_case() { # executor_case <name> <committed executor> <override or -unse
   if [[ "$RC" -eq 0 && "$gl" == "$4" ]]; then ok; else bad "executor $1: rc=$RC want [$4] got [$gl]"; fi
 }
 case_with bash -c 'echo x >>app/src/live/http.ts'
-run_select merge_request_event "$BASE_SHA"
-[[ "$RC" -eq 0 && "$(fmt "$(gitlab_jobs)")" == "$NATIVE_APP" ]] && ok || bad "the committed heavy-suite.json does not run the suite natively"
+run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$ROOT/.circleci/heavy-suite.json" # the committed switch, either value
+gl_committed="$(fmt "$(gitlab_jobs)")"
+[[ "$RC" -eq 0 && ( "$gl_committed" == "$NATIVE_APP" || "$gl_committed" == "$ROUTED_APP" ) ]] && ok || bad "the committed heavy-suite.json is not a valid executor switch: rc=$RC [$gl_committed]"
 executor_case "committed native" native -unset- "$NATIVE_APP"
 executor_case "committed native, override native" native native "$NATIVE_APP"
 executor_case "committed native, empty override" native "" "$NATIVE_APP"
