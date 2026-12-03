@@ -12,7 +12,7 @@ only then do they move, unchanged, to a shared GitLab CI/CD catalog project. No 
 |---|---|
 | GitLab Ultimate | Central quality authority: the classifier, the mandatory gate, the merge decision (after the mirror flip), the registry |
 | Smart CI (classifier) | Decides which suites a change needs; one source of truth per repository, fail-closed on drift |
-| CircleCI | Execution capacity for selected heavy suites, through its native GitLab integration; today advisory (see section 2) |
+| CircleCI | Executes the heavy browser suite when `KAWALYS_HEAVY_EXECUTOR=circleci` (`large`, 1 worker, sized from the A4 benchmark); GitLab verifies its result for the exact commit (section 2) |
 | Depot | Accelerated container builds, official `depot build` with GitLab OIDC; today manual validation (see section 3) |
 | Native GitLab runners | Always-available execution and fallback for every suite and for image builds |
 
