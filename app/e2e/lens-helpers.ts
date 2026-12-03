@@ -9,7 +9,7 @@ export const hash = (page: Page): Promise<string> => page.evaluate(() => window.
 export const SCREENS = [
   '/', '/portfolio', '/project/RT', '/project/RT/stock-sync', '/project/KH', '/investigation/INV-DEMO-7', '/evidence/E-1', '/decisions', '/agents', '/sources',
   '/map', '/map/retail-tower/inventory', '/sources/observatory', '/investigation/INV-DEMO-7/replay', '/agents/deck',
-  '/access', '/deployments', '/review', '/shadow',
+  '/access', '/deployments', '/review', '/review/00000000-0000-4000-8000-0000000000b1/12', '/shadow',
 ] as const;
 
 export const LENS_READY = '[data-testid="mission-map-lens"], [data-testid="source-observatory-lens"], [data-testid="replay-lens"], [data-testid="agent-deck-lens"]';
