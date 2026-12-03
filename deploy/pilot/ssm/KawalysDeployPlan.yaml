@@ -110,6 +110,8 @@ mainSteps:
           # deployments off: the BFF then mints without deployments:read. Set only once the App holds deployments:read.
           GH_DEPLOY_ENV='(aws-lab|release-[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)'
           GH_DEPLOY_ENVS_RE="^${GH_DEPLOY_ENV}(,${GH_DEPLOY_ENV}){0,7}\$"
+          # BACK-227: optional refresh interval in minutes, 15 to 10080 (the BFF's own bounds). Empty keeps the scheduler off.
+          GH_REFRESH_RE='^[1-9][0-9]{1,4}$'
           # The secret name (group 3) is at most 512 characters, checked by length: musl's regex refuses a bound over 255.
           GH_ARN_RE='^arn:aws:secretsmanager:([a-z]{2}(-[a-z]+)+-[0-9]):[0-9]{12}:secret:([A-Za-z0-9/_+=.@-]+)$'
           # BACK-203: the host's AWS identity must be a role session of this managed node (SSM hybrid mi-, or EC2 i-), never an
@@ -246,7 +248,7 @@ mainSteps:
           # not a node role session, or an unreadable key refuses BEFORE pull, so the live release is untouched. The key is never
           # printed, logged, written to a file or put in argv; only `up` sees it (start_with_github), and plan discards it.
           load_github() {
-            local file="$1" arn app inst src envs region var ident
+            local file="$1" arn app inst src envs refresh region var ident
             [[ -f "$file" ]] || return 0
             arn="$(env_value "$file" KAWALYS_GITHUB_KEY_SECRET_ARN)"
             [[ -n "$arn" ]] || return 0
@@ -257,8 +259,10 @@ mainSteps:
             inst="$(env_value "$file" KAWALYS_GITHUB_INSTALLATION_ID)"
             src="$(env_value "$file" KAWALYS_APPROVED_SOURCES)"
             envs="$(env_value "$file" KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS)"
+            refresh="$(env_value "$file" KAWALYS_GITHUB_REFRESH_MINUTES)"
             [[ "$app" =~ $GH_ID_RE ]] && [[ "$inst" =~ $GH_ID_RE ]] && [[ "$src" =~ $GH_SOURCE_RE ]] || { need github_settings_invalid; return 1; }
             [[ -z "$envs" || "$envs" =~ $GH_DEPLOY_ENVS_RE ]] || { need github_settings_invalid; return 1; }
+            [[ -z "$refresh" ]] || { [[ "$refresh" =~ $GH_REFRESH_RE ]] && (( refresh >= 15 && refresh <= 10080 )); } || { need github_settings_invalid; return 1; }
             [[ "$arn" =~ $GH_ARN_RE ]] && (( ${#BASH_REMATCH[3]} <= 512 )) || { need github_settings_invalid; return 1; }
             region="${BASH_REMATCH[1]}"
             command -v aws >/dev/null || { echo "missing host tool: aws"; need host_tool_missing; return 1; }
@@ -275,7 +279,8 @@ mainSteps:
             fi
             GH_SETTINGS=("KAWALYS_GITHUB_APP_ID=$app" "KAWALYS_GITHUB_INSTALLATION_ID=$inst" "KAWALYS_APPROVED_SOURCES=$src")
             [[ -z "$envs" ]] || GH_SETTINGS+=("KAWALYS_GITHUB_DEPLOYMENT_ENVIRONMENTS=$envs")
-            echo "github: settings and key loaded (app $app, installation $inst, deployments ${envs:-off})"
+            [[ -z "$refresh" ]] || GH_SETTINGS+=("KAWALYS_GITHUB_REFRESH_MINUTES=$refresh")
+            echo "github: settings and key loaded (app $app, installation $inst, deployments ${envs:-off}, refresh ${refresh:+$refresh min}${refresh:-off})"
           }
           # `up` for the new release, with the GitHub settings and key exported in a subshell only (shell values override the
           # env files in compose interpolation). Rollbacks and the auto-revert start the previous release without them: GitHub off.
