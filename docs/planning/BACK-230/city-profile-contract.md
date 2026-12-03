@@ -52,5 +52,5 @@ and EN/AR strings. This module produces no user-visible text, so it adds no i18n
 
 ## Local test evidence
 
-`server/`: `jest test/portfolio/city-profile.spec.ts`: 10/10 passed (Node 24, against the main `product-map.ts` at bc133102).
+`server/`: `jest test/portfolio/city-profile.spec.ts`: 10/10 passed (Node 22 in a cloud session, against the main `product-map.ts` at bc133102; CI runs Node 24).
 A mutation that lists every granted source as Unknown made 3 tests fail, so the suite detects that regression.
