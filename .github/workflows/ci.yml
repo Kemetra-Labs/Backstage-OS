@@ -327,6 +327,8 @@ jobs:
           persist-credentials: false
       - name: Host deploy script and SSM documents (BACK-174 S2)
         run: bash deploy/pilot/host/test-kawalys-deploy.sh
+      - name: Host bootstrap script (BACK-203 A3)
+        run: bash deploy/pilot/host/test-kawalys-host-bootstrap.sh
       - name: Run deploy/pilot/smoke.sh
         run: bash deploy/pilot/smoke.sh
       - id: done

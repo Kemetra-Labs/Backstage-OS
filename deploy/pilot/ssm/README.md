@@ -75,6 +75,23 @@ Both modes also check that the host's AWS identity is a role session of the mana
 - **`agent=` reads `unknown`** when the agent version can be read neither from `amazon-ssm-agent` on the clean `PATH` nor from `snap list amazon-ssm-agent` (BACK-203 fallback; a snap install lives in `/snap/bin`). Only that report field is affected.
 - **`/opt/kawalys/release.env`** (0644, digests only) is written by the deploy. Compose reads it as a second `--env-file`.
 
+## Host bootstrap (owner, BACK-203 A3)
+`../host/kawalys-host-bootstrap.sh` checks the host-scoped prerequisites above in one run, and can fix the safe ones.
+- `check` (the default) is read-only. It prints one `KAWALYS_BOOTSTRAP item=<name> result=ok|fail` line per item and ends with `KAWALYS_BOOTSTRAP_DONE`; exit 0 only when nothing failed. Items: `tools`, `aws_cli`, `state_dir`, `log_dir`, `env_pilot`, `env_migrator`, `env_pilot_admin`, `env_pilot_github`, `env_migrator_lines`, `repo_owner`, `repo_clean`, `revert_unit`.
+- `apply` fixes only these, each skipped when already correct (a second `apply` reports `fixed=0`): the state and log directories (created, root, 0700), the two env files (root, 0600; content never changed), and the checkout (`chown -R -P root:root`).
+- Everything else is reported for the owner: a missing env file, a non-empty admin variable or any GitHub variable in `.env.pilot` (by name, never by value; remove the line yourself), a wrong number of migrator lines, local changes in the checkout, an armed auto-revert, a missing tool. It never installs software (the AWS CLI keeps its own procedure), never edits or removes a line, never touches git state, Docker or systemd.
+- Run it as root with SSM Run Command (`AWS-RunShellScript`, from the owner's admin identity, never a CI role), with the script taken from a reviewed commit on `main` so the checkout is not moved:
+  ```bash
+  set -euo pipefail
+  SHA=<40-hex commit on main>
+  G="git -c safe.directory=/opt/kawalys/repo -C /opt/kawalys/repo"
+  $G fetch --quiet origin && $G merge-base --is-ancestor "$SHA" origin/main
+  $G show "$SHA:deploy/pilot/host/kawalys-host-bootstrap.sh" > /run/kawalys-host-bootstrap.sh
+  rc=0; bash /run/kawalys-host-bootstrap.sh check || rc=$?; rm -f /run/kawalys-host-bootstrap.sh; exit $rc
+  ```
+  Run `check` first, read the output, then run it again with `apply` if the fixes are wanted, then `check` once more.
+- Tests: `bash deploy/pilot/host/test-kawalys-host-bootstrap.sh` (no root, no Docker).
+
 ## Owner upload (S5; CI can never create or update a document)
 1. Regenerate the documents and check them: `bash deploy/pilot/ssm/build-documents.sh --check`. It must print nothing and exit 0. `bash deploy/pilot/host/test-kawalys-deploy.sh` must pass.
 2. Create the documents, then for later versions update them and set the new default:
