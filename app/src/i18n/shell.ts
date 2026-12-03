@@ -6,11 +6,14 @@ import type { EdgeKind, Severity } from '../contract/world';
 export type StateKind = 'loading' | 'empty' | 'error' | 'restricted' | 'unavailable' | 'not_configured' | 'unknown';
 /** The live states a panel can show instead of data (BACK-51 P1); live/reads.ts LiveFailure plus loading. */
 export type LiveStateKey = 'loading' | 'not_found' | 'notChosen' | 'unavailable' | 'invalid' | 'rate_limited' | 'error' | 'locked';
-export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments';
+export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'review' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments';
+/** LI-B04: the headed groups of the main navigation, named after the ratified experiences each entry moves into (Master Pack R1 §1). */
+export type NavGroup = 'overview' | 'workspace' | 'mission' | 'observatory';
 
 export interface ShellCopy {
   readonly nav: Readonly<Record<NavKey, string>>;
   readonly navLabel: string;
+  readonly navGroups: Readonly<Record<NavGroup, string>>;
   readonly projectsLabel: string;
   readonly menu: string;
   readonly search: {
@@ -110,6 +113,7 @@ const en: ShellCopy = {
     map: 'Mission Map',
     project: 'Project Intelligence',
     investigation: 'Investigation Room',
+    review: 'Code Review Room',
     decisions: 'Decision Inbox',
     agents: 'Agent activity (demo)',
     sources: 'Source health (demo)',
@@ -117,6 +121,7 @@ const en: ShellCopy = {
     deployments: 'Deployment registry (demo)',
   },
   navLabel: 'Main',
+  navGroups: { overview: 'Overview', workspace: 'Product Workspace', mission: 'Mission Control', observatory: 'Observatory' },
   projectsLabel: 'Projects',
   menu: 'Menu',
   search: {
@@ -219,6 +224,7 @@ const ar: ShellCopy = {
     map: 'خريطة المهام',
     project: 'ذكاء المشروع',
     investigation: 'غرفة التحقيق',
+    review: 'غرفة مراجعة الشيفرة',
     decisions: 'صندوق القرارات',
     agents: 'نشاط الوكلاء (تجريبي)',
     sources: 'صحة المصادر (تجريبي)',
@@ -226,6 +232,7 @@ const ar: ShellCopy = {
     deployments: 'سجل النشر (تجريبي)',
   },
   navLabel: 'الرئيسية',
+  navGroups: { overview: 'نظرة عامة', workspace: 'مساحة عمل المنتج', mission: 'مركز التحكم بالمهام', observatory: 'المرصد' },
   projectsLabel: 'المشاريع',
   menu: 'القائمة',
   search: {

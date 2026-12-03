@@ -10,7 +10,8 @@ import { openScreen } from './lens-helpers';
 const V2 = new URL('../src/lenses/styles/', import.meta.url);
 const EMBED = ['tokens', 'base', 'scope', 'embed-fonts', 'map', 'bc', 'observatory', 'replay', 'deck'];
 // url() would resolve against the page; the fonts themselves are covered by the static test (own family names only).
-// The semantic roles are part of the set too: the V1 bundle does not carry them yet (BACK-87 imports them), so the page gets them here.
+// The semantic roles are part of the set too. Since LI-B04 the shell already loads semantic.css, so re-injecting it here proves
+// nothing about that sheet; styles/isolation.test.ts pins it to custom properties only, which is what keeps it from restyling V1.
 const SEMANTIC = new URL('../src/styles/semantic.css', import.meta.url);
 const EMBED_CSS = [...EMBED.map((n) => new URL(`${n}.css`, V2)), SEMANTIC]
   .map((u) => readFileSync(u, 'utf8').replace(/url\([^)]*\)/g, 'url(data:,)')).join('\n');

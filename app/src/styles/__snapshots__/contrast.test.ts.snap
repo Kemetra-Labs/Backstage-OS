@@ -1,0 +1,46 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`W03-D03 candidate palette (LI-B04) > records every candidate colour against each candidate ground (measured, not certified) 1`] = `
+{
+  "dark": {
+    "ground": {
+      "attention": 7.27,
+      "danger": 4.78,
+      "ink": 13.22,
+      "selection": 7.82,
+      "selection-ink": 7.82,
+      "unknown": 5.4,
+      "verified": 4.85,
+    },
+    "surface": {
+      "attention": 5.45,
+      "danger": 3.58,
+      "ink": 9.92,
+      "selection": 5.87,
+      "selection-ink": 5.87,
+      "unknown": 4.05,
+      "verified": 3.64,
+    },
+  },
+  "light": {
+    "ground": {
+      "attention": 1.82,
+      "danger": 2.77,
+      "ink": 13.22,
+      "selection": 1.69,
+      "selection-ink": 13.22,
+      "unknown": 2.45,
+      "verified": 2.73,
+    },
+    "surface": {
+      "attention": 1.82,
+      "danger": 2.77,
+      "ink": 13.22,
+      "selection": 1.69,
+      "selection-ink": 13.22,
+      "unknown": 2.45,
+      "verified": 2.73,
+    },
+  },
+}
+`;

@@ -221,7 +221,7 @@ test('default build: no live-mode demo marker or live strip, the fixture strip a
   await expect(page.locator('.topbar .brand-row .demo')).toHaveCount(1);
   await expect(page.locator('.topbar .sources li')).toHaveCount(5);
   await expect(page.locator('.topbar .sources')).toContainText('Retail Tower OS');
-  await expect(page.locator('.side-group')).toHaveText('Projects');
+  await expect(page.locator('.side-projects .side-group')).toHaveText('Projects');
 });
 
 // LI-A01 (BACK-120): the Portfolio -> Code Review Room hop. The default build keeps its one entry (no per-project links, which

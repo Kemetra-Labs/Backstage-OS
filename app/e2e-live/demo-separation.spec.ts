@@ -111,7 +111,7 @@ for (const persona of ['technical', 'nontechnical']) {
 test('the sidebar project list is marked as demo data', async ({ page }) => {
   await stub(page, [CURRENT]);
   await openLive(page, '/portfolio');
-  await expect(page.getByRole('navigation', { name: 'Main' }).locator('.side-group')).toContainText('demo data');
+  await expect(page.getByRole('navigation', { name: 'Main' }).locator('.side-projects .side-group')).toContainText('demo data');
 });
 
 // ---- The source strip ----------------------------------------------------------------------------------------------------
@@ -173,7 +173,7 @@ test('Arabic: the markers and the strip are in Arabic', async ({ page }) => {
   await expect(chip(page, 'jira')).toContainText(AR.notConnected);
   await expect(chip(page, 'jira')).not.toContainText(EN.notConnected);
   await expect(chip(page, 'github')).toContainText('مُتحقَّق منه');
-  await expect(page.getByRole('navigation', { name: 'الرئيسية' }).locator('.side-group')).toContainText('بيانات تجريبية');
+  await expect(page.getByRole('navigation', { name: 'الرئيسية' }).locator('.side-projects .side-group')).toContainText('بيانات تجريبية');
   await openLive(page, '/portfolio', { lang: 'ar' });
   await expect(page.getByTestId('portfolio-attention').getByTestId('demo-mark')).toHaveText(AR.demo);
 });
