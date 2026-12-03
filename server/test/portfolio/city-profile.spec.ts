@@ -1,6 +1,6 @@
 // LI-A03 (BACK-230, N01): the Living City architectural profile over the scoped identity view. Pure, no database.
 import { cityProfile, type CityProfile } from '../../src/portfolio/city-profile';
-import { scopeMap, type ProductMap, type ProductMembership, type ReaderScope, type RepositoryMapping } from '../../src/portfolio/product-map';
+import { scopeMap, type VisibleMap, type ProductMap, type ProductMembership, type ReaderScope, type RepositoryMapping } from '../../src/portfolio/product-map';
 
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const WS = u(1);
@@ -59,6 +59,7 @@ const ok = (c: CityProfile) => {
   return c;
 };
 const bytes = (c: CityProfile) => JSON.stringify(c);
+const plus = (m: ProductMap, ...extra: RepositoryMapping[]): ProductMap => ({ ...m, mappings: [...m.mappings, ...extra] });
 const shuffled = (m: ProductMap): ProductMap => ({
   ...m,
   products: [...m.products].reverse(),
@@ -78,12 +79,14 @@ describe('cityProfile: the W03-D02 projection', () => {
     ]);
     const api = c.buildings[1].floors[0];
     expect(api.topology).toBe('multi-repo');
-    expect(api.repositories.map((r) => [r.externalRef, r.paths])).toEqual([
-      ['kemetra-labs/api', ['']],
-      ['kemetra-labs/mono', ['apps/api']],
+    // Sorted by source id, never by the repository's name.
+    expect(api.repositories.map((r) => [r.sourceId, r.paths])).toEqual([
+      [S_MONO, ['apps/api']],
+      [S_API, ['']],
     ]);
     // A Jira source is linked context, never a repository on a floor.
-    expect(c.buildings[1].floors[1].repositories.map((r) => r.externalRef)).toEqual(['kemetra-labs/mono']);
+    expect(c.buildings[1].floors[1].repositories.map((r) => r.sourceId)).toEqual([S_MONO]);
+    expect(c.buildings[1].floors[1].linkedSources.map((r) => r.sourceId)).toEqual([S_JIRA]);
     // A monorepo shared inside one building is not a bridge.
     expect(c.bridges).toEqual([]);
     expect(c.unknown.projects).toEqual([{ projectId: J_DOCS, key: 'docs', name: 'Docs' }]);
@@ -91,28 +94,43 @@ describe('cityProfile: the W03-D02 projection', () => {
     expect(c.unknown.locations).toEqual([]);
   });
 
-  it('draws a bridge only from a verified source shared by two buildings, with that source as its evidence', () => {
+  it('draws a bridge only where two buildings map overlapping paths of one source, with that source as its evidence', () => {
     const m = base();
-    const c = ok(city({ ...m, mappings: [...m.mappings, mapping(60, J_SECRET, S_API, 'sdk')] }));
+    // api maps the whole S_API, so Platform's `sdk` sits inside it.
+    const c = ok(city(plus(m, mapping(60, J_SECRET, S_API, 'sdk'))));
     expect(c.bridges).toEqual([{ productIds: [P_RETAIL, P_PLATFORM], sourceIds: [S_API] }]);
+    // Disjoint subtrees of one monorepo are neighbours, not a link; a nested path is.
+    expect(ok(city(plus(m, mapping(60, J_SECRET, S_MONO, 'libs/core')))).bridges).toEqual([]);
+    expect(ok(city(plus(m, mapping(60, J_SECRET, S_MONO, 'apps/web/plugin')))).bridges).toEqual([
+      { productIds: [P_RETAIL, P_PLATFORM], sourceIds: [S_MONO] },
+    ]);
     // An unresolved or ambiguous candidate is Unknown, never a bridge or a repository on a floor.
     for (const status of ['unresolved', 'ambiguous'] as const) {
-      const cand = ok(city({ ...m, mappings: [...m.mappings, mapping(60, J_SECRET, S_API, 'sdk', { status })] }));
+      const cand = ok(city(plus(m, mapping(60, J_SECRET, S_API, 'sdk', { status }))));
       expect(cand.bridges).toEqual([]);
       expect(cand.buildings[0].floors[0].repositories.map((r) => r.sourceId)).toEqual([S_HIDDEN]);
       expect(cand.unknown.locations).toEqual([{ projectId: J_SECRET, sourceId: S_API, path: 'sdk', status }]);
     }
     // A shared source touching a project with no product draws no bridge; that project stays Unknown.
-    const loose = ok(city({ ...m, mappings: [...m.mappings, mapping(60, J_DOCS, S_API)] }));
+    const loose = ok(city(plus(m, mapping(60, J_DOCS, S_API))));
     expect(loose.bridges).toEqual([]);
     expect(loose.unknown.projects.map((p) => p.projectId)).toEqual([J_DOCS]);
   });
 
-  it('keeps a granted source with no verified mapping as Unknown', () => {
+  it('keeps a granted source that no placed floor holds as Unknown', () => {
     const m = base();
-    const c = ok(city({ ...m, sources: [...m.sources, { id: S_SPARE, workspaceId: WS, provider: 'github', externalRef: 'kemetra-labs/spare' }] }));
-    expect(c.unknown.sources).toEqual([{ sourceId: S_SPARE, provider: 'github', externalRef: 'kemetra-labs/spare' }]);
-    expect(c.buildings.flatMap((b) => b.floors.flatMap((f) => f.repositories.map((r) => r.sourceId)))).not.toContain(S_SPARE);
+    const spare = { id: S_SPARE, workspaceId: WS, provider: 'github' as const, externalRef: 'kemetra-labs/spare' };
+    const unmapped = ok(city({ ...m, sources: [...m.sources, spare] }));
+    expect(unmapped.unknown.sources).toEqual([{ sourceId: S_SPARE, provider: 'github', externalRef: 'kemetra-labs/spare' }]);
+    // Mapped only to a project with no product: still on no floor, so still Unknown.
+    const loose = ok(city({ ...m, sources: [...m.sources, spare], mappings: [...m.mappings, mapping(60, J_DOCS, S_SPARE)] }));
+    expect(loose.unknown.sources.map((s) => s.sourceId)).toEqual([S_SPARE]);
+    // Every granted source shows somewhere: on a floor, as linked context, or as Unknown.
+    const shown = new Set([
+      ...loose.buildings.flatMap((b) => b.floors.flatMap((f) => [...f.repositories, ...f.linkedSources].map((r) => r.sourceId))),
+      ...loose.unknown.sources.map((s) => s.sourceId),
+    ]);
+    expect([...shown].sort()).toEqual([S_MONO, S_API, S_JIRA, S_HIDDEN, S_SPARE].sort());
   });
 
   it('places no project in a building without a verified membership', () => {
@@ -120,7 +138,7 @@ describe('cityProfile: the W03-D02 projection', () => {
     for (const status of ['unresolved', 'ambiguous'] as const) {
       const c = ok(city({ ...m, memberships: [member(40, P_RETAIL, J_WEB, { status }), member(41, P_RETAIL, J_API), member(42, P_PLATFORM, J_SECRET)] }));
       expect(c.buildings.find((b) => b.productId === P_RETAIL)!.floors.map((f) => f.projectId)).toEqual([J_API]);
-      expect(c.unknown.projects.map((p) => p.projectId).sort()).toEqual([J_DOCS, J_WEB].sort());
+      expect(c.unknown.projects.map((p) => p.projectId)).toEqual([J_DOCS, J_WEB]);
     }
     // A retracted membership empties the building: a product with no visible floor is not a building.
     const retracted = ok(
@@ -137,7 +155,10 @@ describe('cityProfile: the W03-D02 projection', () => {
       // The unplaced project now carries the product's name and key-like words; the product carries a repository's name.
       products: m.products.map((p) => (p.id === P_RETAIL ? { ...p, name: 'kemetra-labs/mono' } : p)),
       projects: m.projects.map((p) => (p.id === J_DOCS ? { ...p, name: 'Retail Tower' } : p.id === J_WEB ? { ...p, name: 'Platform' } : p)),
-      sources: m.sources.map((s) => (s.id === S_HIDDEN ? { ...s, externalRef: 'kemetra-labs/retail-tower' } : s)),
+      // Renamed refs on a two-repository floor would reorder it if order followed names.
+      sources: m.sources.map((s) =>
+        s.id === S_HIDDEN ? { ...s, externalRef: 'kemetra-labs/retail-tower' } : s.id === S_API ? { ...s, externalRef: 'zz/api' } : s.id === S_MONO ? { ...s, externalRef: 'aa/mono' } : s,
+      ),
     };
     const strip = (c: CityProfile) =>
       JSON.stringify(c, (k, v) => (k === 'name' || k === 'externalRef' ? undefined : v));
@@ -151,9 +172,22 @@ describe('cityProfile: determinism and scope (EV-01, AJ-07)', () => {
     const m = base();
     expect(bytes(city(m))).toBe(bytes(city(m)));
     expect(bytes(city(shuffled(m)))).toBe(bytes(city(m)));
-    const bridged = { ...m, mappings: [...m.mappings, mapping(60, J_SECRET, S_API, 'sdk'), mapping(61, J_SECRET, S_MONO, 'libs/core')] };
+    const bridged = plus(m, mapping(60, J_SECRET, S_API, 'sdk'), mapping(61, J_SECRET, S_MONO, 'libs/core'));
     expect(bytes(city(shuffled(bridged)))).toBe(bytes(city(bridged)));
-    expect(ok(city(bridged)).bridges).toEqual([{ productIds: [P_RETAIL, P_PLATFORM], sourceIds: [S_MONO, S_API].sort() }]);
+    expect(ok(city(bridged)).bridges).toEqual([{ productIds: [P_RETAIL, P_PLATFORM], sourceIds: [S_API] }]);
+  });
+
+  it('sorts by itself: a reordered scoped view gives the same bytes', () => {
+    const m = plus(base(), mapping(60, J_SECRET, S_API, 'sdk'), mapping(61, J_DOCS, S_API, 'docs', { status: 'ambiguous' }));
+    const view = scopeMap({ ...m, sources: [...m.sources, { id: S_SPARE, workspaceId: WS, provider: 'github', externalRef: 'kemetra-labs/spare' }] }, everyone);
+    if (view.state !== 'ok') throw new Error('expected ok');
+    const reordered: VisibleMap = {
+      ...view,
+      products: [...view.products].reverse().map((p) => ({ ...p, projectIds: [...p.projectIds].reverse() })),
+      projects: [...view.projects].reverse().map((p) => ({ ...p, repositories: [...p.repositories].reverse(), candidates: [...p.candidates].reverse() })),
+      sources: [...view.sources].reverse(),
+    };
+    expect(bytes(cityProfile(reordered))).toBe(bytes(cityProfile(view)));
   });
 
   it('lets no hidden project or ungranted source change any count, order or text', () => {
@@ -171,10 +205,10 @@ describe('cityProfile: determinism and scope (EV-01, AJ-07)', () => {
     const expected = bytes(city(without, narrow));
     expect(bytes(city(m, narrow))).toBe(expected);
     // A hidden project mapped into a visible source would bridge to its product; the reader sees no trace of it.
-    expect(bytes(city({ ...m, mappings: [...m.mappings, mapping(60, J_SECRET, S_API, 'sdk')] }, narrow))).toBe(expected);
+    expect(bytes(city(plus(m, mapping(60, J_SECRET, S_API, 'sdk')), narrow))).toBe(expected);
     // A visible project mapped into an ungranted source, or a broken hidden record, changes nothing either.
-    expect(bytes(city({ ...m, mappings: [...m.mappings, mapping(61, J_WEB, S_HIDDEN, 'x')] }, narrow))).toBe(expected);
-    expect(bytes(city({ ...m, mappings: [...m.mappings, mapping(62, J_SECRET, S_HIDDEN, '../escape')] }, narrow))).toBe(expected);
+    expect(bytes(city(plus(m, mapping(61, J_WEB, S_HIDDEN, 'x')), narrow))).toBe(expected);
+    expect(bytes(city(plus(m, mapping(62, J_SECRET, S_HIDDEN, '../escape')), narrow))).toBe(expected);
     const c = ok(city(m, narrow));
     expect(c.buildings.map((b) => b.productId)).toEqual([P_RETAIL]);
     expect(JSON.stringify(c)).not.toMatch(/secret|hidden|Platform/);
@@ -183,7 +217,22 @@ describe('cityProfile: determinism and scope (EV-01, AJ-07)', () => {
   it('is unavailable, never partial, when the view is unavailable', () => {
     const m = base();
     expect(city(m, { ...everyone, workspaceId: u(2) })).toEqual({ state: 'unavailable' });
-    expect(city({ ...m, mappings: [...m.mappings, mapping(60, J_WEB, S_MONO, '../escape')] })).toEqual({ state: 'unavailable' });
+    expect(city(plus(m, mapping(60, J_WEB, S_MONO, '../escape')))).toEqual({ state: 'unavailable' });
+  });
+
+  it('is unavailable when the view does not hold together, rather than partial', () => {
+    const view = scopeMap(base(), everyone) as Extract<VisibleMap, { state: 'ok' }>;
+    const moved: VisibleMap = { ...view, projects: view.projects.map((p) => (p.id === J_WEB ? { ...p, productId: P_PLATFORM } : p)) };
+    expect(cityProfile(moved)).toEqual({ state: 'unavailable' });
+    const orphan: VisibleMap = { ...view, products: view.products.filter((p) => p.id !== P_PLATFORM) };
+    expect(cityProfile(orphan)).toEqual({ state: 'unavailable' });
+    // Repeated ids, or a location naming a source outside the reader's view, are not shown either.
+    const twice: VisibleMap = { ...view, products: view.products.map((p) => ({ ...p, projectIds: [...p.projectIds, ...p.projectIds] })) };
+    expect(cityProfile(twice)).toEqual({ state: 'unavailable' });
+    expect(cityProfile({ ...view, products: [...view.products, view.products[0]] })).toEqual({ state: 'unavailable' });
+    const ghost: VisibleMap = { ...view, sources: view.sources.filter((s) => s.id !== S_HIDDEN) };
+    expect(cityProfile(ghost)).toEqual({ state: 'unavailable' });
+    expect(cityProfile(view).state).toBe('ok');
   });
 
   it('shows no company context without a building', () => {
@@ -198,17 +247,29 @@ describe('cityProfile: determinism and scope (EV-01, AJ-07)', () => {
 describe('cityProfile: form never encodes health or value (EP-04)', () => {
   it('carries identity and structure fields only', () => {
     const m = base();
-    const c = ok(city({ ...m, mappings: [...m.mappings, mapping(60, J_SECRET, S_API, 'sdk')] }));
-    const keys = new Set<string>();
-    JSON.stringify(c, (k, v) => {
-      if (k !== '' && Number.isNaN(Number(k))) keys.add(k);
-      return v;
-    });
-    expect([...keys].sort()).toEqual(
-      [
-        'state', 'company', 'id', 'name', 'buildings', 'productId', 'key', 'district', 'floors', 'projectId', 'topology', 'repositories',
-        'sourceId', 'provider', 'externalRef', 'paths', 'bridges', 'productIds', 'sourceIds', 'unknown', 'projects', 'sources', 'locations',
-      ].sort(),
+    // Every list populated: a bridge, an Unknown project, an Unknown source and an Unknown location.
+    const c = ok(
+      city({
+        ...m,
+        sources: [...m.sources, { id: S_SPARE, workspaceId: WS, provider: 'github', externalRef: 'kemetra-labs/spare' }],
+        mappings: [...m.mappings, mapping(60, J_SECRET, S_API, 'sdk'), mapping(61, J_DOCS, S_API, 'docs', { status: 'ambiguous' })],
+      }),
     );
+    expect([c.bridges.length, c.unknown.projects.length, c.unknown.sources.length, c.unknown.locations.length]).toEqual([1, 1, 1, 1]);
+    const sorted = (o: object) => Object.keys(o).sort();
+    expect(sorted(c)).toEqual(['bridges', 'buildings', 'company', 'state', 'unknown']);
+    for (const b of c.buildings) {
+      expect(sorted(b)).toEqual(['district', 'floors', 'key', 'name', 'productId']);
+      for (const f of b.floors) {
+        expect(sorted(f)).toEqual(['key', 'linkedSources', 'name', 'projectId', 'repositories', 'topology']);
+        for (const l of [...f.repositories, ...f.linkedSources]) expect(sorted(l)).toEqual(['externalRef', 'paths', 'provider', 'sourceId']);
+      }
+    }
+    for (const x of c.bridges) expect(sorted(x)).toEqual(['productIds', 'sourceIds']);
+    expect(sorted(c.unknown)).toEqual(['locations', 'projects', 'sources']);
+    for (const x of c.unknown.projects) expect(sorted(x)).toEqual(['key', 'name', 'projectId']);
+    for (const x of c.unknown.sources) expect(sorted(x)).toEqual(['externalRef', 'provider', 'sourceId']);
+    // The only status anywhere is identity status on a candidate, never health.
+    for (const x of c.unknown.locations) expect(sorted(x)).toEqual(['path', 'projectId', 'sourceId', 'status']);
   });
 });

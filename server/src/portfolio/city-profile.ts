@@ -7,21 +7,23 @@
 //
 // Rules (BACK-230 acceptance, EV-01, EP-04, AJ-07):
 // - Nothing is inferred from a name. Names are carried for display only; every relation comes from a verified id record.
-// - Anything unresolved is Unknown, never guessed: a project without a verified product, a granted source with no verified mapping,
-//   and every unresolved or ambiguous candidate land in `unknown`. No group record exists yet, so every district is 'unknown'.
+// - Anything unresolved is Unknown, never guessed: a project without a verified product, a granted source that no placed floor
+//   holds, and every unresolved or ambiguous candidate land in `unknown`. No group record exists yet, so every district is 'unknown'.
 // - Scope first: the input is already cut to the reader, so a hidden project or ungranted source cannot change any count, order or
 //   text here. An unavailable view yields an unavailable city, never a partial one.
-// - Form never encodes health or value. The profile holds identity and structure only: no status, score, activity or size metric.
-// - Same input, byte-identical output: every list is sorted by code-unit order on stable ids, never by locale.
-import type { CompanyContext, VisibleLocation, VisibleMap, VisibleProject } from './product-map';
+// - Form never encodes health or value. The profile holds identity and structure only: no health status, score, activity or size metric.
+// - Same input, byte-identical output: every list is sorted by code-unit order on keys and ids, never by locale or by a name.
+import { pathCovers, type CompanyContext, type VisibleLocation, type VisibleMap, type VisibleProject } from './product-map';
 
 export interface Floor {
   readonly projectId: string;
   readonly key: string;
   readonly name: string;
   readonly topology: VisibleProject['topology'];
-  /** Verified repository locations of this component. */
+  /** Verified repository locations of this component, sorted by source id. */
   readonly repositories: readonly VisibleLocation[];
+  /** Verified non-repository sources (Jira, Confluence): linked context, never bridge evidence. Sorted by source id. */
+  readonly linkedSources: readonly VisibleLocation[];
 }
 
 export interface Building {
@@ -34,7 +36,10 @@ export interface Building {
   readonly floors: readonly Floor[];
 }
 
-/** Two buildings that share at least one verified repository source. `productIds` is an ordered pair; `sourceIds` is the evidence. */
+/**
+ * Two buildings whose verified mappings overlap inside the same repository source (the whole source, or one path inside the
+ * other). Disjoint subtrees of one monorepo are neighbours, not a link. `productIds` is an ordered pair; `sourceIds` is the evidence.
+ */
 export interface Bridge {
   readonly productIds: readonly [string, string];
   readonly sourceIds: readonly string[];
@@ -43,7 +48,7 @@ export interface Bridge {
 export interface UnknownStructure {
   /** Visible projects with no verified product: not placed in any building. */
   readonly projects: readonly { readonly projectId: string; readonly key: string; readonly name: string }[];
-  /** Granted sources that no verified mapping places in any visible project. */
+  /** Granted sources that no placed floor holds: unmapped, or mapped only to projects with no verified product. */
   readonly sources: readonly { readonly sourceId: string; readonly provider: string; readonly externalRef: string }[];
   /** Recorded candidates that are not identities. */
   readonly locations: readonly { readonly projectId: string; readonly sourceId: string; readonly path: string; readonly status: 'unresolved' | 'ambiguous' }[];
@@ -61,11 +66,35 @@ export type CityProfile =
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const byKey = (a: { key: string; id: string }, b: { key: string; id: string }) => cmp(a.key, b.key) || cmp(a.id, b.id);
+const bySource = (a: { sourceId: string }, b: { sourceId: string }) => cmp(a.sourceId, b.sourceId);
+
+/**
+ * A view that does not hold together shows nothing (never a partial or guessed city): ids are unique, a product lists exactly the
+ * projects whose verified product it is, and every location names a source in the reader's view.
+ */
+function holdsTogether(view: Extract<VisibleMap, { state: 'ok' }>): boolean {
+  const unique = (ids: readonly string[]) => new Set(ids).size === ids.length;
+  const listed = view.products.flatMap((p) => p.projectIds);
+  const ids = [view.products.map((p) => p.id), view.projects.map((p) => p.id), view.sources.map((s) => s.id), listed];
+  if (!ids.every(unique)) return false;
+  const projects = new Set(view.projects.map((p) => p.id));
+  const sources = new Set(view.sources.map((s) => s.id));
+  const productOf = new Map(view.products.flatMap((p) => p.projectIds.map((id) => [id, p.id] as const)));
+  return (
+    listed.every((id) => projects.has(id)) &&
+    view.projects.every(
+      (p) => (productOf.get(p.id) ?? null) === p.productId && [...p.repositories, ...p.otherSources, ...p.candidates].every((l) => sources.has(l.sourceId)),
+    )
+  );
+}
 
 /** The city one reader may see, projected from that reader's scoped identity view and nothing else. */
 export function cityProfile(view: VisibleMap): CityProfile {
   if (view.state !== 'ok') return { state: 'unavailable' };
+  if (!holdsTogether(view)) return { state: 'unavailable' };
   const projectById = new Map(view.projects.map((p) => [p.id, p]));
+  // Once the view holds together, the listed projects are exactly the ones placed on a floor.
+  const listed = new Set(view.products.flatMap((p) => p.projectIds));
 
   const buildings: Building[] = [...view.products]
     .sort(byKey)
@@ -75,47 +104,52 @@ export function cityProfile(view: VisibleMap): CityProfile {
       name: product.name,
       district: 'unknown' as const,
       floors: product.projectIds
-        .map((id) => projectById.get(id))
-        // A product lists only projects whose verified product is this one; anything else would be an inconsistent view.
-        .filter((p): p is VisibleProject => p !== undefined && p.productId === product.id)
+        .map((id) => projectById.get(id)!)
         .sort(byKey)
-        .map((p) => ({ projectId: p.id, key: p.key, name: p.name, topology: p.topology, repositories: p.repositories })),
+        .map((p) => ({
+          projectId: p.id,
+          key: p.key,
+          name: p.name,
+          topology: p.topology,
+          repositories: [...p.repositories].sort(bySource),
+          linkedSources: [...p.otherSources].sort(bySource),
+        })),
     }))
     .filter((b) => b.floors.length > 0);
-  const placed = new Set(buildings.flatMap((b) => b.floors.map((f) => f.projectId)));
-  const productOf = new Map(buildings.flatMap((b) => b.floors.map((f) => [f.projectId, b.productId] as const)));
 
-  // A bridge needs evidence: one verified repository source mapped into components of two different buildings.
-  const productsBySource = new Map<string, Set<string>>();
-  for (const p of view.projects) {
-    const product = productOf.get(p.id);
-    if (product === undefined) continue;
-    for (const r of p.repositories) productsBySource.set(r.sourceId, (productsBySource.get(r.sourceId) ?? new Set()).add(product));
-  }
+  // A bridge needs evidence: two buildings whose verified paths overlap in one repository source.
+  const located = new Map<string, { productId: string; path: string }[]>();
+  for (const b of buildings)
+    for (const f of b.floors)
+      for (const r of f.repositories) {
+        let list = located.get(r.sourceId);
+        if (!list) located.set(r.sourceId, (list = []));
+        for (const path of r.paths) list.push({ productId: b.productId, path });
+      }
   const evidence = new Map<string, { pair: [string, string]; sources: Set<string> }>();
-  for (const [sourceId, products] of productsBySource) {
-    const ids = [...products].sort(cmp);
-    for (let i = 0; i < ids.length; i++)
-      for (let j = i + 1; j < ids.length; j++) {
-        const key = `${ids[i]}|${ids[j]}`;
-        const entry = evidence.get(key) ?? { pair: [ids[i], ids[j]], sources: new Set<string>() };
+  for (const [sourceId, entries] of located)
+    for (const a of entries)
+      for (const b of entries) {
+        if (cmp(a.productId, b.productId) >= 0 || !(pathCovers(a.path, b.path) || pathCovers(b.path, a.path))) continue;
+        const key = JSON.stringify([a.productId, b.productId]);
+        const entry = evidence.get(key) ?? { pair: [a.productId, b.productId], sources: new Set<string>() };
         entry.sources.add(sourceId);
         evidence.set(key, entry);
       }
-  }
   const bridges: Bridge[] = [...evidence.values()]
     .map((e) => ({ productIds: e.pair, sourceIds: [...e.sources].sort(cmp) }))
     .sort((a, b) => cmp(a.productIds[0], b.productIds[0]) || cmp(a.productIds[1], b.productIds[1]));
 
+  const held = new Set(buildings.flatMap((b) => b.floors.flatMap((f) => [...f.repositories, ...f.linkedSources].map((l) => l.sourceId))));
   const unknown: UnknownStructure = {
     projects: view.projects
-      .filter((p) => !placed.has(p.id))
-      .map((p) => ({ projectId: p.id, key: p.key, name: p.name }))
-      .sort((a, b) => cmp(a.key, b.key) || cmp(a.projectId, b.projectId)),
+      .filter((p) => !listed.has(p.id))
+      .sort(byKey)
+      .map((p) => ({ projectId: p.id, key: p.key, name: p.name })),
     sources: view.sources
-      .filter((s) => s.layout === 'unmapped')
+      .filter((s) => !held.has(s.id))
       .map((s) => ({ sourceId: s.id, provider: s.provider, externalRef: s.externalRef }))
-      .sort((a, b) => cmp(a.externalRef, b.externalRef) || cmp(a.sourceId, b.sourceId)),
+      .sort(bySource),
     locations: view.projects
       .flatMap((p) => p.candidates.map((c) => ({ projectId: p.id, sourceId: c.sourceId, path: c.path, status: c.status })))
       .sort((a, b) => cmp(a.projectId, b.projectId) || cmp(a.sourceId, b.sourceId) || cmp(a.path, b.path)),
