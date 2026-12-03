@@ -22,6 +22,7 @@
     "source:connect": "npm run build && node dist/ops/source-connect.js",
     "capture:verify": "npm run build && node dist/ops/capture-verify.js",
     "source:disconnect": "npm run build && node dist/ops/source-disconnect.js",
+    "source:reconnect": "npm run build && node dist/ops/source-reconnect.js",
     "source:refresh": "npm run build && node dist/ops/source-refresh.js",
     "local:down": "docker compose -f docker-compose.local.yml down -v"
   },

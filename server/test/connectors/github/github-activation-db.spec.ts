@@ -1,6 +1,7 @@
 // Activation wiring (BACK-52 slice A): the scheduler inside createApp and the operator connect command, on a real
 // PostgreSQL 18.7 in a disposable container. Fakes only: a fake fetch stands in for GitHub, a throwaway key signs the JWT.
 import type { INestApplication } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { WorkspaceResolver } from '../../../src/auth/workspace-resolver';
 import { DatabaseOwnerDirectory } from '../../../src/auth/identity/database-owner-directory';
@@ -13,6 +14,9 @@ import { EvidenceRepository } from '../../../src/evidence/evidence.repository';
 import { approvedSourceEntries, configuredApprovalPolicy } from '../../../src/evidence/source-approval';
 import { ConnectRefusedError, connectApprovedGithubSources, githubEntriesToConnect } from '../../../src/ops/source-connect';
 import { DisconnectRefusedError, disconnectOwnedSource, sourceIdArgument } from '../../../src/ops/source-disconnect';
+import { NO_FRESH_SIGN_IN, NOT_RECONNECTABLE, ReconnectRefusedError, reconnectOwnedSource, reconnectSourceIdArgument } from '../../../src/ops/source-reconnect';
+import { PostgresSessionStore } from '../../../src/auth/session/postgres-session-store';
+import type { TokenHash } from '../../../src/auth/session/session.types';
 import { RefreshRefusedError, formatRefreshLine, githubAppForRefresh, refreshGithubSourcesOnce } from '../../../src/ops/source-refresh';
 import { refreshSource } from '../../../src/connectors/github/github.runner';
 import { githubTransportFactory, ownerRefreshActor } from '../../../src/connectors/github/github.wiring';
@@ -331,6 +335,86 @@ describe('source:disconnect (operator revoke, checklist G0.4 / A3 b)', () => {
       new ConnectRefusedError('the approved source cannot be connected: not approved for its project, bound elsewhere, or revoked (a reconnect needs a fresh owner sign-in)'),
     );
     expect(await repo.hasActiveGrant(target.workspaceId, target.actor, sourceId)).toBe(false);
+  });
+});
+
+describe('source:reconnect (operator reconnect after a fresh owner sign-in, BACK-228)', () => {
+  /** Revokes every owner session, so each test starts with none and controls the newest one itself. */
+  const noSessions = () => new PostgresSessionStore(authPool).revokeAllForUser(target.actor);
+  /** A session row as sign-in writes it (created_at is the database default); returns its hash. */
+  async function signIn(): Promise<TokenHash> {
+    const tokenHash = randomBytes(32) as TokenHash;
+    const now = Date.now();
+    await new PostgresSessionStore(authPool).create({ tokenHash, userId: target.actor, subject: OWNER, issuedAt: now, lastSeenAt: now, absoluteExpiresAt: now + 3_600_000 });
+    return tokenHash;
+  }
+  /** Test-only, as the migrator (table owner): moves a session's sign-in (and expiry) back in time; no runtime role can. */
+  const backdate = (h: TokenHash, signInAgo: string, expiresAgo = '-1 hour') =>
+    db.migrator.query(
+      `UPDATE sessions SET created_at = now() - $2::interval, last_seen_at = now() - $2::interval, absolute_expires_at = now() - $3::interval WHERE credential_hash = $1`,
+      [h, signInAgo, expiresAgo],
+    );
+  const grantsAndAudit = (sourceId: string) =>
+    runWithWorkspaceContext(appPool, target.workspaceId, async (c) => ({
+      grants: (await c.query<{ active: boolean }>('SELECT revoked_at IS NULL AS active FROM source_grants WHERE source_id = $1 ORDER BY granted_at', [sourceId])).rows.map((r) => r.active),
+      reconnected: Number((await c.query(`SELECT count(*) FROM audit_events WHERE action = 'source.reconnected' AND target_id = $1`, [sourceId])).rows[0].count),
+    }));
+  async function revoked(key: string, id: number) {
+    const fresh = await freshSource(key, `acme/${key}`, id);
+    await disconnectOwnedSource({ repo: fresh.repo, target, sourceId: fresh.sourceId });
+    return fresh;
+  }
+  beforeEach(noSessions);
+  afterAll(noSessions);
+
+  it('takes exactly one source id argument; anything else is refused with a fixed message that echoes nothing', () => {
+    expect(reconnectSourceIdArgument([UNKNOWN_ID.toUpperCase()])).toBe(UNKNOWN_ID);
+    for (const argv of [[], [UNKNOWN_ID, UNKNOWN_ID], ['not-a-uuid'], ['ghs_SECRET']]) {
+      expect(() => reconnectSourceIdArgument(argv)).toThrow(ReconnectRefusedError);
+      expect(() => reconnectSourceIdArgument(argv)).not.toThrow(/ghs_SECRET|not-a-uuid/);
+    }
+  });
+
+  it('with a sign-in under 5 minutes old: restores the grant, audits source.reconnected, keeps the revoked row, and reads resume', async () => {
+    const { policy, repo, sourceId } = await revoked('reconnect-ok', 9101);
+    await signIn();
+    await expect(reconnectOwnedSource({ repo, authPool, target, sourceId })).resolves.toBe(sourceId);
+    expect(await grantsAndAudit(sourceId)).toEqual({ grants: [false, true], reconnected: 1 });
+    const f = fakeGithubFor('acme/reconnect-ok', 9101);
+    const result = await refreshSource({ repo, policy, workspaceId: target.workspaceId, actor: target.actor, sourceId, makeTransport: githubTransportFactory(APP(), f.fetch), now: () => new Date() });
+    expect(result.status).toBe('ingested');
+    expect(f.calls.length).toBeGreaterThan(0);
+  });
+
+  it('an active grant is a no-op: the id comes back and nothing is written', async () => {
+    const { repo, sourceId } = await freshSource('reconnect-active', 'acme/reconnect-active', 9102);
+    await signIn();
+    await expect(reconnectOwnedSource({ repo, authPool, target, sourceId })).resolves.toBe(sourceId);
+    expect(await grantsAndAudit(sourceId)).toEqual({ grants: [true], reconnected: 0 });
+  });
+
+  it('refuses without a usable sign-in (none, older than 5 minutes, revoked, expired): no grant and no audit row', async () => {
+    const { repo, sourceId } = await revoked('reconnect-stale', 9103);
+    const attempt = () => reconnectOwnedSource({ repo, authPool, target, sourceId });
+    await expect(attempt()).rejects.toThrow(new ReconnectRefusedError(NO_FRESH_SIGN_IN));
+    await backdate(await signIn(), '6 minutes');
+    await expect(attempt()).rejects.toThrow(new ReconnectRefusedError(NO_FRESH_SIGN_IN));
+    // A fresh sign-in that was signed out, or that is past its absolute expiry, does not count either.
+    await new PostgresSessionStore(authPool).revoke(await signIn());
+    await expect(attempt()).rejects.toThrow(new ReconnectRefusedError(NO_FRESH_SIGN_IN));
+    await backdate(await signIn(), '1 minute', '1 second');
+    await expect(attempt()).rejects.toThrow(new ReconnectRefusedError(NO_FRESH_SIGN_IN));
+    expect(await grantsAndAudit(sourceId)).toEqual({ grants: [false], reconnected: 0 });
+  });
+
+  it('refuses a source withdrawn from the approved set and an unknown source, even with a fresh sign-in', async () => {
+    const { sourceId } = await revoked('reconnect-withdrawn', 9104);
+    await signIn();
+    const withdrawn = new EvidenceRepository(appPool, configuredApprovalPolicy({ KAWALYS_APPROVED_SOURCES: 'other=github:acme/other#1' }));
+    await expect(reconnectOwnedSource({ repo: withdrawn, authPool, target, sourceId })).rejects.toThrow(new ReconnectRefusedError(NOT_RECONNECTABLE));
+    expect(await grantsAndAudit(sourceId)).toEqual({ grants: [false], reconnected: 0 });
+    const repo = new EvidenceRepository(appPool, approveAll());
+    await expect(reconnectOwnedSource({ repo, authPool, target, sourceId: UNKNOWN_ID })).rejects.toThrow(new ReconnectRefusedError(NOT_RECONNECTABLE));
   });
 });
 

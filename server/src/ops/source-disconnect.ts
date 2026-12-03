@@ -4,8 +4,8 @@
 // revoke the BACK-131 lifecycle defines: an audited `source.disconnected` row, effective on the next read, and the
 // refresh runner then refuses that source before it builds a transport (zero GitHub calls). Sibling of source-connect:
 // actor and workspace from owner_binding, the app pool, no HTTP route. It prints the revoked id only.
-// One-way through this path: source-connect cannot restore a revoked grant. A reconnect needs a sign-in within the last
-// 5 minutes (BACK-131 Reauthorization), which no operator command has.
+// source-connect cannot restore a revoked grant. The way back is source-reconnect (BACK-228), after an owner sign-in
+// within the last 5 minutes (BACK-131 Reauthorization). Runbook: docs/planning/BACK-228/revoke-reconnect-runbook.md.
 import { basename } from 'node:path';
 import { WorkspaceResolver } from '../auth/workspace-resolver';
 import { ConfigError, loadDatabaseConfig } from '../config/database-config';
