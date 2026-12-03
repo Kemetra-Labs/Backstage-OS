@@ -1,5 +1,6 @@
 # App browser suite (GitHub job `app-e2e`): built once per job, split by browser project and Playwright shard.
-# chromium 1/2 and 2/2, webkit 1/5 to 5/5 (GitHub runs webkit in 3; same tests, more shards: BACK-221 Track A). Node 22 as on GitHub; the browser is
+# chromium 1/2 and 2/2, webkit 1/5 to 5/5 (GitHub runs webkit in 3; same tests, more shards: BACK-221 Track A; webkit
+# shards are balanced by measured file duration, BACK-221 S1). Node 22 as on GitHub; the browser is
 # installed from the lockfile-pinned Playwright. Individual Playwright test timeouts are unchanged (app/playwright.config.ts).
 .app-e2e:
   image: node:22.22-bookworm
@@ -22,7 +23,17 @@
     - bash ../.github/scripts/npm-ci.sh
     - ./node_modules/.bin/playwright install --with-deps "$PROJECT"
     # BACK-221 Track A: the JUnit reporter is added from the command line, so app/playwright.config.ts (shared with GitHub) is unchanged.
-    - PLAYWRIGHT_JUNIT_OUTPUT_FILE="junit-$PROJECT-$SHARD.xml" npm run e2e -- --project="$PROJECT" --shard="$SHARD/$SHARDS" --reporter=list,junit
+    # BACK-221 S1: a job with SPLIT_TIMINGS runs the spec files that .gitlab/ci/e2e-split.mjs assigns to this shard by measured
+    # duration (every file in exactly one shard; tests: .gitlab/ci/test-e2e-split.sh); without it, Playwright's own --shard.
+    - |
+      if [ -n "${SPLIT_TIMINGS:-}" ]; then
+        node ../.gitlab/ci/e2e-split.mjs list --timings "../$SPLIT_TIMINGS" --dir e2e --shard "$SHARD/$SHARDS" > shard-files.txt
+        [ -s shard-files.txt ] || { echo "no spec files for shard $SHARD/$SHARDS"; exit 1; }
+        set -- $(cat shard-files.txt)
+      else
+        set -- --shard="$SHARD/$SHARDS"
+      fi
+      PLAYWRIGHT_JUNIT_OUTPUT_FILE="junit-$PROJECT-$SHARD.xml" npm run e2e -- --project="$PROJECT" --reporter=list,junit "$@"
   artifacts:
     name: app-e2e-test-results-$PROJECT-shard-$SHARD
     when: always # the JUnit report must also exist on success; traces and screenshots only exist on failure
@@ -45,6 +56,9 @@ app-e2e-chromium:
 app-e2e-webkit:
   extends: .app-e2e
   timeout: 40 minutes
+  variables:
+    # Duration-balanced split (BACK-221 S1): Playwright's count-based --shard left two shards about twice as long as the others.
+    SPLIT_TIMINGS: .gitlab/ci/e2e-timings/webkit.tsv
   parallel:
     matrix:
       - PROJECT: webkit
