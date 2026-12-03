@@ -66,7 +66,8 @@ run_select() {
   local src="$1" base="$2"; shift 2
   rm -rf "$WORK/out"
   OUTTXT="$(env CI_PIPELINE_SOURCE="$src" CI_MERGE_REQUEST_DIFF_BASE_SHA="$base" CI_COMMIT_BEFORE_SHA="$base" \
-    CLASSIFIER="$CLASSIFIER" FRAGMENT_DIR="$FRAGMENTS" OUT_DIR="$WORK/out" "$@" bash "$SELECT" 2>/dev/null)"
+    CLASSIFIER="$CLASSIFIER" FRAGMENT_DIR="$FRAGMENTS" OUT_DIR="$WORK/out" HEAVY_CONFIG="$ROOT/.circleci/heavy-suite.json" "$@" \
+    bash "$SELECT" 2>/dev/null)"
   RC=$?
 }
 

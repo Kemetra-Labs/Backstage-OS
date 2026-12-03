@@ -14,7 +14,7 @@ SLUG=circleci/0e8a4c1d-1111-4222-8333-944455556666/23bc7dca-d089-4cae-8391-07b63
 # fake <case> <pipeline revision> <workflow status> <job status>: writes the three API responses for one case.
 fake() { d="$T/$1"; mkdir -p "$d/project/$SLUG" "$d/pipeline/p1" "$d/workflow/w1"
   printf '{"items":[{"id":"p0","vcs":{"revision":"%s","branch":"pilot/circleci-webkit"},"trigger":{"type":"webhook"},"state":"created","created_at":"2026-12-01T00:00:00Z"},{"id":"p1","vcs":{"revision":"%s","branch":"pilot/circleci-webkit"},"trigger":{"type":"webhook"},"state":"created","created_at":"2026-12-02T00:00:00Z"}]}' "$OLD" "$2" > "$d/project/$SLUG/pipeline_Q_branch=pilot_P_2Fcircleci-webkit"
-  printf '{"items":[{"id":"w1","name":"kawalys-heavy","status":"%s","created_at":"2026-12-02T00:00:01Z"}]}' "$3" > "$d/pipeline/p1/workflow"
+  printf '{"items":[{"id":"w0","name":"kawalys-select","status":"success","created_at":"2026-12-02T00:00:00Z"},{"id":"w1","name":"kawalys-heavy","status":"%s","created_at":"2026-12-02T00:00:01Z"}]}' "$3" > "$d/pipeline/p1/workflow"
   printf '{"items":[{"name":"webkit","status":"success"},{"name":"app-e2e-complete","status":"%s"}]}' "$4" > "$d/workflow/w1/job"; }
 run() { want="$1" label="$2" dir="$3"; shift 3
   if env CIRCLECI_API="file://$T/$dir" VERIFY_SHA="$SHA" VERIFY_TIMEOUT=0 VERIFY_INTERVAL=0 CIRCLECI_VERIFIER_TOKEN=x "$@" \

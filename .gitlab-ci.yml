@@ -85,11 +85,13 @@ classify:
       bash .gitlab/ci/deploy/test-kawalys-release.sh
       sh .gitlab/ci/components/test-image-publish.sh
       sh .gitlab/ci/circleci/test-verify.sh
-      sh .circleci/test-count-assert.sh
+      sh .circleci/test-completeness.sh
+      bash .circleci/test-select.sh
     # Event mapping, fail-closed validation of the classifier output and the child pipeline: .gitlab/ci/select-suites.sh.
     # It never looks at a path; the canonical classifier decides. Tests: .gitlab/ci/test-select-suites.sh.
-    # Heavy-suite executor: the project CI/CD variable KAWALYS_HEAVY_EXECUTOR=circleci writes the CircleCI verifier fragment for
-    # the browser suite instead of its native jobs; unset or native runs it here (the fallback). Policy: docs/CI-STANDARD.md section 2.
+    # Heavy-suite executor: the committed .circleci/heavy-suite.json (executor=circleci) writes the CircleCI verifier fragment for
+    # the browser suite instead of its native jobs; native (the default) runs it here. The CI/CD variable KAWALYS_HEAVY_EXECUTOR=native
+    # is the emergency fallback. Policy: docs/CI-STANDARD.md section 2.
     - bash .gitlab/ci/select-suites.sh
   artifacts:
     paths:

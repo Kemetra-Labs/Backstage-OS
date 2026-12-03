@@ -38,8 +38,14 @@ case "${CI_PIPELINE_SOURCE:-}" in
   *) EVENT=workflow_dispatch; BASE="" ;;                # web, api, anything unknown: the classifier runs every suite
 esac
 
-HEAVY_EXECUTOR="${KAWALYS_HEAVY_EXECUTOR:-native}"
-case "$HEAVY_EXECUTOR" in native | circleci) ;; *) die "KAWALYS_HEAVY_EXECUTOR is '$HEAVY_EXECUTOR', not native or circleci" ;; esac
+HEAVY_CONFIG="${HEAVY_CONFIG:-.circleci/heavy-suite.json}"
+HEAVY_EXECUTOR="$(jq -er '.executor | select(type == "string")' "$HEAVY_CONFIG" 2>/dev/null)" || die "no executor in $HEAVY_CONFIG"
+case "$HEAVY_EXECUTOR" in native | circleci) ;; *) die "$HEAVY_CONFIG executor is '$HEAVY_EXECUTOR', not native or circleci" ;; esac
+case "${KAWALYS_HEAVY_EXECUTOR:-}" in
+  "") ;;
+  native) HEAVY_EXECUTOR=native ;; # emergency fallback; CircleCI may still run for this commit, but nothing waits for it
+  *) die "KAWALYS_HEAVY_EXECUTOR is '$KAWALYS_HEAVY_EXECUTOR': it can only be native (activation is the committed $HEAVY_CONFIG)" ;;
+esac
 # fragment_for <flag> <native fragment>: the routed fragment when the executor is circleci and the flag is routed, else the native one
 fragment_for() {
   local r
