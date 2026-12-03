@@ -80,6 +80,28 @@ filter_output() {
   done
 }
 
+# --- BACK-203 A4: the uploaded documents are the ones built from this commit -------------------------------------------
+# Before every plan (a deploy runs only after its plan in the same run or pipeline), each document's DEFAULT version must
+# be Active and its AWS-reported SHA-256 must equal deploy/pilot/ssm/<name>.yaml in this checkout. A merged host-script
+# change that was not uploaded yet refuses here, before anything is sent. Needs ssm:DescribeDocument on both documents
+# (read-only). SSM_DOC_DIR exists for the tests.
+DOC_DIR="${SSM_DOC_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../deploy/pilot/ssm" && pwd)}"
+if [[ "$DOCUMENT" == KawalysDeployPlan ]]; then
+  for doc in KawalysDeployPlan KawalysDeploy; do
+    [[ -f "$DOC_DIR/$doc.yaml" ]] || fail "no deploy/pilot/ssm/$doc.yaml in this checkout"
+    want="$(sha256sum "$DOC_DIR/$doc.yaml" | cut -d' ' -f1)"
+    got="$(aws ssm describe-document --name "$doc" --document-version '$DEFAULT' \
+      --query 'Document.[HashType,Hash,Status,DocumentVersion]' --output text 2>/dev/null)" \
+      || fail "describe-document $doc failed (AWS error not shown): the plan role needs ssm:DescribeDocument on both documents"
+    read -r htype hash status ver <<<"$got"
+    [[ "$htype" == Sha256 && "$status" == Active && "$hash" =~ ^[0-9a-f]{64}$ && "$ver" =~ ^[0-9]{1,6}$ ]] \
+      || fail "$doc: the default version is not an Active Sha256 document"
+    [[ "$hash" == "$want" ]] || fail "$doc default version $ver (sha256 ${hash:0:12}) differs from deploy/pilot/ssm/$doc.yaml \
+at this commit (sha256 ${want:0:12}): upload the regenerated documents first (deploy/pilot/ssm/README.md)"
+    echo "$doc: default version $ver matches this commit"
+  done
+fi
+
 # --- one Online node, found by its owner-set tag ------------------------------------------------------------------
 # DescribeInstanceInformation refuses a tag filter mixed with another filter key, so Online is a client-side query.
 # AWS CLI errors (account ids, ARNs) go to /dev/null: the public log gets a fixed message, and the node id is not printed.

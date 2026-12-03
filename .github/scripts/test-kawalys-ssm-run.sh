@@ -7,6 +7,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN="$HERE/kawalys-ssm-run.sh"
+export DOCS="$HERE/../../deploy/pilot/ssm"
 PASS=0
 FAIL=0
 ok() { PASS=$((PASS + 1)); }
@@ -25,6 +26,14 @@ case "$*" in
   *send-command*)
     if [[ -f "$FAKE/send_fail" ]]; then echo "LEAKED-ERR AccessDenied arn:aws:ssm:eu-central-1:123456789012:x" >&2; exit 254; fi
     echo 0123abcd-0123-4567-89ab-0123456789ab ;;
+  *describe-document*)
+    # BACK-203 A4: the default version's hash; by default the committed file's, so it matches.
+    [[ -f "$FAKE/doc_describe_fail" ]] && { echo "LEAKED-ERR AccessDenied" >&2; exit 254; }
+    name="$(sed -E 's/.*--name ([A-Za-z]+) .*/\1/' <<<"$*")"
+    hash="$(sha256sum "$DOCS/$name.yaml" | cut -d' ' -f1)"
+    [[ -f "$FAKE/doc_stale_$name" ]] && hash="$(printf '0%.0s' {1..64})"
+    status=Active; [[ -f "$FAKE/doc_inactive" ]] && status=Updating
+    printf 'Sha256\t%s\t%s\t3\n' "$hash" "$status" ;;
   *"--query Status"*) cat "$FAKE/status" ;;
   *StandardOutputContent*) cat "$FAKE/stdout" ;;
   *) exit 9 ;;
@@ -251,6 +260,35 @@ for MODE in describe_fail send_fail; do
   grep -qF LEAKED-ERR <<<"$OUT" && bad "$MODE: the AWS CLI error reached the log: $OUT" || ok
   grep -qF LEAKED-ERR "$FAKE/live/failure.txt" && bad "$MODE: the AWS CLI error reached failure.txt" || ok
 done
+
+# --- BACK-203 A4: the uploaded documents must match this commit -------------------------------------------------------
+run_case ok "plan with both documents matching this commit" Success "$GOOD_PLAN"
+grep -q "describe-document --name KawalysDeployPlan --document-version \$DEFAULT" "$FAKE/calls" \
+  && grep -q "describe-document --name KawalysDeploy --document-version \$DEFAULT" "$FAKE/calls" && ok \
+  || bad "the plan did not check both documents' default versions"
+grep -q "KawalysDeploy: default version 3 matches this commit" <<<"$OUT" && ok || bad "no match line for KawalysDeploy"
+for D in KawalysDeployPlan KawalysDeploy; do
+  export FAKE="$TMP/stale-$D"; rm -rf "$FAKE"; mkdir -p "$FAKE"; LIVE="$FAKE/live"
+  echo mi-0123456789abcdef0 >"$FAKE/node"; echo Success >"$FAKE/status"; printf '%s\n' "$GOOD_PLAN" >"$FAKE/stdout"
+  echo '{}' >"$FAKE/params.json"; : >"$FAKE/doc_stale_$D"
+  OUT="$(env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot PARAMS="$FAKE/params.json" RELEASE_SHA="$SHA" \
+    EXPECT_OUTCOME=planned LIMIT=5 INTERVAL=0 LIVE="$LIVE" RUN_ID=42 bash "$RUN" 2>&1)" && bad "stale $D: want failure" || ok
+  grep -q "$D default version 3 (sha256 000000000000) differs from deploy/pilot/ssm/$D.yaml" "$LIVE/failure.txt" && ok \
+    || bad "stale $D: failure does not name the document: $(cat "$LIVE/failure.txt" 2>/dev/null)"
+  ! grep -q "send-command" "$FAKE/calls" && ok || bad "stale $D: a command was sent"
+done
+for M in doc_describe_fail doc_inactive; do
+  export FAKE="$TMP/$M"; rm -rf "$FAKE"; mkdir -p "$FAKE"; LIVE="$FAKE/live"
+  echo mi-0123456789abcdef0 >"$FAKE/node"; echo Success >"$FAKE/status"; printf '%s\n' "$GOOD_PLAN" >"$FAKE/stdout"
+  echo '{}' >"$FAKE/params.json"; : >"$FAKE/$M"
+  OUT="$(env PATH="$TMP/bin:$PATH" DOCUMENT=KawalysDeployPlan NODE_TAG=Role=kawalys-pilot PARAMS="$FAKE/params.json" RELEASE_SHA="$SHA" \
+    EXPECT_OUTCOME=planned LIMIT=5 INTERVAL=0 LIVE="$LIVE" RUN_ID=42 bash "$RUN" 2>&1)" && bad "$M: want failure" || ok
+  ! grep -q "send-command" "$FAKE/calls" && ok || bad "$M: a command was sent"
+  ! grep -qF LEAKED-ERR <<<"$OUT" && ok || bad "$M: the AWS error reached the log"
+done
+run_case ok "deploy does not re-check the documents (its plan did, same run)" Success "KAWALYS_GATE name=ready result=pass
+KAWALYS_DONE release=$SHA outcome=deployed" DOCUMENT=KawalysDeploy EXPECT_OUTCOME=deployed
+! grep -q "describe-document" "$FAKE/calls" && ok || bad "deploy called describe-document"
 
 echo "test-kawalys-ssm-run: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

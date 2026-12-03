@@ -80,7 +80,8 @@ Both modes also check that the host's AWS identity is a role session of the mana
 2. Create the documents, then for later versions update them and set the new default:
    - Create: `aws ssm create-document --name KawalysDeploy --document-type Command --document-format YAML --content file://deploy/pilot/ssm/KawalysDeploy.yaml`. Do the same for `KawalysDeployPlan`.
    - Later versions: `aws ssm update-document --name KawalysDeploy --content file://... --document-version '$LATEST'`, then `aws ssm update-document-default-version`.
-3. Grant the CI role `ssm:SendCommand` only on these two documents and the tagged pilot instance. Never grant it `AWS-RunShellScript`, a session, or document write access.
+3. Every plan now checks the upload (BACK-203 A4). `kawalys-ssm-run.sh` refuses unless each document's default version is `Active` and has the SHA-256 of the committed YAML. So upload in the same change window as the merge, and give the plan role `ssm:DescribeDocument` on both documents (docs/DEPLOY-KAWALYS.md, section 3).
+4. Grant the CI role `ssm:SendCommand` only on these two documents and the tagged pilot instance. Never grant it `AWS-RunShellScript`, a session, or document write access.
 
 ## Files
 - `build-documents.sh`: generates both YAML files from the script. `--check` fails on drift, and the test harness runs it.
