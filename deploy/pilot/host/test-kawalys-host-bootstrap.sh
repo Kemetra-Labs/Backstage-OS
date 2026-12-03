@@ -273,5 +273,12 @@ run apply
 check 'item state_dir fail' "a symlinked state dir fails"
 check '! called "^(install|chown|chmod) $STATE"' "apply never follows it"
 
+CASE=var_lists_match_the_deploy_script
+var_list() { awk -v v="$1=(" 'index($0, v) == 1 { on = 1 } on { printf "%s ", $0 } on && /\)/ { exit }' "$2" | tr -s " "; }
+for v in ADMIN_VARS GITHUB_VARS; do
+  check '[[ -n "$(var_list $v "$SCRIPT")" ]] && [[ "$(var_list $v "$SCRIPT")" = "$(var_list $v "$HERE/kawalys-deploy.sh")" ]]' \
+    "$v is the same list as in kawalys-deploy.sh"
+done
+
 echo "test-kawalys-host-bootstrap: $PASSED passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]]
