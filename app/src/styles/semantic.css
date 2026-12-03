@@ -1,7 +1,11 @@
 /* BACK-86 (S4): semantic role aliases. One name per role, two value sets: the host (host) tokens by default, the B+C map's own tokens
    inside .kv2-scope. Nothing here has a value of its own, every role points at a token that already exists, so neither identity
    changes: host keeps its gold/green/coral truth and health colours, B+C keeps its cyan/teal ones. A shared component styled with
-   these roles looks right in whichever surface it sits in. Dark only, like both sources (no light theme exists to alias). */
+   these roles looks right in whichever surface it sits in. The host and map roles are dark only, like both sources.
+   LI-B04 (W03-D03): the --sem-cand-* roles carry the ratified W03 palette as CANDIDATES, one shared set: dark (the default, read by
+   the app shell's navigation and top bar ground) and a light variant (:root[data-theme="light"]) that is defined and
+   contrast-checked only. Nothing sets that attribute and no surface is light-ready yet (the host tokens around the shell are dark).
+   Not final tokens, no contrast certification: see contrast.test.ts. Unknown keeps its own neutral, never the verified green. */
 :root {
   /* surfaces and text */
   --sem-ground: var(--bg);
@@ -31,6 +35,27 @@
   --sem-radius-md: var(--r-md);
   --sem-radius-lg: var(--r-lg);
   --sem-ease: var(--ease);
+  /* W03-D03 candidates, dark */
+  --sem-cand-ground: var(--w03-slate);
+  --sem-cand-surface: var(--w03-steel);
+  --sem-cand-line: var(--w03-steel);
+  --sem-cand-ink: var(--w03-limestone);
+  --sem-cand-selection: var(--w03-teal);
+  --sem-cand-selection-ink: var(--w03-teal);
+  --sem-cand-attention: var(--w03-amber);
+  --sem-cand-danger: var(--w03-red);
+  --sem-cand-verified: var(--w03-green);
+  --sem-cand-unknown: var(--w03-unknown);
+}
+
+/* W03-D03 candidates, light: only the roles that differ from dark. Teal on limestone is too faint for text (1.69:1), so the
+   selected item's text is slate there and teal stays a fill and border. The status colours are not readable as text on limestone
+   either (recorded in contrast.test.ts, not fixed here). */
+:root[data-theme="light"] {
+  --sem-cand-ground: var(--w03-limestone);
+  --sem-cand-surface: var(--w03-limestone);
+  --sem-cand-ink: var(--w03-slate);
+  --sem-cand-selection-ink: var(--w03-slate);
 }
 
 .kv2-scope {

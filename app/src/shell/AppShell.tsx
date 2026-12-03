@@ -7,6 +7,9 @@ import { demoScopeFor } from '../view/demoScope';
 import { SessionBar } from './SessionBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+// LI-B04: the semantic role layer, for the W03 candidate roles the shell reads. It sets custom properties only, so loading it
+// restyles nothing by itself (styles/isolation.test.ts); lens screens import the same sheet (screens/lensStyles.ts).
+import '../styles/semantic.css';
 
 /** Skip link, top bar, navigation, the one <main> landmark and the footer. Screens render inside <main>. */
 export function AppShell({ children }: { readonly children: ReactNode }) {

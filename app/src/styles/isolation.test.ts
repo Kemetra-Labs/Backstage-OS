@@ -142,15 +142,19 @@ describe('semantic roles', () => {
       return [k!.trim(), v!.trim()] as const;
     }),
   );
-  const host = roles(':root');
+  // LI-B04: the W03-D03 candidate roles (--sem-cand-*) are one shared set, so the map inherits them from :root; checked below.
+  const isCand = (k: string): boolean => k.startsWith('--sem-cand-');
+  const all = roles(':root');
+  const host = new Map([...all].filter(([k]) => !isCand(k)));
   const map = roles('.kv2-scope');
 
-  it('is only two rule sets, :root for the host and .kv2-scope for the map, and sets only --sem-* properties', () => {
-    expect([...new Set(parsed.rules.map((r) => r.sel))].sort()).toEqual(['.kv2-scope', ':root']);
-    for (const k of [...host.keys(), ...map.keys()]) expect(k.startsWith('--sem-'), k).toBe(true);
+  it('is three rule sets, :root, the light candidate set and .kv2-scope, and sets only --sem-* properties', () => {
+    expect([...new Set(parsed.rules.map((r) => r.sel))].sort()).toEqual(['.kv2-scope', ':root', ':root[data-theme="light"]']);
+    for (const k of [...all.keys(), ...map.keys(), ...roles(':root[data-theme="light"]').keys()]) expect(k.startsWith('--sem-'), k).toBe(true);
   });
 
   it('defines every role for both surfaces, and the two surfaces define the same roles', () => {
+    expect([...map.keys()].some(isCand)).toBe(false);
     expect([...host.keys()].sort()).toEqual([...map.keys()].sort());
     for (const need of ['surface', 'ink', 'focus', 'truth-observed', 'truth-correlated', 'truth-hypothesis', 'truth-proposed', 'truth-approved', 'truth-unknown',
       'health-healthy', 'health-degraded', 'health-down', 'health-unknown', 'radius-md', 'ease']) {
@@ -190,7 +194,12 @@ describe('semantic roles', () => {
     }
   });
 
-  it('is not imported by the host entry: the host entry stays free of .kv2- until a lens mounts (the standalone lens entry retired, BACK-92 R4)', () => {
+  it('is loaded by the shell, not by the host entry, and that is safe: it holds custom properties only, so it restyles nothing by itself', () => {
+    // LI-B04: the shell reads the candidate roles on every screen, so AppShell imports the sheet. The .kv2-scope set only matches
+    // inside a mounted lens, which imports the same sheet anyway. This custom-properties-only check is what keeps it harmless:
+    // e2e/css-isolation.spec.ts cannot see this sheet any more, because its "before" measurement already includes it.
     expect(read('../main.tsx')).not.toMatch(/semantic\.css/);
+    expect(read('../shell/AppShell.tsx')).toMatch(/import '\.\.\/styles\/semantic\.css'/);
+    for (const r of parsed.rules) expect(customOnly(r.body), r.sel).toBe(true);
   });
 });

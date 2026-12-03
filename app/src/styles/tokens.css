@@ -38,4 +38,14 @@
   --f-ar: "Cairo", "Inter", system-ui, sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --ease: cubic-bezier(.22, 1, .36, 1);
+  /* LI-B04 (W03-D03 Material Intelligence, BACK-225/86): the ratified palette as CANDIDATE values, not final tokens. Read only
+     through the --sem-cand-* roles in semantic.css; no contrast certification (contrast.test.ts records the measured pairs). */
+  --w03-slate: #15212B;
+  --w03-steel: #263744;
+  --w03-teal: #8BBDB5;
+  --w03-limestone: #E9E7E1;
+  --w03-amber: #D9A441;
+  --w03-red: #DC6666;
+  --w03-green: #479B78;
+  --w03-unknown: #8796A5;
 }
