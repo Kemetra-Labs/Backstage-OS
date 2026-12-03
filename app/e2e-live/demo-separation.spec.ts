@@ -121,10 +121,10 @@ const NOT_GITHUB = ['jira', 'sentry', 'datadog', 'port'];
 test('a source with no connection says Not connected, whatever the GitHub read says', async ({ page }) => {
   await stub(page, [CURRENT]);
   await openLive(page, '/');
-  await expect(chip(page, 'github')).toContainText('Current');
+  await expect(chip(page, 'github')).toContainText('Verified');
   for (const p of NOT_GITHUB) {
     const c = chip(page, p);
-    await expect(c).toHaveAttribute('data-state', 'notConnected');
+    await expect(c).toHaveAttribute('data-state', 'notApplicable');
     await expect(c).toContainText(EN.notConnected);
     await expect(c).not.toContainText(/reachable|current|stale|unavailable|not set up/i);
   }
@@ -134,13 +134,13 @@ test('a source with no connection says Not connected, whatever the GitHub read s
 });
 
 const GITHUB_CASES: ReadonlyArray<{ name: string; rows: Row[] | null; state: string; word: string }> = [
-  { name: 'a current read', rows: [CURRENT], state: 'current', word: 'Current' },
+  { name: 'a current read', rows: [CURRENT], state: 'verified', word: 'Verified' },
   { name: 'a stale read', rows: [STALE], state: 'stale', word: 'Stale' },
-  { name: 'a read that failed', rows: [FAILED], state: 'unavailable', word: 'Unavailable' },
-  { name: 'a repository never read', rows: [NEVER], state: 'notReadYet', word: 'Not read yet' },
-  { name: 'one current and one failed read (the worst wins)', rows: [CURRENT, FAILED], state: 'unavailable', word: 'Unavailable' },
+  { name: 'a read that could not reach the source', rows: [FAILED], state: 'unavailable', word: 'Unavailable' },
+  { name: 'a repository never read', rows: [NEVER], state: 'unknown', word: 'Unknown' },
+  { name: 'one current and one unreachable read (the worst wins)', rows: [CURRENT, FAILED], state: 'unavailable', word: 'Unavailable' },
   { name: 'one current and one stale read (the worst wins)', rows: [CURRENT, STALE], state: 'stale', word: 'Stale' },
-  { name: 'no repository connected', rows: [], state: 'notConnected', word: EN.notConnected },
+  { name: 'no repository connected', rows: [], state: 'notApplicable', word: EN.notConnected },
   { name: 'a signed-out session (nothing can be read)', rows: null, state: 'unknown', word: 'Unknown' },
 ];
 
@@ -150,8 +150,8 @@ for (const c of GITHUB_CASES) {
     await openLive(page, '/');
     await expect(chip(page, 'github')).toHaveAttribute('data-state', c.state);
     await expect(chip(page, 'github')).toContainText(c.word);
-    // Never green on anything but a current read.
-    if (c.state !== 'current') await expect(chip(page, 'github')).not.toHaveClass(/fresh-current/);
+    // Never green on anything but a verified read.
+    if (c.state !== 'verified') await expect(chip(page, 'github')).not.toHaveClass(/fresh-current/);
   });
 }
 
@@ -172,7 +172,7 @@ test('Arabic: the markers and the strip are in Arabic', async ({ page }) => {
   await expect(page.getByTestId('demo-note').getByTestId('demo-mark')).toHaveText(AR.demo);
   await expect(chip(page, 'jira')).toContainText(AR.notConnected);
   await expect(chip(page, 'jira')).not.toContainText(EN.notConnected);
-  await expect(chip(page, 'github')).toContainText('حديثة');
+  await expect(chip(page, 'github')).toContainText('مُتحقَّق منه');
   await expect(page.getByRole('navigation', { name: 'الرئيسية' }).locator('.side-group')).toContainText('بيانات تجريبية');
   await openLive(page, '/portfolio', { lang: 'ar' });
   await expect(page.getByTestId('portfolio-attention').getByTestId('demo-mark')).toHaveText(AR.demo);

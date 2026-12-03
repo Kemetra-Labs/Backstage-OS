@@ -1,6 +1,7 @@
 // EN/AR copy. Case copy reuses the reviewed persona specimen from Blueprint v4 §5.
 // {braces} mark left-to-right tokens (ids, times, product names, code). Digits are Latin in both languages (D-3).
 import type { ConfidenceLevel, Connectivity, Environment, FactKey, Freshness, Health, Lang, Persona, Provider, TruthLabel } from '../contract/types';
+import type { SourceTrustState } from '../view/sourceView';
 
 type ByPersona = Readonly<Record<Persona, string>>;
 
@@ -21,6 +22,8 @@ export interface Copy {
   readonly provider: Readonly<Record<Provider, string>>;
   readonly connectivity: Readonly<Record<Connectivity, string>>;
   readonly freshness: Readonly<Record<Freshness, string>>;
+  /** LI-A04: the eight source trust states, one word each; only "verified" is a good state, and none says healthy. */
+  readonly trust: Readonly<Record<SourceTrustState, string>>;
   readonly health: Readonly<Record<Health, string>>;
   readonly label: Readonly<Record<TruthLabel | 'unknown', string>>;
   readonly plainLabel: Readonly<Record<TruthLabel | 'unknown', string>>;
@@ -96,6 +99,7 @@ const en: Copy = {
   provider: { github: 'GitHub', jira: 'Jira', confluence: 'Confluence', sentry: 'Sentry', datadog: 'Datadog', port: 'Port' },
   connectivity: { reachable: 'reachable', unavailable: 'unavailable', not_configured: 'not set up' },
   freshness: { current: 'current', stale: 'stale', unknown: 'unknown' },
+  trust: { verified: 'Verified', partial: 'Partial', stale: 'Stale', unknown: 'Unknown', unavailable: 'Unavailable', failed: 'Read failed', notApplicable: 'Not applicable', syntheticDemo: 'Synthetic demo' },
   health: { healthy: 'Healthy', degraded: 'Degraded', down: 'Down', unknown: 'Health unknown' },
   label: { observed: 'Observed', correlated: 'Correlated', hypothesis: 'Hypothesis', proposed: 'Proposed', approved: 'Approved', unknown: 'Unknown' },
   plainLabel: { observed: 'Confirmed', correlated: 'Linked', hypothesis: 'Likely reason', proposed: 'Suggested step', approved: 'Decided', unknown: 'Not known' },
@@ -252,6 +256,7 @@ const ar: Copy = {
   provider: { github: 'GitHub', jira: 'Jira', confluence: 'Confluence', sentry: 'Sentry', datadog: 'Datadog', port: 'Port' },
   connectivity: { reachable: 'متصل', unavailable: 'غير متاح', not_configured: 'غير مُعد' },
   freshness: { current: 'حديث', stale: 'قديم', unknown: 'غير معروف' },
+  trust: { verified: 'مُتحقَّق منه', partial: 'جزئي', stale: 'قديم', unknown: 'غير معروف', unavailable: 'غير متاح', failed: 'فشلت القراءة', notApplicable: 'لا ينطبق', syntheticDemo: 'عرض اصطناعي' },
   health: { healthy: 'سليمة', degraded: 'متدهورة', down: 'متوقفة', unknown: 'الصحة غير معروفة' },
   label: { observed: 'مرصود', correlated: 'مرتبط', hypothesis: 'فرضية', proposed: 'مقترح', approved: 'معتمد', unknown: 'مجهول' },
   plainLabel: { observed: 'مؤكد', correlated: 'مرتبط', hypothesis: 'سبب مرجّح', proposed: 'خطوة مقترحة', approved: 'تقرر', unknown: 'غير معروف' },

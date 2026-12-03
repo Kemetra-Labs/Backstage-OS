@@ -10,6 +10,7 @@ import { DimensionsPanel } from './sources/DimensionsPanel';
 import { IntegrationsPanel } from './sources/IntegrationsPanel';
 import { ProductTable } from './sources/ProductTable';
 import { StatePanel } from './sources/StatePanel';
+import { TrustLegend } from './sources/TrustLegend';
 import { hostCopy } from '../i18n/host';
 
 // BACK-88: the Observatory is another view of this screen, loaded only when asked for (its code and sheets are a lazy chunk).
@@ -51,6 +52,7 @@ export function Sources() {
             unavailable={affectedBy(products, 'unavailable')}
             notConfigured={affectedBy(products, 'not_configured')}
           />
+          <TrustLegend copy={copy} shared={shared} />
           <IntegrationsPanel copy={copy} shared={shared} persona={persona} providers={providersInUse(world)} />
         </>
       )}

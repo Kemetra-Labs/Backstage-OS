@@ -80,8 +80,38 @@ test('sources: tables have captions and scoped headers', async ({ page }) => {
   await load(page);
   await expect(page.locator('table.source-table caption')).toHaveCount(3);
   expect(await page.locator('table.source-table th:not([scope])').count()).toBe(0);
-  await expect(page.locator('table.source-table thead th[scope="col"]')).toHaveCount(18);
+  await expect(page.locator('table.source-table thead th[scope="col"]')).toHaveCount(21);
 });
+
+// LI-A04 (R03/REM-D03, BACK-132): every fixture row is a synthetic demo, never Verified, and still says what it simulates, so
+// unavailable, not set up and current stay apart. The legend names all eight states in both languages.
+test('sources: the trust column says Synthetic demo and keeps what each row simulates apart', async ({ page }) => {
+  await load(page);
+  await expect(page.locator('tbody tr[data-trust="verified"]')).toHaveCount(0);
+  expect(await page.locator('tbody tr').count()).toBe(await page.locator('tbody tr[data-trust="syntheticDemo"]').count());
+  await expect(row(page, 'RT', 'github').locator('[data-dim="trust"]')).toHaveText('Synthetic demo (simulates: Verified)');
+  await expect(row(page, 'KH', 'jira').locator('[data-dim="trust"]')).toHaveText('Synthetic demo (simulates: Unavailable)');
+  await expect(row(page, 'SB', 'github').locator('[data-dim="trust"]')).toHaveText('Synthetic demo (simulates: Not applicable)');
+  await expect(row(page, 'SB', 'github')).toHaveAttribute('data-reading', 'notApplicable');
+  await expect(row(page, 'KH', 'jira')).toHaveAttribute('data-reading', 'unavailable');
+});
+
+for (const lang of LANGS) {
+  test(`sources ${lang}: the legend names the eight trust states, each once`, async ({ page }) => {
+    await load(page, { lang });
+    const legend = page.getByTestId('trust-legend');
+    const states = await legend.locator('dt[data-trust]').evaluateAll((els) => els.map((e) => e.getAttribute('data-trust')));
+    expect(states).toEqual(['verified', 'partial', 'stale', 'unknown', 'unavailable', 'failed', 'notApplicable', 'syntheticDemo']);
+    const words = await legend.locator('dt[data-trust]').allInnerTexts();
+    expect(new Set(words).size).toBe(8);
+    if (lang === 'ar') {
+      await expect(legend.locator('dt[data-trust="failed"]')).toHaveText('فشلت القراءة');
+      await expect(row(page, 'KH', 'jira').locator('[data-dim="trust"]')).toContainText('غير متاح');
+    } else {
+      await expect(legend.locator('dt[data-trust="failed"]')).toHaveText('Read failed');
+    }
+  });
+}
 
 test('sources: state blocks explain unavailable and not set up', async ({ page }) => {
   await load(page);
