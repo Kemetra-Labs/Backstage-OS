@@ -33,6 +33,7 @@ import { COGNITION_READ_BUDGET_MS } from "./cognition/cognition.controller";
 import { MemoryRepository } from "./memory/memory.repository";
 import { PortfolioModule } from "./portfolio/portfolio.module";
 import { PortfolioRepository } from "./portfolio/portfolio.repository";
+import { loadCuratedProductMap } from "./portfolio/product-map-file";
 import { SafeErrorFilter } from "./http/safe-error.filter";
 import { originCheck } from "./http/origin-check";
 import { requestIdMiddleware } from "./http/request-id";
