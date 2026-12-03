@@ -5,10 +5,11 @@ import { openRoute, type LoadQuery } from './helpers';
 
 export const hash = (page: Page): Promise<string> => page.evaluate(() => window.location.hash);
 
-/** Every screen of the app: the eight V1 screens and the four lens views. */
+/** Every screen of the app: the V1 screens, the four lens views, and the later screens (BACK-231 D1: access, deployments, review, shadow). */
 export const SCREENS = [
   '/', '/portfolio', '/project/RT', '/project/RT/stock-sync', '/project/KH', '/investigation/INV-DEMO-7', '/evidence/E-1', '/decisions', '/agents', '/sources',
   '/map', '/map/retail-tower/inventory', '/sources/observatory', '/investigation/INV-DEMO-7/replay', '/agents/deck',
+  '/access', '/deployments', '/review', '/shadow',
 ] as const;
 
 export const LENS_READY = '[data-testid="mission-map-lens"], [data-testid="source-observatory-lens"], [data-testid="replay-lens"], [data-testid="agent-deck-lens"]';

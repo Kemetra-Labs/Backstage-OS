@@ -22,7 +22,7 @@ function Provenance({ row }: { readonly row: EvidenceRow }) {
   );
 }
 
-function EvidenceItem({ row, from }: { readonly row: EvidenceRow; readonly from: string | undefined }) {
+function AttentionEvidenceRow({ row, from }: { readonly row: EvidenceRow; readonly from: string | undefined }) {
   const { copy, persona, lang } = useApp();
   const c = hostCopy('PORTFOLIO_COPY', lang);
   const v = row.view;
@@ -61,7 +61,7 @@ export function AttentionEvidence({ items, empty }: { readonly items: readonly A
           </div>
           <p className="pf-att-title"><LP t={a.title} /></p>
           <ul className="pf-ev-list" aria-label={c.attentionList.evidence}>
-            {a.evidence.map((row) => <EvidenceItem key={row.view.id} row={row} from={a.investigationId} />)}
+            {a.evidence.map((row) => <AttentionEvidenceRow key={row.view.id} row={row} from={a.investigationId} />)}
           </ul>
           <div className="home-links">
             {a.investigationId && (
