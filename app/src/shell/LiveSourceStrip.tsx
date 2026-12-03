@@ -4,6 +4,7 @@ import { useLiveRead } from '../app/useLiveRead';
 import { hostCopy } from '../i18n/host';
 import { readPortfolio } from '../live/reads';
 import { liveSourceStrip, type StripState } from '../view/liveSourceStrip';
+import { SourcesMenu } from './SourcesMenu';
 
 /** How often the strip re-ages the read it holds. */
 const TICK_MS = 30_000;
@@ -38,16 +39,26 @@ export function LiveSourceStrip() {
   const words = hostCopy('PORTFOLIO_COPY', lang).github.status;
   const word = (s: StripState): string => (s === 'notConnected' ? shell.live.strip.notConnected : s === 'reading' ? shell.live.strip.reading : words[s]);
   return (
-    <section className="sources" aria-labelledby="topbar-sources-label">
-      <p id="topbar-sources-label" className="sources-label">{shell.live.strip.label}</p>
-      <ul data-testid="live-source-strip">
-        {chips.map((c) => (
-          <li key={c.provider} className={`source ${CLASS[c.state]}`} data-provider={c.provider} data-state={c.state}>
-            <bdi dir="ltr" className="source-name">{copy.provider[c.provider]}</bdi>
-            <span className="source-dim" data-dim={c.state === 'notConnected' || c.state === 'unavailable' ? 'connectivity' : 'freshness'}>{word(c.state)}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <SourcesMenu
+      current={chips.filter((c) => c.state === 'current').length}
+      total={chips.length}
+      gaps={(['stale', 'unavailable', 'notConnected', 'unknown'] as const).map((g) => ({
+        label: word(g),
+        // Reading and not read yet are unknown until the read lands: never counted as current.
+        n: chips.filter((c) => (g === 'unknown' ? c.state === 'unknown' || c.state === 'reading' || c.state === 'notReadYet' : c.state === g)).length,
+      }))}
+    >
+      <section className="sources" aria-labelledby="topbar-sources-label">
+        <p id="topbar-sources-label" className="sources-label">{shell.live.strip.label}</p>
+        <ul data-testid="live-source-strip">
+          {chips.map((c) => (
+            <li key={c.provider} className={`source ${CLASS[c.state]}`} data-provider={c.provider} data-state={c.state}>
+              <bdi dir="ltr" className="source-name">{copy.provider[c.provider]}</bdi>
+              <span className="source-dim" data-dim={c.state === 'notConnected' || c.state === 'unavailable' ? 'connectivity' : 'freshness'}>{word(c.state)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </SourcesMenu>
   );
 }

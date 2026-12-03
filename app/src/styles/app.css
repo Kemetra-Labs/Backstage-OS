@@ -31,8 +31,9 @@ bdi.ltr:not(.inert-link) { display: inline-block; max-width: 100%; overflow-wrap
 
 /* top bar */
 .topbar {
-  display: grid; gap: 12px;
-  padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+  /* One row on wide screens (brand and search, the switches, the sources button); it wraps on narrow ones. */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; position: relative; z-index: 20;
+  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   background: linear-gradient(180deg, var(--bg-2), color-mix(in srgb, var(--bg-2) 70%, transparent));
   border-bottom: 1px solid var(--line); box-shadow: 0 1px 0 var(--sight-line);
 }

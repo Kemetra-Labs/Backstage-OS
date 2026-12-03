@@ -14,7 +14,12 @@ for (const lang of LANGS) {
       await expect(page.locator('h1')).toHaveCount(1);
       const levels = await page.evaluate(() => [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((h) => Number(h.tagName[1])));
       levels.reduce((prev, cur) => { expect(cur).toBeLessThanOrEqual(prev + 1); return cur; }, 1);
-      // Each of the five source states is visible.
+      // The not-current states are always visible in words on the sources button (BACK-225), and each of the five source states
+      // is visible once it is opened.
+      const summary = page.getByTestId('sources-menu').locator('summary');
+      await expect(summary.locator('.sources-menu-gap')).toHaveCount(3);
+      for (const g of await summary.locator('.sources-menu-gap').all()) await expect(g).toBeVisible();
+      await summary.click();
       for (const p of ['github', 'jira', 'sentry', 'datadog', 'port']) await expect(page.locator(`[data-provider="${p}"]`)).toBeVisible();
       await expect(page.locator('.source.conn-not_configured')).toHaveCount(1);
       await expect(page.locator('.source.conn-unavailable')).toHaveCount(1);

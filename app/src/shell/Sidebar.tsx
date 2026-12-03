@@ -1,21 +1,29 @@
 import { useApp } from '../app/AppContext';
 import { LIVE } from '../live/reads';
-import type { NavKey } from '../i18n/shell';
+import type { NavGroup, NavKey } from '../i18n/shell';
 import { hrefFor, sectionOf, type Route } from '../nav/routes';
 
-const MAIN: ReadonlyArray<{ key: NavKey; route: Route }> = [
-  { key: 'home', route: { name: 'home' } },
-  { key: 'portfolio', route: { name: 'portfolio' } },
-  { key: 'map', route: { name: 'map' } },
-  { key: 'project', route: { name: 'project', projectId: 'RT' } },
-  { key: 'investigation', route: { name: 'investigation', id: 'INV-DEMO-7' } },
-  { key: 'decisions', route: { name: 'decisions' } },
-  { key: 'access', route: { name: 'access' } },
-  { key: 'deployments', route: { name: 'deployments' } },
-];
-const DEMO: ReadonlyArray<{ key: NavKey; route: Route }> = [
-  { key: 'agents', route: { name: 'agents' } },
-  { key: 'sources', route: { name: 'sources' } },
+/** The main navigation in headed groups, in the order a person works: see, engineer, decide, then check the sources. */
+const GROUPS: ReadonlyArray<{ group: NavGroup; items: ReadonlyArray<{ key: NavKey; route: Route }> }> = [
+  { group: 'overview', items: [
+    { key: 'home', route: { name: 'home' } },
+    { key: 'portfolio', route: { name: 'portfolio' } },
+    { key: 'map', route: { name: 'map' } },
+  ] },
+  { group: 'engineering', items: [
+    { key: 'project', route: { name: 'project', projectId: 'RT' } },
+    { key: 'investigation', route: { name: 'investigation', id: 'INV-DEMO-7' } },
+    { key: 'review', route: { name: 'review' } },
+    { key: 'deployments', route: { name: 'deployments' } },
+  ] },
+  { group: 'decide', items: [
+    { key: 'decisions', route: { name: 'decisions' } },
+    { key: 'agents', route: { name: 'agents' } },
+  ] },
+  { group: 'sources', items: [
+    { key: 'sources', route: { name: 'sources' } },
+    { key: 'access', route: { name: 'access' } },
+  ] },
 ];
 
 /** Main navigation. On wide screens a fixed column; on narrow screens a panel opened from the top bar's menu. */
@@ -36,18 +44,24 @@ export function Sidebar({ open }: { readonly open: boolean }) {
 
   return (
     <nav id="sidenav" className={`side${open ? ' open' : ''}`} aria-label={shell.navLabel}>
-      <ul className="side-list">{MAIN.map((m) => link(m.key, m.route))}</ul>
-      <p className="side-group" aria-hidden="true">{projectsLabel}</p>
-      <ul className="side-list" aria-label={projectsLabel}>
-        {world.projects.map((p) => (
-          <li key={p.id}>
-            <a href={hrefFor({ name: 'project', projectId: p.id })} aria-current={projectId === p.id ? 'page' : undefined} data-nav-project={p.id}>
-              <bdi dir="ltr">{p.name}</bdi>
-            </a>
-          </li>
-        ))}
-      </ul>
-      <ul className="side-list side-demo">{DEMO.map((m) => link(m.key, m.route))}</ul>
+      {GROUPS.map(({ group, items }) => (
+        <div key={group} className="side-section">
+          <p className="side-group" id={`nav-group-${group}`}>{shell.navGroups[group]}</p>
+          <ul className="side-list" aria-labelledby={`nav-group-${group}`}>{items.map((m) => link(m.key, m.route))}</ul>
+        </div>
+      ))}
+      <div className="side-section side-projects">
+        <p className="side-group" aria-hidden="true">{projectsLabel}</p>
+        <ul className="side-list" aria-label={projectsLabel}>
+          {world.projects.map((p) => (
+            <li key={p.id}>
+              <a href={hrefFor({ name: 'project', projectId: p.id })} aria-current={projectId === p.id ? 'page' : undefined} data-nav-project={p.id}>
+                <bdi dir="ltr">{p.name}</bdi>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
     </nav>
   );
 }
