@@ -1,0 +1,15 @@
+# Code Owner approval is required on these paths once "Require approval from Code Owners" is on for main
+# (BACK-221 cutover). Everything not listed merges with no extra approval. GitLab reads this file;
+# GitHub does not read .gitlab/CODEOWNERS. Paths are the proposed list from
+# docs/planning/BACK-221/solo-operating-model.md section 3(b); the owner confirms or edits it.
+.gitlab-ci.yml @Qanater
+/.gitlab/ @Qanater
+/.github/ @Qanater
+/deploy/ @Qanater
+/.claude/ @Qanater
+/server/src/auth/ @Qanater
+/server/src/governance/ @Qanater
+/server/src/audit/ @Qanater
+/app/src/live/http.ts @Qanater
+/app/src/live/session.ts @Qanater
+/app/src/live/signIn* @Qanater

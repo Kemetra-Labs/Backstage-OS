@@ -76,7 +76,7 @@ Upload the regenerated `KawalysDeployPlan` and `KawalysDeploy` (`deploy/pilot/ss
    - after your approval, `deployed`.
 2. One GitHub **Deploy Kawalys** `dry-run` on a GHCR release, which proves the widened SSM documents still accept the rollback path.
 3. Mirror direction:
-   - Turn off the pull mirror. Add a GitLab → GitHub push mirror whose identity is allowed to push to GitHub's protected `main` (a bypass actor).
+   - Turn off the pull mirror. Add a GitLab → GitHub push mirror whose identity is allowed to push to GitHub's protected `main` (a bypass actor). Read 2026-12-03: `main` requires the check `Playwright (chromium + webkit)`, has `enforce_admins=false`, no push restriction and no rulesets, so a push of an untested commit is accepted only from an **admin** identity. Use an owner-created fine-grained token limited to this one repository (Contents: read and write, nothing else), and set the mirror to protected branches only with divergent refs kept. Not yet proven against GitHub: the first sync is the proof (step below); a rejected push leaves GitHub unchanged and the mirror `failed`.
    - Confirm that a merge on GitLab appears on GitHub `main`. The host fetches release commits from GitHub, so a deploy before the push has synced refuses with `release_not_on_main` or `fetch_failed` (fail closed).
 
 ## 6. Rollback (keeps every commit)
@@ -84,7 +84,9 @@ Upload the regenerated `KawalysDeployPlan` and `KawalysDeploy` (`deploy/pilot/ss
 - **Deploy:** run GitHub **Images**, then **Deploy Kawalys**, on a GHCR release. The host accepts GHCR digests in every slot. A host now running GitLab images rolls back to GHCR ones as an ordinary deploy.
 - **Source of truth:**
   1. Stop merging on GitLab.
-  2. Confirm that GitHub `main` and GitLab `main` are at the same SHA.
-  3. Remove the push mirror and turn the pull mirror back on, with **overwrite diverged branches off**.
-  4. GitHub branch protection was never changed, apart from the push mirror's bypass. Remove that bypass.
+  2. Confirm that GitHub `main` and GitLab `main` are at the same SHA. If they differ, stop: a mirror `failed` with "Some refs have diverged" means GitHub `main` was not overwritten; reconcile by hand (push the GitLab-only commits to GitHub first), never by force.
+  3. **Relax GitLab `main` first:** set "Allowed to push and merge" to Maintainers (undo the cutover's "No one"). A pull mirror is subject to branch protection and cannot update a `main` set to "No one"; its import error then reads "You are not allowed to push code to protected branches on this project", and nothing is delivered.
+  4. Remove the push mirror, then turn the pull mirror back on with **overwrite diverged branches off**, and press "Update now".
+  5. Wait until `main` is at the same SHA on both sides before declaring the rollback done. Delivery took about 6.5 minutes in the rehearsal (2026-12-03, throwaway pair), not seconds.
+  6. GitHub branch protection was never changed, apart from the push mirror's bypass. Remove that bypass.
 - **Nothing is rewritten:** no force-push is needed in either direction.
