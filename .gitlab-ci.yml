@@ -84,8 +84,12 @@ classify:
       bash .gitlab/ci/test-e2e-split.sh
       bash .gitlab/ci/deploy/test-kawalys-release.sh
       sh .gitlab/ci/components/test-image-publish.sh
+      sh .gitlab/ci/circleci/test-verify.sh
+      sh .circleci/test-count-assert.sh
     # Event mapping, fail-closed validation of the classifier output and the child pipeline: .gitlab/ci/select-suites.sh.
     # It never looks at a path; the canonical classifier decides. Tests: .gitlab/ci/test-select-suites.sh.
+    # Heavy-suite executor: the project CI/CD variable KAWALYS_HEAVY_EXECUTOR=circleci writes the CircleCI verifier fragment for
+    # the browser suite instead of its native jobs; unset or native runs it here (the fallback). Policy: docs/CI-STANDARD.md section 2.
     - bash .gitlab/ci/select-suites.sh
   artifacts:
     paths:
@@ -103,6 +107,9 @@ gate:
     - interruptible: false
   variables:
     PARENT_PIPELINE_SOURCE: $CI_PIPELINE_SOURCE
+    # The branch CircleCI built (only one of the two is set): the CircleCI verifier filters its pipelines by it.
+    PARENT_SOURCE_BRANCH: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME$CI_COMMIT_BRANCH
+    PARENT_MR_EVENT_TYPE: $CI_MERGE_REQUEST_EVENT_TYPE # detached, merged_result or merge_train (MR pipelines only)
   trigger:
     include:
       - artifact: child-pipeline.yml

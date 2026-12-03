@@ -1,0 +1,49 @@
+# App browser suite executed on CircleCI (BACK-221; owner decision 2026-12-03: CircleCI runs the heavy tests, GitLab decides).
+# select-suites.sh writes this fragment INSTEAD of app-e2e.yml when KAWALYS_HEAVY_EXECUTOR=circleci, so the suite keeps exactly one
+# mandatory executor. CircleCI starts from its own GitLab push trigger and runs .circleci/config.yml (workflow kawalys-heavy:
+# Chromium 2 nodes, WebKit 5 nodes, then app-e2e-complete, which fails unless every node reported and the JUnit totals equal the
+# Playwright inventory of the commit). This job does not trust GitLab commit statuses (any Developer can post one under the same
+# name): it reads CircleCI's API with a read-only token and passes only when the newest CircleCI pipeline for this exact checked-out
+# commit has kawalys-heavy and app-e2e-complete in success. Failed, cancelled, missing, stale (other commit), unreachable or still
+# running at the deadline all fail the job and therefore `gate`. Fallback: KAWALYS_HEAVY_EXECUTOR=native (or unset) runs app-e2e.yml.
+#
+# Needs (project CI/CD variables, set by the owner): CIRCLECI_VERIFIER_TOKEN (CircleCI Viewer-only bot token; masked and hidden,
+# not protected because feature branches are not protected: owner decision 2026-12-03; environment scope `circleci-verify`, so
+# only this job receives it, not dependency install scripts or scanners in other jobs) and CIRCLECI_ORG_ID (public org UUID).
+# The CircleCI project id is fixed below. CircleCI write access (trigger, rerun) stays owner-only: it is gate-equivalent.
+#
+# Merged-results pipelines and merge trains test a merge commit GitLab never pushes, so CircleCI cannot build it: the job stops
+# at once instead of timing out (the project uses plain merge request pipelines; enabling those needs a different design).
+#
+# Cost: it waits in `delayed` state (no runner, no compute minutes) for the first 10 minutes of the CircleCI run (about 17 min),
+# then polls every 30 s on the small runner.
+app-e2e-circleci-verify:
+  image: alpine:3.22
+  timeout: 60 minutes
+  allow_failure: false
+  environment:
+    name: circleci-verify # scopes CIRCLECI_VERIFIER_TOKEN to this job; access only, no deployment is recorded
+    action: access
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      when: delayed
+      start_in: 10 minutes
+      interruptible: true
+    - when: delayed
+      start_in: 10 minutes
+      interruptible: false
+  variables:
+    GIT_DEPTH: "1"
+    CIRCLECI_PROJECT_ID: 23bc7dca-d089-4cae-8391-07b636071cd4
+    VERIFY_TIMEOUT: "2700" # 45 min after the job starts: the CircleCI run takes about 17 min
+    VERIFY_INTERVAL: "30"
+  script:
+    # verify.sh's test hooks (VERIFY_SHA, CIRCLECI_API) must never come from a project, group or pipeline variable here.
+    - unset VERIFY_SHA CIRCLECI_API
+    - |
+      case "${PARENT_MR_EVENT_TYPE:-}" in merged_result | merge_train)
+        echo "[FAIL] $PARENT_MR_EVENT_TYPE pipelines test a merge commit CircleCI never builds; use KAWALYS_HEAVY_EXECUTOR=native"; exit 1 ;;
+      esac
+    - apk add --no-cache curl jq git >/dev/null
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - sh .gitlab/ci/circleci/verify.sh "circleci/${CIRCLECI_ORG_ID:-}/$CIRCLECI_PROJECT_ID" "${PARENT_SOURCE_BRANCH:-}" kawalys-heavy app-e2e-complete

@@ -1,0 +1,133 @@
+# Kawalys heavy test executor (BACK-221; owner decision 2026-12-03: GitLab orchestrates and decides, CircleCI runs the heavy and
+# frequent suites to preserve GitLab compute minutes, Depot builds images).
+#
+# Started by CircleCI's GitLab push trigger on every branch. CircleCI decides nothing: GitLab's job app-e2e-circleci-verify
+# (.gitlab/ci/jobs/app-e2e-circleci.yml, active when KAWALYS_HEAVY_EXECUTOR=circleci) reads this workflow's result for the exact
+# commit from CircleCI's API and is the suite's one mandatory executor inside GitLab's `gate`. With the switch off, GitLab runs the
+# same suite natively (.gitlab/ci/jobs/app-e2e.yml) and this result is advisory.
+#
+# Same workload as the native suite: node:22.22-bookworm, npm-ci.sh, lockfile-pinned Playwright, `playwright install --with-deps`,
+# 1 worker and unchanged test timeouts (A2: 2 workers timed out on 4 vCPU), Chromium in 2 Playwright shards, WebKit in 5
+# duration-balanced shards (.gitlab/ci/e2e-split.mjs + e2e-timings/webkit.tsv, S1). Sizing from the A4 benchmark (run 14c8cc6a):
+# `large` (4 vCPU, 8 GB) used 1.8-3.0 cores on average and at most 1.5 GB, so CPU is the limit and memory has headroom; a
+# smaller class would be slower, a larger one idle at 1 worker. Coverage is enforced, not assumed: app-e2e-complete fails unless
+# every node of both projects reported and each JUnit total equals the Playwright inventory of this commit, with 0 failed.
+# This project holds no secrets and no contexts; nothing here needs one.
+version: 2.1
+
+executors:
+  node:
+    docker:
+      - image: node:22.22-bookworm
+
+commands:
+  exact-commit:
+    steps:
+      - run:
+          name: Exact commit (HEAD == CIRCLE_SHA1 == pipeline revision)
+          command: |
+            head="$(git rev-parse HEAD)"
+            echo "HEAD=$head CIRCLE_SHA1=$CIRCLE_SHA1 revision=<< pipeline.git.revision >> branch=${CIRCLE_BRANCH:-}"
+            [ "$head" = "$CIRCLE_SHA1" ] && [ "$head" = "<< pipeline.git.revision >>" ]
+  npm-ci:
+    steps:
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "app/package-lock.json" }}
+      - run:
+          name: npm ci (app)
+          command: cd app && bash ../.github/scripts/npm-ci.sh
+      - save_cache:
+          key: npm-v1-{{ checksum "app/package-lock.json" }}
+          paths:
+            - ~/.npm
+  browser-node:
+    parameters:
+      project:
+        type: string
+      split:
+        description: duration-balanced file split (S1) instead of Playwright's count-based --shard
+        type: boolean
+        default: false
+    steps:
+      - checkout
+      - exact-commit
+      - npm-ci
+      - run:
+          name: Install << parameters.project >> (lockfile-pinned Playwright)
+          command: cd app && ./node_modules/.bin/playwright install --with-deps << parameters.project >>
+      - run:
+          name: << parameters.project >> node
+          no_output_timeout: 40m
+          command: |
+            set -euo pipefail
+            cd app
+            shard=$((CIRCLE_NODE_INDEX + 1))
+            if [ "<< parameters.split >>" = true ]; then
+              node ../.gitlab/ci/e2e-split.mjs list --timings ../.gitlab/ci/e2e-timings/<< parameters.project >>.tsv --dir e2e --shard "$shard/$CIRCLE_NODE_TOTAL" > shard-files.txt
+              [ -s shard-files.txt ] || { echo "no spec files for node $shard/$CIRCLE_NODE_TOTAL"; exit 1; }
+              set -- $(cat shard-files.txt)
+            else
+              set -- --shard="$shard/$CIRCLE_NODE_TOTAL"
+            fi
+            # The JUnit report goes outside test-results/, which Playwright empties at start.
+            mkdir -p junit
+            PLAYWRIGHT_JUNIT_OUTPUT_FILE="junit/junit-<< parameters.project >>-$shard.xml" npm run e2e -- --project=<< parameters.project >> --reporter=list,junit "$@"
+      - store_test_results:
+          path: app/junit
+      - store_artifacts:
+          path: app/test-results
+      - persist_to_workspace:
+          root: app
+          paths:
+            - junit
+
+jobs:
+  app-e2e-chromium:
+    executor: node
+    resource_class: large
+    parallelism: 2
+    steps:
+      - browser-node:
+          project: chromium
+
+  app-e2e-webkit:
+    executor: node
+    resource_class: large
+    parallelism: 5
+    steps:
+      - browser-node:
+          project: webkit
+          split: true
+
+  app-e2e-complete:
+    executor: node
+    resource_class: medium
+    steps:
+      - checkout
+      - exact-commit
+      - npm-ci
+      - attach_workspace:
+          at: app
+      - run:
+          name: Completeness (inventory of this commit == summed JUnit per project, 0 failed)
+          command: |
+            set -euo pipefail
+            sh .circleci/test-count-assert.sh
+            cd app
+            for spec in chromium:2 webkit:5; do
+              project="${spec%%:*}" nodes="${spec#*:}"
+              total=$(./node_modules/.bin/playwright test --list --project="$project" | sed -n 's/^Total: \([0-9][0-9]*\) tests\? in .*/\1/p')
+              [ -n "$total" ] || { echo "[FAIL] no Playwright inventory for $project"; exit 1; }
+              node ../.circleci/count-assert.mjs "$project" "$total" "$nodes" junit
+            done
+
+workflows:
+  kawalys-heavy:
+    jobs:
+      - app-e2e-chromium
+      - app-e2e-webkit
+      - app-e2e-complete:
+          requires:
+            - app-e2e-chromium
+            - app-e2e-webkit

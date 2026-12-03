@@ -56,6 +56,18 @@ want_needs="$( { echo classify; echo depot-result; array_words "$GATE" JOBS | cu
 [[ "$gate_table" == "$gl_table" ]] || problem "ci-gate.sh JOBS [$gate_table] differs from PAIRS [$gl_table]"
 [[ "$gh_needs" == "$want_needs" ]] || problem "ci.yml gate needs [$gh_needs] differ from classify + depot-result + ci-gate.sh JOBS [$want_needs]"
 
+# 4b. ROUTED (flag:verifier fragment, KAWALYS_HEAVY_EXECUTOR=circleci): each routed flag is a suite, routed at most once, and
+# its fragment is not also a native fragment, so a suite always has exactly one mandatory executor.
+routed_pairs="$(array_words "$SELECT" ROUTED)"
+while IFS=: read -r flag file; do
+  [[ -n "$flag" ]] || continue
+  [[ " $gl_flags " == *" $flag "* ]] || problem "ROUTED flag $flag is not a suite in PAIRS"
+  [[ "$gl_pairs" != *":$file"* ]] || problem "ROUTED fragment $file is also a native fragment in PAIRS"
+  if [[ ! -f "$FRAGMENTS/$file" ]]; then problem "ROUTED flag $flag has no fragment $FRAGMENTS/$file"; continue; fi
+  grep -Eq "^${file%.yml}[a-z0-9-]*:" "$FRAGMENTS/$file" || problem "ROUTED fragment $file defines no job named like ${file%.yml}"
+done <<<"$routed_pairs"
+[[ -z "$(echo "$routed_pairs" | cut -d: -f1 | grep -v '^$' | sort | uniq -d)" ]] || problem "ROUTED lists a flag twice"
+
 # 5. PAIRS itself: no repeated flag, no repeated fragment
 [[ -z "$(echo "$gl_pairs" | cut -d: -f1 | sort | uniq -d)" ]] || problem "PAIRS lists a flag twice"
 [[ -z "$(echo "$gl_pairs" | cut -d: -f2 | sort | uniq -d)" ]] || problem "PAIRS lists a fragment twice"
@@ -71,7 +83,7 @@ done <<<"$gl_pairs"
 if [[ -d "$FRAGMENTS" ]]; then
   for f in "$FRAGMENTS"/*.yml; do
     b="$(basename "$f")"
-    [[ "$b" == noop.yml || "$gl_pairs" == *":$b"* ]] || problem "fragment $b is not in PAIRS (orphan, it would never run)"
+    [[ "$b" == noop.yml || "$gl_pairs" == *":$b"* || "$routed_pairs" == *":$b"* ]] || problem "fragment $b is not in PAIRS or ROUTED (orphan, it would never run)"
   done
 fi
 
