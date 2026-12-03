@@ -78,6 +78,7 @@ classify:
       bash .github/scripts/test-deploy-workflow.sh
       bash .gitlab/ci/check-ci-contract.sh
       bash .gitlab/ci/test-select-suites.sh
+      bash .gitlab/ci/test-e2e-split.sh
       bash .gitlab/ci/deploy/test-kawalys-release.sh
       sh .gitlab/ci/components/test-image-publish.sh
     # Event mapping, fail-closed validation of the classifier output and the child pipeline: .gitlab/ci/select-suites.sh.

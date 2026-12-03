@@ -1,0 +1,41 @@
+# Measured WebKit test time per spec file (seconds), from the JUnit reports of the full 5-shard runs on main
+# (child pipelines 3147220178 and 3143985578). Used only to balance shards: a stale or missing entry never drops a test.
+# Refresh when shard times drift apart: sum the testcase times per file from the webkit JUnit artifacts.
+a11y.spec.ts	355.725
+access.spec.ts	35.874
+agent-flight-deck.spec.ts	120.874
+agents.spec.ts	50.526
+arabic-copy.spec.ts	12.342
+bc-capture.spec.ts	0
+canonical-overlap.spec.ts	64.459
+capture.spec.ts	0
+convergence.spec.ts	163.483
+correlation.spec.ts	21.446
+css-isolation.spec.ts	52
+decisions.spec.ts	193.287
+deployments.spec.ts	27.48
+evidence.spec.ts	129.528
+flow.spec.ts	332.283
+home.spec.ts	66.079
+investigation-integration.spec.ts	108.398
+investigation.spec.ts	108.451
+leaks.spec.ts	6.733
+lens-interactions.spec.ts	187.932
+lens-nondisclosure.spec.ts	215.38
+lens-parity.spec.ts	133.786
+mission-map.spec.ts	303.564
+mission-replay.spec.ts	186.288
+nondisclosure.spec.ts	149.206
+portfolio.spec.ts	89.284
+project-flow.spec.ts	93.451
+project.spec.ts	147.697
+reflow-focus.spec.ts	87.503
+review-room.spec.ts	47.81
+review-sim.spec.ts	21.526
+review-webgl.spec.ts	43.912
+scroll-regions.spec.ts	11.229
+shadow.spec.ts	29.495
+sign-in-fixture.spec.ts	1.282
+source-observatory.spec.ts	262.303
+sources.spec.ts	56.125
+verdict-evidence.spec.ts	30.553
