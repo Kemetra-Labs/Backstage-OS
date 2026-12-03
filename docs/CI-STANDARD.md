@@ -44,9 +44,14 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
    CircleCI and holds no CircleCI write credential. The one credential is `CIRCLECI_VERIFIER_TOKEN`: a Viewer-only bot in this org
    only, masked and hidden, environment scope `circleci-verify`. That environment is protected with owner-only "Allowed to deploy",
    and the verifier is a deployment job in it, so a pipeline started by anyone else cannot run it and never receives the token,
-   on any branch. Before activation, prove with a negative test that a job declaring the same environment with
-   `action: access` (or `prepare`/`verify`) does not receive the token when run by a user outside "Allowed to deploy"; if it
-   does, do not activate. CircleCI write access (trigger, rerun) stays owner-only.
+   on any branch. CircleCI write access (trigger, rerun) stays owner-only.
+   **Accepted temporary risk (owner decision 2026-12-03, solo-developer trust model):** whether a job declaring the same
+   environment with `action: access`, `prepare`, `verify` or `stop` also gets the token when run by a user outside "Allowed to
+   deploy" is not verified (GitLab issues 300784 and 390025 suggest it may). Today the project has a single human owner, so no
+   such user exists; the exposure is limited to a Viewer-only, org-scoped, revocable token. **Before any developer is onboarded or
+   access is widened**, run the isolation test: a dummy `KAWALYS_CANARY` variable scoped to `circleci-verify`, branch
+   `canary/protected-env-check` (web pipelines only; each job prints only PRESENT or ABSENT), a positive run by the owner, then a
+   run and job retries by a Developer account. Any PRESENT for the Developer blocks the onboarding until it is fixed.
 5. **Limits.** Merged-results pipelines and merge trains test a merge commit CircleCI never builds; the verifier refuses them (use
    `native`). Routing another suite means a `ROUTED` entry, its own CircleCI workflow and completeness check, and the same evidence:
    identical test count, and failed, missing and stale results each blocking the merge.
