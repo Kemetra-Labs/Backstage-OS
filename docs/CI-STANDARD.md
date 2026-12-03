@@ -41,8 +41,9 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
    carries a skip/fixme reason approved for its spec file in `heavy-suite.json` `allowed_skips`. A skip without a reason (a crashed
    or interrupted node) or with an unapproved reason fails it.
 4. **Official integrations first, least privilege.** CircleCI starts from its own GitLab push trigger; GitLab launches nothing in
-   CircleCI and holds no CircleCI write credential. The one credential is `CIRCLECI_VERIFIER_TOKEN`: a Viewer-only bot in this org
-   only, masked and hidden, environment scope `circleci-verify`. That environment is protected with owner-only "Allowed to deploy",
+   CircleCI and holds no CircleCI write credential. The one credential is `CIRCLECI_VERIFIER_TOKEN`: a read-only scoped CircleCI API
+   token of the owner's account (solo-developer model; a Viewer-only bot replaces it when access widens), masked and hidden,
+   environment scope `circleci-verify`. That environment is protected with owner-only "Allowed to deploy",
    and the verifier is a deployment job in it, so a pipeline started by anyone else cannot run it and never receives the token,
    on any branch. CircleCI write access (trigger, rerun) stays owner-only.
    **Accepted temporary risk (owner decision 2026-12-03, solo-developer trust model):** whether a job declaring the same
