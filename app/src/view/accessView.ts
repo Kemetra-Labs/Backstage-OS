@@ -9,6 +9,7 @@
 // persona gets the same restricted answer with no number in it, so no count of hidden entries can leak.
 import { freshnessOf } from '../contract/rules';
 import type { Persona, Provider, SourceAuthority } from '../contract/types';
+import { rowTrust } from './liveSourceStrip';
 import type { Triad } from './world';
 
 export const READ_VIAS = ['list', 'get', 'decisions', 'investigation', 'portfolio', 'search'] as const;
@@ -211,4 +212,17 @@ export function parseReadScope(body: unknown, now: Date): ReadScopeView {
 export function accessViewFor(persona: Persona, log: unknown, scope: unknown, now: Date): AccessView {
   if (persona !== 'owner') return { kind: 'restricted' };
   return { kind: 'owner', scope: parseReadScope(scope, now), log: log === null ? null : parseAccessLog(log) };
+}
+
+/**
+ * LI-A06 (BACK-132): a GitHub grant's latest read in the LI-A04 trust words, through the live strip's own rule (rowTrust) applied
+ * to the row's triad, which follows the Portfolio's authority rule: so Access never names one read differently from the strip and
+ * the Portfolio. A failed read (any state but ok, other than never read) is unavailable; the route carries no failure reason, so a
+ * refused read (denied) is "Read failed" and any other failure says no more than Unknown, never a guessed word.
+ * null for a revoked grant (no read to name) and for any other provider, which the strip does not read (it says "Not connected").
+ */
+export function scopeTrust(r: Pick<ScopeRow, 'provider' | 'state' | 'triad'>): ReturnType<typeof rowTrust> | null {
+  if (r.provider !== 'github' || r.state === null || r.triad === null) return null;
+  if (r.triad.connectivity === 'unavailable') return rowTrust({ status: 'unavailable', failure: r.state === 'denied' ? 'denied' : null });
+  return rowTrust({ status: r.triad.freshness, failure: null });
 }

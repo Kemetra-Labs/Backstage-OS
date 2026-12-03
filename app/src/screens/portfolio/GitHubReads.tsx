@@ -7,14 +7,16 @@ import { useLiveRead } from '../../app/useLiveRead';
 import { Text } from '../../components/Text';
 import type { CountView } from '../../contract/rules';
 import { hostCopy } from '../../i18n/host';
-import { githubReadViewFor, type GitHubSourceRow } from '../../view/githubReadView';
+import { githubReadViewFor } from '../../view/githubReadView';
 import { LIVE, readPortfolio, reviewSearchFor } from '../../live/reads';
 import { hrefFor } from '../../nav/routes';
+import { SourceStatusLine } from '../review/reviewMeta';
 
 /**
  * The latest GitHub read of each connected repository (BACK-57), from GET /portfolio: the committed synthetic fixture by
  * default, marked as demo data; in live mode (BACK-51 P1) the server's answer, marked as read from the server.
  * Read states only (current, stale, not read yet, unknown, unavailable): never a health word. No links.
+ * LI-A06 (BACK-132): in live mode each row is worded with the live strip's trust state (shared SourceStatusLine).
  * BACK-62: an empty or unreadable answer is said in words (StateBlock), never a blank panel and never healthy.
  * A live read that fails, or is still loading, is said in words too (LiveState).
  * LI-A01 (BACK-120): in live mode, each project the server returned also gets its own link to the Code Review Room
@@ -35,14 +37,6 @@ export function GitHubReads() {
   );
 
   const count = (c: CountView) => (c.kind === 'notRead' ? notRead : c.kind === 'atLeast' ? <Text s={g.atLeast(c.value)} /> : <bdi dir="ltr">{c.value}</bdi>);
-
-  const status = (s: GitHubSourceRow) => (
-    <>
-      <span className="pf-gh-status" data-read={s.status}>{g.status[s.status]}</span>
-      {s.failure && <span className="pf-gh-failure"> · <Text s={g.failure[s.failure]} /></span>}
-      {s.ageMinutes !== null && <span className="pf-gh-age"> · <Text s={g.age(s.ageMinutes)} /></span>}
-    </>
-  );
 
   const roomLinks = LIVE && v?.state === 'ok'
     ? v.projects.flatMap((p) => {
@@ -77,7 +71,7 @@ export function GitHubReads() {
                   {p.sources.map((s) => (
                     <li key={s.id} data-testid={`github-source-${s.id}`} data-read={s.status}>
                       <bdi dir="ltr" className="pf-gh-ref">{s.externalRef}</bdi>
-                      <span className="pf-gh-state">{status(s)}</span>
+                      <span className="pf-gh-state"><SourceStatusLine row={s} github={g} /></span>
                       <dl className="kv pf-gh-counts">
                         <dt>{g.pullRequests}</dt>
                         <dd data-count="pullRequests">{count(s.pullRequests)}</dd>
