@@ -23,10 +23,14 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 1. **GitLab decides.** A change merges only when GitLab's merge check passes: the `gate` job green and every reported status
    green. External platforms report into GitLab; they never decide alone.
 2. **One mandatory executor per suite, chosen by a switch.** Owner decision 2026-12-03 (BACK-221): GitLab orchestrates and decides,
-   CircleCI runs the heavy and frequent suites to preserve GitLab compute minutes, Depot builds images. The project CI/CD variable
-   `KAWALYS_HEAVY_EXECUTOR` (`native` by default, or `circleci`) picks the executor of the suites in `ROUTED`
-   (`select-suites.sh`): with `circleci` the suite's verifier fragment replaces its native jobs, never both. Unset or `native` is
-   the fallback; any other value stops the pipeline.
+   CircleCI runs the heavy and frequent suites to preserve GitLab compute minutes, Depot builds images. The committed file
+   `.circleci/heavy-suite.json` (`executor`: `native` by default, or `circleci`) picks the executor of the suites in `ROUTED`
+   (`select-suites.sh`): with `circleci` the suite's verifier fragment replaces its native jobs, never both. Activation is a
+   reviewed one-word change to that file. The CI/CD variable `KAWALYS_HEAVY_EXECUTOR=native` is the emergency fallback; it can only
+   lower the executor, and any other value stops the pipeline. CircleCI reads the same file and runs the same Smart CI classifier
+   in a setup job (`.circleci/select.mjs`), so it starts the suite only for the commits GitLab waits on: no duplicate of a native
+   run, no run for a change that does not need the suite. The same file sets the CircleCI sizing (resource class, workers, nodes;
+   validated, with the proven A4 values as defaults).
 3. **GitLab verifies; it never trusts a status.** The verifier job (`app-e2e-circleci-verify`, `.gitlab/ci/circleci/verify.sh`)
    reads CircleCI's API and passes only when the newest push-triggered CircleCI pipeline for the exact checked-out commit and
    branch has workflow `kawalys-heavy` and job `app-e2e-complete` in success. Failed, cancelled, errored, missing, stale (other
