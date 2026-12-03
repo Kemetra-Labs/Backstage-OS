@@ -30,11 +30,19 @@ const isProvider = (v: string | undefined): v is Provider => v !== undefined && 
 const isMapScope = (v: string | undefined): v is MapScope => v !== undefined && (MAP_SCOPES as readonly string[]).includes(v);
 
 const ID = /^[A-Za-z0-9._-]{1,64}$/;
+/** The one id shape for path segments and query values (also the view context, nav/context.ts). */
+export const isId = (v: string): boolean => ID.test(v);
+
+/** The search part of a hash ("#/evidence/E-1?from=X" gives from=X), or an empty one. */
+export function searchOf(hash: string): URLSearchParams {
+  const q = hash.indexOf('?');
+  return new URLSearchParams(q === -1 ? '' : hash.slice(q + 1));
+}
 
 function decode(part: string): string | null {
   try {
     const v = decodeURIComponent(part);
-    return ID.test(v) ? v : null;
+    return isId(v) ? v : null;
   } catch {
     return null;
   }
@@ -45,7 +53,7 @@ export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, '');
   const q = raw.indexOf('?');
   const path = q === -1 ? raw : raw.slice(0, q);
-  const query = new URLSearchParams(q === -1 ? '' : raw.slice(q + 1));
+  const query = searchOf(raw);
   const rawParts = path.split('/').filter(Boolean);
   const parts = rawParts.map(decode);
   const notFound: Route = { name: 'notFound', path: `/${rawParts.join('/')}` };
