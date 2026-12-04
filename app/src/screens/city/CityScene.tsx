@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import { Text } from '../../components/Text';
 import type { CityCopy } from '../../i18n/screens/city';
-import { BASE, FLOOR, ROOF, heightFor, layoutCityScene } from '../../view/cityScene';
+import { BASE, FLOOR, LANTERN, ROOF, heightFor, layoutCityScene } from '../../view/cityScene';
 import type { CityBuilding, CityView } from '../../view/cityView';
 import { SceneBoundary } from '../review/WebglHostShell';
 import { hasWebGL2 } from '../review/webgl/capabilities';
@@ -22,17 +22,28 @@ interface Props {
 
 /** The Inspector's elevation drawing: one band per known part, so its height is the count of floors and nothing else. */
 function Elevation({ floors, label }: { readonly floors: number; readonly label: string }) {
-  const k = 22;
-  const w = 64;
+  const k = 30;
+  const w = 150;
   const total = heightFor(floors) * k;
+  const base = total + 4 - BASE * k;
+  const top = base - floors * FLOOR * k;
   return (
-    <svg className="city-elev" viewBox={`0 0 ${w + 16} ${total + 8}`} width={w + 16} height={total + 8} role="img" aria-label={label} data-testid="city-elevation" data-floors={floors}>
-      <rect className="city-elev-base" x="8" y={total + 4 - BASE * k} width={w} height={BASE * k} />
-      {Array.from({ length: floors }, (_, i) => (
-        <rect key={i} className="city-elev-floor" x="8" y={total + 4 - (BASE + (i + 1) * FLOOR) * k} width={w} height={FLOOR * k - 2} />
-      ))}
-      <rect className="city-elev-roof" x="4" y={total + 4 - (BASE + floors * FLOOR + ROOF) * k} width={w + 8} height={ROOF * k} />
-      <rect className="city-elev-lantern" x={8 + w / 2 - 6} y="4" width="12" height={(heightFor(floors) - (BASE + floors * FLOOR + ROOF)) * k} />
+    <svg className="city-elev" viewBox={`0 0 ${w + 60} ${total + 12}`} width={w + 60} height={total + 12} role="img" aria-label={label} data-testid="city-elevation" data-floors={floors}>
+      <line className="city-elev-ground" x1="0" x2={w + 60} y1={total + 4} y2={total + 4} />
+      <rect className="city-elev-base" x="22" y={base} width={w + 16} height={BASE * k} />
+      {Array.from({ length: floors }, (_, i) => {
+        const y = base - (i + 1) * FLOOR * k;
+        return (
+          <g key={i}>
+            <rect className="city-elev-floor" x="38" y={y + 2} width={w - 16} height={FLOOR * k - 2} />
+            {[0.25, 0.5, 0.75].map((t) => <line key={t} className="city-elev-mullion" x1={38 + t * (w - 16)} x2={38 + t * (w - 16)} y1={y + 2} y2={y + FLOOR * k} />)}
+          </g>
+        );
+      })}
+      {floors > 0 && <><rect className="city-elev-col" x="32" y={top} width="4" height={floors * FLOOR * k} /><rect className="city-elev-col" x={w + 2} y={top} width="4" height={floors * FLOOR * k} /></>}
+      <rect className="city-elev-roof" x="14" y={top - ROOF * k} width={w + 32} height={ROOF * k} />
+      <rect className="city-elev-lantern" x={30 + w / 2 - 18} y={top - ROOF * k - LANTERN * k * 0.7} width="36" height={LANTERN * k * 0.7} />
+      {floors > 0 && <text className="city-elev-count" x={w + 44} y={top + (floors * FLOOR * k) / 2 + 4}>{floors}</text>}
     </svg>
   );
 }
@@ -42,15 +53,14 @@ function Inspector({ b, copy, links }: { readonly b: CityBuilding | null; readon
   const refs = b ? [...new Set(b.floors.flatMap((f) => f.repositories.map((r) => r.externalRef)))] : [];
   return (
     <aside className="city-inspector" aria-label={sc.title} data-testid="city-inspector" data-selected={b?.id ?? ''}>
-      <h2>{sc.title}</h2>
+      <h2 className="city-inspector-eyebrow">{sc.title}</h2>
       {b === null ? (
         <p className="note" data-testid="city-inspector-none">{sc.none}</p>
       ) : (
         <>
+          <p className="city-inspector-name" data-testid="city-inspector-name"><bdi dir="ltr">{b.name}</bdi></p>
           <Elevation floors={b.floors.length} label={sc.elevation} />
           <dl className="kv city-inspector-rows">
-            <dt>{sc.identity}</dt>
-            <dd data-testid="city-inspector-name"><bdi dir="ltr">{b.name}</bdi></dd>
             <dt>{sc.parts}</dt>
             <dd>
               {b.floors.length === 0 ? (
@@ -107,7 +117,7 @@ export function CityScene({ city, copy, selectedId, onSelect, links }: Props) {
   if (lost) return note('context-lost');
   return (
     <SceneBoundary fallback={note('error')}>
-      <div className="grid-main-side city-scene" data-testid="city-scene" data-renderer="webgl2">
+      <div className="city-scene" data-testid="city-scene" data-renderer="webgl2">
         <div className="city-scene-main">
           <Suspense fallback={<p className="note city-scene-note" role="status" data-testid="city-scene-loading">{sc.loading}</p>}>
             <CityWebglCanvas city={city} layout={layout} copy={copy} selectedId={selectedId} onSelect={onSelect} onContextLost={onContextLost} onUnsupported={onUnsupported} />

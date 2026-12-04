@@ -53,3 +53,45 @@
 .city-elev-floor { fill: transparent; }
 .city-elev-roof { fill: var(--sem-v1-ground); }
 .city-building[aria-current="true"] { border-inline-start: 3px solid var(--sem-v1-selection); padding-inline-start: 10px; }
+
+/* ---- 2b visual refinement (BACK-230): one framed scene, leader-line labels, the Inspector in the scene materials ---- */
+.panel.city-panel { padding: 0; border: 0; background: transparent; gap: 14px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.panel.city-panel > * { grid-column: 1 / -1; }
+.panel.city-panel > .panel-head { grid-column: 2; grid-row: 1; }
+.panel.city-panel > .city-toolbar { grid-column: 1; grid-row: 1; }
+.panel.city-panel > .panel-head > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.panel.city-panel .demo { font-size: 12px; }
+@media (max-width: 559px) { .panel.city-panel > .panel-head { grid-column: 1 / -1; grid-row: 1; } .panel.city-panel > .city-toolbar { grid-column: 1 / -1; grid-row: 2; } }
+.city-scene { display: grid; gap: 0; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--sem-v1-line); border-radius: var(--r-lg); background: var(--sem-v1-ground); overflow: hidden; }
+@media (min-width: 1100px) { .city-scene { grid-template-columns: minmax(0, 1fr) 340px; } }
+.city-scene-main { gap: 0; }
+.city-stage { border: 0; border-radius: 0; height: clamp(340px, 100vw, 420px); background: radial-gradient(90% 80% at 35% 20%, #1D2D39 0%, var(--sem-v1-ground) 70%); }
+@media (min-width: 760px) { .city-stage { height: clamp(460px, 64vh, 760px); } }
+.city-scene-main > .city-legend { padding: 12px 18px 4px; border-top: 1px solid var(--sem-v1-line); }
+.city-scene-main > .note { margin: 0; padding: 4px 18px 14px; font-size: 13px; color: var(--sem-v1-ink-muted); }
+.city-leaders { position: absolute; inset: 0; pointer-events: none; }
+.city-leaders line { stroke: var(--sem-v1-control-border); stroke-width: 1; }
+.city-leaders circle { fill: var(--sem-v1-control-border); }
+.city-leaders g[data-selected="true"] line { stroke: var(--sem-v1-selection); }
+.city-leaders g[data-selected="true"] circle { fill: var(--sem-v1-selection); }
+.city-label { transform: none; min-height: 44px; max-width: 190px; padding: 6px 11px; background: color-mix(in srgb, var(--sem-v1-ground) 88%, transparent); font-size: 13px; }
+.city-label-name { font-size: 14px; }
+.city-label[data-compact="true"] { max-width: 120px; padding: 5px 8px; }
+.city-label[data-compact="true"] .city-label-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.city-inspector { align-content: start; gap: 14px; padding: 22px 22px 24px; border: 0; border-radius: 0; border-top: 1px solid var(--sem-v1-line); background: var(--sem-v1-surface); }
+@media (min-width: 1100px) { .city-inspector { border-top: 0; border-inline-start: 1px solid var(--sem-v1-line); } }
+.city-inspector h2.city-inspector-eyebrow { font-size: 13px; font-weight: 500; color: var(--sem-v1-ink-muted); }
+.city-inspector-name { margin: -8px 0 0; font-size: 24px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.city-elev { padding: 14px 10px 10px; border: 1px solid var(--sem-v1-line); border-radius: var(--r-md); background: var(--sem-v1-ground); max-width: calc(100% - 22px); height: auto; }
+.city-elev rect { stroke: none; }
+.city-elev-ground { stroke: var(--sem-v1-control-border); }
+.city-elev-base { fill: var(--w03-limestone); }
+.city-elev-floor { fill: #3E5868; }
+.city-elev-mullion { stroke: #5C7587; }
+.city-elev-col { fill: #5C7587; }
+.city-elev-roof { fill: #46606F; }
+.city-elev-lantern { fill: #5C7587; }
+.city-elev-count { fill: var(--sem-v1-ink-muted); font-size: 12px; }
+.city-inspector-rows a { color: var(--sem-v1-ink); text-decoration-color: var(--sem-v1-control-border); text-underline-offset: 3px; }
+.city-inspector-rows a:hover { text-decoration-color: var(--sem-v1-selection); }
+.city-glyph-building { background: linear-gradient(var(--sem-v1-ground) 0 35%, #7FA6B3 35% 75%, var(--w03-limestone) 75%); }

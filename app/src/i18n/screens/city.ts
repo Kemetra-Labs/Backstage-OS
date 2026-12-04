@@ -15,6 +15,7 @@ export interface CityCopy {
   readonly repository: { readonly label: string; readonly whole: string; readonly path: string };
   readonly linkedSources: string;
   readonly noFloors: string;
+  readonly noFloorsShort: string;
   readonly bridges: { readonly title: string; readonly between: (a: string, b: string) => string; readonly evidence: string; readonly none: string };
   readonly unknown: {
     readonly title: string;
@@ -69,6 +70,7 @@ const en: CityCopy = {
   repository: { label: 'Repository', whole: 'Whole repository', path: 'Path' },
   linkedSources: 'Linked sources',
   noFloors: 'No floor is recorded for this building.',
+  noFloorsShort: 'No known part',
   bridges: {
     title: 'Bridges',
     between: (a, b) => `{${a}} and {${b}}`,
@@ -146,6 +148,7 @@ const ar: CityCopy = {
   repository: { label: 'المستودع', whole: 'المستودع كاملاً', path: 'المسار' },
   linkedSources: 'مصادر مرتبطة',
   noFloors: 'لا يوجد طابق مسجل لهذا المبنى.',
+  noFloorsShort: 'لا جزء معروف',
   bridges: {
     title: 'الجسور',
     between: (a, b) => `{${a}} و{${b}}`,
