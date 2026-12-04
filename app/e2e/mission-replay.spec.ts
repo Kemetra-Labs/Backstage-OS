@@ -182,7 +182,13 @@ test('Replay: nothing here acts on anything, and nothing says live', async ({ pa
     const labels = await lens(page).locator('button, a').evaluateAll((els) => els.map((e) => ((e.getAttribute('aria-label') ?? e.textContent) ?? '').trim()).filter(Boolean));
     // Play, previous, next and restart move a view cursor over fixed events; they do not act on anything.
     for (const l of labels) expect(isForbiddenControlLabel(l), l).toBe(false);
-    expect(await page.evaluate(() => /\blive\b/i.test(document.querySelector('main')!.innerText.replace(/not live/gi, '')))).toBe(false);
+    // Same strictness as before; a failure now shows the text around the matched word (BACK-230 2b: one webkit flake was unreadable).
+    const around = await page.evaluate(() => {
+      const text = document.querySelector('main')!.innerText.replace(/not live/gi, '');
+      const m = /\blive\b/i.exec(text);
+      return m ? text.slice(Math.max(0, m.index - 60), m.index + 60) : null;
+    });
+    expect(around, `${persona}: text around the word live`).toBeNull();
   }
 });
 
