@@ -129,8 +129,9 @@ function MainApp() {
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    document.title = `Kawalys · ${title}`;
-  }, [lang, title]);
+    // The anatomy page names its building in the title itself (screens/Anatomy.tsx).
+    if (route.name !== 'anatomy') document.title = `Kawalys · ${title}`;
+  }, [lang, title, route.name]);
 
   const value = useMemo<AppState>(
     () => ({ persona, lang, copy, shell, route, carry, viewContext, world, investigation, setPersona, setLang }),
