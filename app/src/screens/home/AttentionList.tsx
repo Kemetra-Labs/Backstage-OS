@@ -2,7 +2,6 @@ import { useApp } from '../../app/AppContext';
 import { LP } from '../../components/L';
 import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
-import { hrefFor } from '../../nav/routes';
 import type { HomeAttention } from '../../view/homeView';
 import { EvidenceChips } from './EvidenceChips';
 import { hostCopy } from '../../i18n/host';
