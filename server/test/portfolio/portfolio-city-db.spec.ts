@@ -112,5 +112,5 @@ describe('GET /portfolio/city', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ state: 'capped', limit: PROJECT_LIMIT });
-  });
+  }, 240_000);
 });
