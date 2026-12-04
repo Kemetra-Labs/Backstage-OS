@@ -15,6 +15,7 @@
 #          runs a suite only when GitLab waits for it. circleci writes the suite's verifier fragment instead of its native
 #          fragment, never both. KAWALYS_HEAVY_EXECUTOR=native (a CI/CD variable) is the emergency fallback to native execution;
 #          it can only lower the executor to native. Any other value, or an unreadable executor, stops.
+#          KAWALYS_AUTO_FALLBACK (on | off, default on): see below.
 # Out:     $OUT_DIR/classifier.out, $OUT_DIR/child-pipeline.yml, and a "Selected / Skipped" summary on stdout.
 # Tests:   .gitlab/ci/test-select-suites.sh
 set -uo pipefail
@@ -45,6 +46,13 @@ case "${KAWALYS_HEAVY_EXECUTOR:-}" in
   "") ;;
   native) HEAVY_EXECUTOR=native ;; # emergency fallback; CircleCI may still run for this commit, but nothing waits for it
   *) die "KAWALYS_HEAVY_EXECUTOR is '$KAWALYS_HEAVY_EXECUTOR': it can only be native (activation is the committed $HEAVY_CONFIG)" ;;
+esac
+# Automatic executor fallback of a routed suite (docs/CI-STANDARD.md section 2a): on by default; KAWALYS_AUTO_FALLBACK=off (a CI/CD
+# or pipeline variable) turns it off, so a CircleCI infrastructure failure fails closed. Validated here, written into the child
+# pipeline as PARENT_AUTO_FALLBACK (the verifier reads it), so a pipeline variable reaches the child without trigger forwarding.
+case "${KAWALYS_AUTO_FALLBACK:-on}" in
+  on | off) AUTO_FALLBACK="${KAWALYS_AUTO_FALLBACK:-on}" ;;
+  *) die "KAWALYS_AUTO_FALLBACK is '$KAWALYS_AUTO_FALLBACK': it can only be on or off" ;;
 esac
 # fragment_for <flag> <native fragment>: the routed fragment when the executor is circleci and the flag is routed, else the native one
 fragment_for() {
@@ -100,6 +108,8 @@ done
   done
   # A child pipeline needs at least one job.
   [[ "${#selected[@]}" -gt 0 ]] || echo "  - local: .gitlab/ci/jobs/noop.yml"
+  echo "variables:"
+  echo "  PARENT_AUTO_FALLBACK: '$AUTO_FALLBACK'" # quoted: YAML 1.1 reads a bare on/off as a boolean
 } >"$OUT_DIR/child-pipeline.yml"
 
 [[ "$(grep -c '^  - local:' "$OUT_DIR/child-pipeline.yml")" -eq "$(( ${#selected[@]} > 0 ? ${#selected[@]} : 1 ))" ]] \
@@ -109,3 +119,4 @@ cat "$OUT_DIR/child-pipeline.yml"
 echo "Selected (${mode}): ${selected[*]:-none}"
 echo "Skipped: ${skipped[*]:-none}"
 echo "Heavy executor: $HEAVY_EXECUTOR"
+echo "Automatic executor fallback: $AUTO_FALLBACK"
