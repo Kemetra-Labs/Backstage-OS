@@ -9,7 +9,7 @@ import type { Route } from '../nav/routes';
 
 export type DemoScope = 'banner' | 'mixed' | 'live';
 
-const LIVE_SCREENS: ReadonlySet<Route['name']> = new Set(['access', 'shadow', 'review', 'notFound']);
+const LIVE_SCREENS: ReadonlySet<Route['name']> = new Set(['access', 'shadow', 'review', 'city', 'notFound']);
 
 /**
  * `roomId` is the id of the one case that has the full Investigation Room (its live server-records panel sits beside the fixture

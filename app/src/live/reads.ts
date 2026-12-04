@@ -59,6 +59,13 @@ export async function readPortfolio(signal?: AbortSignal, fetcher?: Fetcher): Pr
   return { status: 'ok', body: r.body };
 }
 
+/** BACK-230 item 2a: GET /portfolio/city, the reader's city (or capped, or unavailable). null when aborted: the caller sets no state. */
+export async function readCity(signal?: AbortSignal, fetcher?: Fetcher): Promise<LiveRead<unknown> | null> {
+  const r = await apiRequest('/api/portfolio/city', { signal, fetcher });
+  if (!r.ok) return r.aborted ? null : { status: 'failed', failure: r.failure };
+  return { status: 'ok', body: r.body };
+}
+
 type Pick = { readonly id: string } | { readonly failure: LiveFailure } | null;
 
 /**
