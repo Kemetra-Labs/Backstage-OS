@@ -61,7 +61,7 @@ function Inspector({ b, copy, links }: { readonly b: CityBuilding | null; readon
           <p className="city-inspector-name" data-testid="city-inspector-name"><bdi dir="ltr">{b.name}</bdi></p>
           {(() => {
             const own = links?.building?.(b) ?? null;
-            return own ? <p className="city-open"><a href={own.href} data-testid="city-inspector-open">{own.label}</a></p> : null;
+            return own ? <p className="city-open"><a href={own.href} aria-label={`${own.label}: ${b.name}`} data-testid="city-inspector-open">{own.label}</a></p> : null;
           })()}
           <Elevation floors={b.floors.length} label={sc.elevation} />
           <dl className="kv city-inspector-rows">

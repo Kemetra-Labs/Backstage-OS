@@ -49,6 +49,7 @@ test('the city opens a building, the page marks the Living City current, and the
   await openRoute(page, '/city', { lang: 'en', persona: 'owner' });
   const open = page.getByTestId(`city-open-${product.id}`);
   await expect(open).toHaveAttribute('href', new RegExp(`#/city/${product.id}$`));
+  await expect(open).toHaveAttribute('aria-label', `Open anatomy: ${product.name}`);
   await open.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('anatomy-body')).toBeVisible();

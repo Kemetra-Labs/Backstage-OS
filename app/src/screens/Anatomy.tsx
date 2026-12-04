@@ -36,7 +36,6 @@ export function Anatomy({ productId }: { readonly productId: string }) {
     { label: shell.nav.city, href: cityHref },
     view ? { label: `{${view.building.name}}` } : { label: `{${productId}}` },
   ];
-  const nameOf = new Map(city?.state === 'ok' ? city.buildings.map((b) => [b.id, b.name] as const) : []);
 
   return (
     <>
@@ -116,7 +115,7 @@ export function Anatomy({ productId }: { readonly productId: string }) {
                 <ul className="city-bridges">
                   {view.bridges.map((x) => (
                     <li key={x.other.id} className="city-bridge" data-fact={`bridge:${x.bridge.productIds[0]}|${x.bridge.productIds[1]}:${x.sourceIds.join(',')}`}>
-                      <a href={carry({ name: 'anatomy', productId: x.other.id })}><Text s={a.bridges.to(nameOf.get(x.other.id) ?? '')} /></a>
+                      <a href={carry({ name: 'anatomy', productId: x.other.id })}><Text s={a.bridges.to(x.other.name)} /></a>
                       <span className="note"> {c.bridges.evidence}: {x.sourceIds.map((s, i) => <span key={s}>{i > 0 ? ', ' : ''}<Ref v={view.refOf.get(s) ?? ''} /></span>)}</span>
                     </li>
                   ))}

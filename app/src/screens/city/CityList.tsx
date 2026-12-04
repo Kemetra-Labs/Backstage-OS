@@ -59,7 +59,7 @@ export function CityList({ city, copy, links, selectedId = null }: Props) {
                 <h3><bdi dir="ltr">{b.name}</bdi></h3>
                 {(() => {
                   const own = links?.building?.(b) ?? null;
-                  return own ? <p className="city-open"><a href={own.href} data-testid={`city-open-${b.id}`}>{own.label}</a></p> : null;
+                  return own ? <p className="city-open"><a href={own.href} aria-label={`${own.label}: ${b.name}`} data-testid={`city-open-${b.id}`}>{own.label}</a></p> : null;
                 })()}
                 <p className="city-district" data-fact={`district:${b.id}:unknown`} data-testid="city-district">
                   <span className="city-district-label">{copy.district.label}</span>{' '}
