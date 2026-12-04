@@ -2,7 +2,6 @@ import { useApp } from '../../app/AppContext';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
-import { hrefFor } from '../../nav/routes';
 import { hostCopy } from '../../i18n/host';
 
 interface Props {
@@ -14,7 +13,7 @@ interface Props {
 
 /** Neutral error: unknown ids are said plainly, with links back. Never a guess at what was meant. */
 export function ProjectNotFound({ projectId, componentId, projectName }: Props) {
-  const { lang, shell } = useApp();
+  const { lang, shell, carry } = useApp();
   const t = hostCopy('PROJECT_COPY', lang).notFound;
   const missingComponent = projectName !== undefined && componentId !== undefined;
   return (
@@ -27,10 +26,10 @@ export function ProjectNotFound({ projectId, componentId, projectName }: Props) 
           body={missingComponent ? t.componentBody(componentId) : t.projectBody(projectId)}
         >
           <ul className="proj-links">
-            <li><a className="btn btn-quiet btn-link" href={hrefFor({ name: 'portfolio' })}>{t.openPortfolio}</a></li>
+            <li><a className="btn btn-quiet btn-link" href={carry({ name: 'portfolio' })}>{t.openPortfolio}</a></li>
             {missingComponent && (
               <li>
-                <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'project', projectId })}>
+                <a className="btn btn-quiet btn-link" href={carry({ name: 'project', projectId })}>
                   <Text s={t.viewProject(projectName)} />
                 </a>
               </li>

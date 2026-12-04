@@ -8,7 +8,7 @@ import { DepFlow } from '../../components/flow/DepFlow';
 import { Text } from '../../components/Text';
 import type { WorldProject } from '../../contract/world';
 import { hostCopy } from '../../i18n/host';
-import { hrefFor } from '../../nav/routes';
+import { carryNow } from '../../nav/carry';
 import { rendererFrom } from '../../view/rendererFlag';
 import {
   layersOf, mapFor, segLabel, type EnvFilter, type Filters, type LayerFilter,
@@ -34,7 +34,7 @@ interface Option<T extends string> {
 }
 
 export function MapPanel({ project, selectedId, filters, onFilters, mode, onMode, narrow }: Props) {
-  const { copy, lang, persona, shell } = useApp();
+  const { copy, lang, persona, shell, carry } = useApp();
   const pc = hostCopy('PROJECT_COPY', lang);
   const t = pc.map;
   const layerWords = pc.layer[persona === 'nontechnical' ? 'plain' : 'standard'];
@@ -44,12 +44,12 @@ export function MapPanel({ project, selectedId, filters, onFilters, mode, onMode
 
   // Selecting an already selected node clears the selection. The selection lives in the URL.
   const select = (id: string) => {
-    window.location.hash = hrefFor(
+    window.location.hash = carryNow(
       id === selectedId ? { name: 'project', projectId: project.id } : { name: 'project', projectId: project.id, componentId: id },
     );
   };
 
-  const clear = () => { window.location.hash = hrefFor({ name: 'project', projectId: project.id }); };
+  const clear = () => { window.location.hash = carryNow({ name: 'project', projectId: project.id }); };
   // BACK-82: ?renderer=flow opts into the React Flow map; without it, or on any failure, DepGraph is drawn.
   const renderer = rendererFrom(window.location.search);
 
@@ -97,7 +97,7 @@ export function MapPanel({ project, selectedId, filters, onFilters, mode, onMode
         <div data-testid="map-empty">
           <StateBlock kind="empty" body={t.emptyBody}>
             <ul className="proj-links">
-              <li><a className="btn btn-quiet btn-link" href={hrefFor({ name: 'portfolio' })}>{pc.notFound.openPortfolio}</a></li>
+              <li><a className="btn btn-quiet btn-link" href={carry({ name: 'portfolio' })}>{pc.notFound.openPortfolio}</a></li>
             </ul>
           </StateBlock>
         </div>
@@ -129,7 +129,7 @@ export function MapPanel({ project, selectedId, filters, onFilters, mode, onMode
               <li key={n.id} data-component={n.id}>
                 <a
                   className="proj-comp-link"
-                  href={hrefFor({ name: 'project', projectId: project.id, componentId: n.id })}
+                  href={carry({ name: 'project', projectId: project.id, componentId: n.id })}
                   aria-current={n.id === selectedId ? 'true' : undefined}
                 >
                   <bdi dir="ltr" className="ltr">{n.name}</bdi>

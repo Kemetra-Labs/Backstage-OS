@@ -4,7 +4,6 @@ import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
 import { formatAge } from '../../i18n/format';
-import { hrefFor } from '../../nav/routes';
 import type { AttentionEntry, EvidenceRow } from '../../view/portfolioView';
 import { hostCopy } from '../../i18n/host';
 
@@ -23,7 +22,7 @@ function Provenance({ row }: { readonly row: EvidenceRow }) {
 }
 
 function AttentionEvidenceRow({ row, from }: { readonly row: EvidenceRow; readonly from: string | undefined }) {
-  const { copy, persona, lang } = useApp();
+  const { copy, persona, lang, carry } = useApp();
   const c = hostCopy('PORTFOLIO_COPY', lang);
   const v = row.view;
   return (
@@ -33,7 +32,7 @@ function AttentionEvidenceRow({ row, from }: { readonly row: EvidenceRow; readon
         <span><Text s={row.title} /></span>
         <span className="note"><Provenance row={row} /></span>
       </span>
-      <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'evidence', id: v.id, ...(from ? { from } : {}) })}>
+      <a className="btn btn-quiet btn-link" href={carry({ name: 'evidence', id: v.id, ...(from ? { from } : {}) })}>
         <Text s={c.inspect(v.id)} />
       </a>
     </li>
@@ -41,7 +40,7 @@ function AttentionEvidenceRow({ row, from }: { readonly row: EvidenceRow; readon
 }
 
 export function AttentionEvidence({ items, empty }: { readonly items: readonly AttentionEntry[]; readonly empty: 'none' | 'notSetUp' | null }) {
-  const { lang, persona, shell } = useApp();
+  const { lang, persona, shell, carry } = useApp();
   const c = hostCopy('PORTFOLIO_COPY', lang);
   if (items.length === 0) {
     return empty === 'notSetUp'
@@ -65,12 +64,12 @@ export function AttentionEvidence({ items, empty }: { readonly items: readonly A
           </ul>
           <div className="home-links">
             {a.investigationId && (
-              <a className="btn btn-link" href={hrefFor({ name: 'investigation', id: a.investigationId })}>
+              <a className="btn btn-link" href={carry({ name: 'investigation', id: a.investigationId })}>
                 <Text s={c.openCase(a.investigationId)} />
               </a>
             )}
             {a.decisionId && (
-              <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'decision', id: a.decisionId })}>
+              <a className="btn btn-quiet btn-link" href={carry({ name: 'decision', id: a.decisionId })}>
                 <Text s={c.openProposal(a.decisionId)} />
               </a>
             )}

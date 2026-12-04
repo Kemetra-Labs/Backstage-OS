@@ -1,8 +1,8 @@
+import { useApp } from '../../app/AppContext';
 import { Panel } from '../../components/Panel';
 import { Text } from '../../components/Text';
 import type { Persona } from '../../contract/types';
 import type { SourcesCopy } from '../../i18n/screens/sources';
-import { hrefFor } from '../../nav/routes';
 
 interface Props {
   readonly copy: SourcesCopy;
@@ -11,6 +11,7 @@ interface Props {
 
 /** Connectivity, freshness and target health are three separate things; this screen shows only the first two. */
 export function DimensionsPanel({ copy, persona }: Props) {
+  const { carry } = useApp();
   const d = copy.dimensions;
   const items = [d.connectivity, d.freshness, d.target];
   return (
@@ -25,7 +26,7 @@ export function DimensionsPanel({ copy, persona }: Props) {
         ))}
       </ol>
       <p className="note">{d.scope}</p>
-      <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'portfolio' })}>{d.projectsLink}</a>
+      <a className="btn btn-quiet btn-link" href={carry({ name: 'portfolio' })}>{d.projectsLink}</a>
     </Panel>
   );
 }

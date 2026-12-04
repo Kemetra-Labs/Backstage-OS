@@ -1,4 +1,3 @@
-import { hrefFor } from '../../nav/routes';
 import type { EvidenceRow } from '../../view/decisionView';
 import { statusLine } from '../../components/EvidenceList';
 import { Panel } from '../../components/Panel';
@@ -15,7 +14,7 @@ const asView = (r: EvidenceRow): EvidenceView => ({
 
 /** Observed facts only: what was read, with provenance. Not-read items stay listed. */
 export function ObservedPanel({ rows, from }: { readonly rows: readonly EvidenceRow[]; readonly from?: string }) {
-  const { lang, copy, c, style } = useDecisionsUi();
+  const { lang, copy, c, style, carry } = useDecisionsUi();
   return (
     <Panel id="dec-observed" title={c.observedTitle} testId="dec-observed">
       <p className="note">{c.observedNote}</p>
@@ -25,7 +24,7 @@ export function ObservedPanel({ rows, from }: { readonly rows: readonly Evidence
             <TruthChip label={r.label} style={style} copy={copy} />
             <span className="evidence-text"><Text s={r.title} /></span>
             <span className="evidence-status"><Text s={statusLine(asView(r), copy, lang)} /></span>
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'evidence', id: r.id, ...(from ? { from } : {}) })}>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'evidence', id: r.id, ...(from ? { from } : {}) })}>
               <Text s={c.inspectEvidence(r.id)} />
             </a>
           </li>

@@ -1,6 +1,6 @@
 // BACK-123 (VIE-05): opt-in WebGL2 implementation of the BACK-122 SceneRenderer port using shared WebglHostShell.
 import { lazy, useCallback, type ReactNode } from 'react';
-import { hrefFor } from '../../nav/routes';
+import { carryNow } from '../../nav/carry';
 import { prById, type Scene } from '../../view/scene';
 import type { SceneRenderer, SceneSelection } from '../../view/scenePort';
 import { ReviewInspector } from './ReviewInspector';
@@ -11,7 +11,7 @@ const ReviewWebglCanvas = lazy(() => import('./webgl/ReviewWebglCanvas'));
 
 function ReviewWebglHost({ scene, selection }: { readonly scene: Scene; readonly selection: SceneSelection }) {
   const onSelect = useCallback((sourceId: string, number: number) => {
-    window.location.hash = hrefFor({ name: 'review', sourceId, number });
+    window.location.hash = carryNow({ name: 'review', sourceId, number });
   }, []);
   const selected = prById(scene, selection.entityId);
 

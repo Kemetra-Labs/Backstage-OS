@@ -4,7 +4,6 @@ import { Text } from '../../components/Text';
 import { Timeline, type TimelineItem } from '../../components/Timeline';
 import { TruthChip } from '../../components/TruthChip';
 import type { EvidenceReference } from '../../contract/types';
-import { hrefFor } from '../../nav/routes';
 import { evidenceTitleFor } from '../../view/evidence';
 import { evidenceStatusText, evidenceTimeline, type TimelineRow } from '../../view/investigationView';
 import { hostCopy } from '../../i18n/host';
@@ -20,12 +19,12 @@ interface Props {
  * apart with their status in words instead of being given a made-up age.
  */
 export function TimelinePanel({ investigationId, evidence }: Props) {
-  const { persona, lang, copy, world } = useApp();
+  const { persona, lang, copy, world, carry } = useApp();
   const c = hostCopy('INVESTIGATION', lang);
   const { timed, untimed } = evidenceTimeline(evidence, persona);
   const style = persona === 'nontechnical' ? 'plain' : 'standard';
   const link = (id: string) => (
-    <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'evidence', id, from: investigationId })}>
+    <a className="btn btn-quiet btn-link" href={carry({ name: 'evidence', id, from: investigationId })}>
       <Text s={c.inspect(id)} />
     </a>
   );

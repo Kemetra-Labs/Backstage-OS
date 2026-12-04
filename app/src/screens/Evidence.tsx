@@ -6,7 +6,6 @@ import { Panel } from '../components/Panel';
 import { StateBlock } from '../components/StateBlock';
 import { Text } from '../components/Text';
 import { TruthChip } from '../components/TruthChip';
-import { hrefFor } from '../nav/routes';
 import { explorerFor } from '../view/explorerView';
 import { evidenceTitleFor } from '../view/evidence';
 import { crumbTrail } from '../view/investigationView';
@@ -37,7 +36,7 @@ function ExplorerHeader({ id, crumbs, children }: HeaderProps) {
 
 /** Evidence Explorer: one evidence item, what is known about it, what cites it and its neighbours in the case. */
 export function Evidence({ id, from }: { readonly id: string; readonly from?: string }) {
-  const { persona, lang, copy, shell, world, investigation: demo } = useApp();
+  const { persona, lang, copy, shell, world, investigation: demo, carry } = useApp();
   const c = hostCopy('EVIDENCE', lang);
   const ex = explorerFor(world, id, persona, from, demo.rawOutput);
   const portfolio = copy.crumbs[0] ?? '';
@@ -45,11 +44,11 @@ export function Evidence({ id, from }: { readonly id: string; readonly from?: st
   if (!ex) {
     return (
       <>
-        <ExplorerHeader id={id} crumbs={crumbTrail([portfolio, `{${id}}`], [hrefFor({ name: 'portfolio' }), undefined])} />
+        <ExplorerHeader id={id} crumbs={crumbTrail([portfolio, `{${id}}`], [carry({ name: 'portfolio' }), undefined])} />
         <StateBlock kind="error" title={c.notFound.title} body={c.notFound.body(id)}>
           <div className="link-row">
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'home' })}>{shell.notFound.home}</a>
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'portfolio' })}>{c.openPortfolio}</a>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'home' })}>{shell.notFound.home}</a>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'portfolio' })}>{c.openPortfolio}</a>
           </div>
         </StateBlock>
       </>
@@ -59,9 +58,9 @@ export function Evidence({ id, from }: { readonly id: string; readonly from?: st
   const { view, investigation, project } = ex;
   const labels = [portfolio, ...(project ? [`{${project.name}}`] : []), ...(investigation ? [`{${investigation.id}}`] : []), `{${id}}`];
   const hrefs = [
-    hrefFor({ name: 'portfolio' }),
-    ...(project ? [hrefFor({ name: 'project', projectId: project.id })] : []),
-    ...(investigation ? [hrefFor({ name: 'investigation', id: investigation.id })] : []),
+    carry({ name: 'portfolio' }),
+    ...(project ? [carry({ name: 'project', projectId: project.id })] : []),
+    ...(investigation ? [carry({ name: 'investigation', id: investigation.id })] : []),
     undefined,
   ];
   const style = persona === 'nontechnical' ? 'plain' : 'standard';
@@ -74,7 +73,7 @@ export function Evidence({ id, from }: { readonly id: string; readonly from?: st
           <p className="case-title" data-testid="evidence-title"><Text s={evidenceTitleFor(world, id, persona, lang)} /></p>
           {investigation && (
             <p>
-              <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'investigation', id: investigation.id })} data-testid="back-link">
+              <a className="btn btn-quiet btn-link" href={carry({ name: 'investigation', id: investigation.id })} data-testid="back-link">
                 <Text s={c.back(investigation.id)} />
               </a>
             </p>

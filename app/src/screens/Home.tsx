@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import { useApp } from '../app/AppContext';
 import { Panel } from '../components/Panel';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { hrefFor } from '../nav/routes';
 import { homeView, type HomeSignals } from '../view/homeView';
 import '../styles/screens/home.css';
 import { Activity } from './home/Activity';
@@ -39,7 +38,7 @@ function Signals({ s }: { readonly s: HomeSignals }) {
 
 /** Command Home (BACK-1): one executive read of the whole mission control. Every number comes from world. */
 export function Home() {
-  const { shell, lang, persona, world } = useApp();
+  const { shell, lang, persona, world, carry } = useApp();
   const h = hostCopy('HOME_COPY', lang);
   const v = useMemo(() => homeView(world, persona), [world, persona]);
   return (
@@ -65,7 +64,7 @@ export function Home() {
           id="home-sources"
           title={h.sourceHealth.title}
           testId="home-sources"
-          aside={<a className="btn btn-quiet btn-link" href={hrefFor({ name: 'sources' })}>{h.sourceHealth.open}</a>}
+          aside={<a className="btn btn-quiet btn-link" href={carry({ name: 'sources' })}>{h.sourceHealth.open}</a>}
         >
           <SourceHealth items={v.sourceHealth} />
         </Panel>

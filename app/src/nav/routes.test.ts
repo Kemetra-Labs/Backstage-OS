@@ -103,9 +103,9 @@ describe('review route (BACK-121)', () => {
     expect(parseHash('#/review')).toEqual({ name: 'review' });
     expect(parseHash('#/review/00000000-0000-4000-8000-0000000000b1/12')).toEqual({ name: 'review', sourceId: '00000000-0000-4000-8000-0000000000b1', number: 12 });
   });
-  it('round-trips through hrefFor and belongs to the portfolio section', () => {
+  it('round-trips through hrefFor and is its own navigation section', () => {
     for (const r of [{ name: 'review' }, { name: 'review', sourceId: 's1', number: 3 }] as const) expect(parseHash(hrefFor(r))).toEqual(r);
-    expect(sectionOf({ name: 'review' })).toBe('portfolio');
+    expect(sectionOf({ name: 'review' })).toBe('review');
   });
   it('anything else under /review is notFound, never a guess', () => {
     for (const h of ['#/review/s1', '#/review/s1/abc', '#/review/s1/0', '#/review/s1/-2', '#/review/s1/12/x', '#/review/s1/1e3']) {

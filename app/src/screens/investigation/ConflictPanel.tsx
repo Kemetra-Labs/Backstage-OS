@@ -3,7 +3,6 @@ import { HealthTriad } from '../../components/HealthTriad';
 import { Panel } from '../../components/Panel';
 import { Text } from '../../components/Text';
 import { TruthChip } from '../../components/TruthChip';
-import { hrefFor } from '../../nav/routes';
 import { evidenceTitleFor } from '../../view/evidence';
 import { evidenceStatusText, type ConflictView } from '../../view/investigationView';
 import type { EvidenceView } from '../../view/viewFor';
@@ -16,7 +15,7 @@ interface Props {
 }
 
 function Signal({ title, items, investigationId }: { readonly title: string; readonly items: readonly EvidenceView[]; readonly investigationId?: string }) {
-  const { persona, lang, copy, world } = useApp();
+  const { persona, lang, copy, world, carry } = useApp();
   const style = persona === 'nontechnical' ? 'plain' : 'standard';
   const c = hostCopy('INVESTIGATION', lang);
   return (
@@ -28,7 +27,7 @@ function Signal({ title, items, investigationId }: { readonly title: string; rea
             <TruthChip label={e.label} style={style} copy={copy} />
             <span><Text s={evidenceTitleFor(world, e.id, persona, lang)} /></span>
             <span className="note"><Text s={evidenceStatusText(e, copy, lang)} /></span>
-            <a className="btn btn-quiet btn-link" href={hrefFor(investigationId ? { name: 'evidence', id: e.id, from: investigationId } : { name: 'evidence', id: e.id })}>
+            <a className="btn btn-quiet btn-link" href={carry(investigationId ? { name: 'evidence', id: e.id, from: investigationId } : { name: 'evidence', id: e.id })}>
               <Text s={c.inspect(e.id)} />
             </a>
           </li>

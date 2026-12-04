@@ -2,6 +2,7 @@
 // Same rules as strings.ts: {braces} isolate left-to-right tokens; Latin digits in both languages.
 import type { Lang } from '../contract/types';
 import type { EdgeKind, Severity } from '../contract/world';
+import type { ContextKey } from '../nav/context';
 
 export type StateKind = 'loading' | 'empty' | 'error' | 'restricted' | 'unavailable' | 'not_configured' | 'unknown';
 /** The live states a panel can show instead of data (BACK-51 P1); live/reads.ts LiveFailure plus loading. */
@@ -48,6 +49,16 @@ export interface ShellCopy {
   readonly timeline: string;
   readonly back: string;
   readonly notFound: { readonly title: string; readonly body: string; readonly home: string };
+  /**
+   * BACK-124 (LI-B05): what the host says when part of the view requested in a link is not shown. `invalid`: the part could not be
+   * used (malformed, repeated or contradicted by the screen's path). `unavailable`: it is not available to this viewer here, which
+   * deliberately covers both "does not exist" and "not permitted".
+   */
+  readonly contextNotice: {
+    readonly title: string;
+    readonly invalid: Readonly<Record<ContextKey, string>>;
+    readonly unavailable: Readonly<Record<ContextKey, string>>;
+  };
   /**
    * Live mode (BACK-51 P1, VITE_KAWALYS_LIVE=1): where the data came from, and every state a live panel shows instead of data.
    * Never the default `states` copy, which speaks of demo data. not_found covers 401 too: the server makes them identical.
@@ -163,6 +174,25 @@ const en: ShellCopy = {
   timeline: 'Timeline',
   back: 'Back',
   notFound: { title: 'Page not found', body: 'This address is not part of the demo.', home: 'Open Command Home' },
+  contextNotice: {
+    title: 'Part of the requested view is not shown',
+    invalid: {
+      product: 'The product in the link could not be used, so it was ignored.',
+      component: 'The component in the link could not be used, so it was ignored.',
+      case: 'The investigation in the link could not be used, so it was ignored.',
+      evidence: 'The evidence in the link could not be used, so it was ignored.',
+      at: 'The point in time in the link could not be used, so it was ignored.',
+      filter: 'The filter in the link could not be used, so it was ignored.',
+    },
+    unavailable: {
+      product: 'The requested product is not available here.',
+      component: 'The requested component is not available here.',
+      case: 'The requested investigation is not available here.',
+      evidence: 'The requested evidence is not available here.',
+      at: 'The requested point in history cannot be shown here. This screen shows the present.',
+      filter: 'The requested filter is not applied on this screen.',
+    },
+  },
   live: {
     source: 'Live: read from the {Kawalys} server',
     demo: {
@@ -278,6 +308,25 @@ const ar: ShellCopy = {
   timeline: 'الخط الزمني',
   back: 'رجوع',
   notFound: { title: 'الصفحة غير موجودة', body: 'هذا العنوان ليس جزءًا من العرض التجريبي.', home: 'فتح مركز القيادة' },
+  contextNotice: {
+    title: 'جزء من العرض المطلوب غير معروض',
+    invalid: {
+      product: 'تعذّر استخدام المنتج في الرابط، لذا تم تجاهله.',
+      component: 'تعذّر استخدام المكوّن في الرابط، لذا تم تجاهله.',
+      case: 'تعذّر استخدام التحقيق في الرابط، لذا تم تجاهله.',
+      evidence: 'تعذّر استخدام الدليل في الرابط، لذا تم تجاهله.',
+      at: 'تعذّر استخدام النقطة الزمنية في الرابط، لذا تم تجاهلها.',
+      filter: 'تعذّر استخدام عامل التصفية في الرابط، لذا تم تجاهله.',
+    },
+    unavailable: {
+      product: 'المنتج المطلوب غير متاح هنا.',
+      component: 'المكوّن المطلوب غير متاح هنا.',
+      case: 'التحقيق المطلوب غير متاح هنا.',
+      evidence: 'الدليل المطلوب غير متاح هنا.',
+      at: 'لا يمكن عرض النقطة الزمنية المطلوبة هنا. تعرض هذه الشاشة الوقت الحاضر.',
+      filter: 'لم يُطبَّق عامل التصفية المطلوب على هذه الشاشة.',
+    },
+  },
   live: {
     source: 'مباشر: مقروء من خادم {Kawalys}',
     demo: {

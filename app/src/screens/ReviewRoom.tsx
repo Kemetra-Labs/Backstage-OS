@@ -9,7 +9,6 @@ import { StateBlock } from '../components/StateBlock';
 import { hostCopy } from '../i18n/host';
 import { plain } from '../i18n/format';
 import { LIVE, projectIdFrom, readPortfolioProject } from '../live/reads';
-import { hrefFor } from '../nav/routes';
 import { buildFactoryScene } from '../sim/factoryScene';
 import { projectSimAt } from '../sim/reducer';
 import { CHECKOUT_SIM_SCENARIO } from '../sim/scenario';
@@ -36,7 +35,7 @@ interface Props {
  * BACK-122/123/124: projects through `reviewScene()`, switches reversibly between 2D list and lazy WebGL2 scene, and clears on lock.
  */
 export function ReviewRoom({ sourceId, number }: Props) {
-  const { lang, shell, persona } = useApp();
+  const { lang, shell, persona, carry } = useApp();
   const session = useSession();
   const r = hostCopy('PORTFOLIO_COPY', lang).review;
   const projectId = useMemo(() => (LIVE ? projectIdFrom(window.location.search) : null), []);
@@ -89,7 +88,7 @@ export function ReviewRoom({ sourceId, number }: Props) {
     <>
       <ScreenHeader
         title={r.title}
-        crumbs={[{ label: shell.nav.portfolio, href: hrefFor({ name: 'portfolio' }) }, { label: r.title }]}
+        crumbs={[{ label: shell.nav.portfolio, href: carry({ name: 'portfolio' }) }, { label: r.title }]}
         lede={r.lede}
         meta={meta}
       />

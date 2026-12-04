@@ -2,14 +2,13 @@ import { useApp } from '../../app/AppContext';
 import { LP } from '../../components/L';
 import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
-import { hrefFor } from '../../nav/routes';
 import type { HomeAttention } from '../../view/homeView';
 import { EvidenceChips } from './EvidenceChips';
 import { hostCopy } from '../../i18n/host';
 
 /** Attention across products, highest severity first. The first item is the lead and gets the strongest treatment. */
 export function AttentionList({ items }: { readonly items: readonly HomeAttention[] }) {
-  const { lang, persona, shell } = useApp();
+  const { lang, persona, shell, carry } = useApp();
   const h = hostCopy('HOME_COPY', lang);
   if (items.length === 0) return <StateBlock kind="empty" body={h.attention.none} />;
   return (
@@ -24,15 +23,15 @@ export function AttentionList({ items }: { readonly items: readonly HomeAttentio
           <EvidenceChips items={a.evidence} showIds={persona === 'technical'} />
           <div className="home-links">
             {a.investigationId && (
-              <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'investigation', id: a.investigationId })}>
+              <a className="btn btn-quiet btn-link" href={carry({ name: 'investigation', id: a.investigationId })}>
                 <Text s={h.openCase(a.investigationId)} />
               </a>
             )}
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'project', projectId: a.projectId })}>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'project', projectId: a.projectId })}>
               <Text s={h.viewProduct(a.projectName)} />
             </a>
             {a.decisionId && (
-              <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'decision', id: a.decisionId })}>
+              <a className="btn btn-quiet btn-link" href={carry({ name: 'decision', id: a.decisionId })}>
                 <Text s={h.openProposal(a.decisionId)} />
               </a>
             )}

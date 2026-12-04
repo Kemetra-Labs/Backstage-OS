@@ -3,12 +3,11 @@ import { LP } from '../../components/L';
 import { StateBlock } from '../../components/StateBlock';
 import { Text } from '../../components/Text';
 import { formatAge } from '../../i18n/format';
-import { hrefFor } from '../../nav/routes';
 import type { HomeDecision, HomeInvestigation } from '../../view/homeView';
 import { hostCopy } from '../../i18n/host';
 
 export function InvestigationPreviews({ items }: { readonly items: readonly HomeInvestigation[] }) {
-  const { lang } = useApp();
+  const { lang, carry } = useApp();
   const h = hostCopy('HOME_COPY', lang);
   if (items.length === 0) return <StateBlock kind="empty" />;
   return (
@@ -20,7 +19,7 @@ export function InvestigationPreviews({ items }: { readonly items: readonly Home
             <bdi dir="ltr">{i.projectName}</bdi> · {h.investigations.started(formatAge(i.startedMinutesAgo, lang))} · {h.investigations.evidenceCount(i.evidenceCount)}
           </p>
           <div className="home-links">
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'investigation', id: i.id })}>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'investigation', id: i.id })}>
               <Text s={h.openCase(i.id)} />
             </a>
           </div>
@@ -31,7 +30,7 @@ export function InvestigationPreviews({ items }: { readonly items: readonly Home
 }
 
 export function ProposalPreviews({ items }: { readonly items: readonly HomeDecision[] }) {
-  const { lang, shell } = useApp();
+  const { lang, shell, carry } = useApp();
   const h = hostCopy('HOME_COPY', lang);
   if (items.length === 0) return <StateBlock kind="empty" />;
   return (
@@ -45,7 +44,7 @@ export function ProposalPreviews({ items }: { readonly items: readonly HomeDecis
           <p className="home-row-title"><LP t={d.title} /></p>
           <p className="note">{h.proposals.drafted(formatAge(d.ageMinutes, lang))}</p>
           <div className="home-links">
-            <a className="btn btn-quiet btn-link" href={hrefFor({ name: 'decision', id: d.id })}>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'decision', id: d.id })}>
               <Text s={h.openProposal(d.id)} />
             </a>
           </div>

@@ -3,7 +3,6 @@ import { useApp } from '../app/AppContext';
 import { LensBoundary } from '../components/LensBoundary';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
-import { hrefFor } from '../nav/routes';
 import { affectedBy, productSources, providersInUse } from '../view/sourceView';
 import '../styles/screens/sources.css';
 import { DimensionsPanel } from './sources/DimensionsPanel';
@@ -22,7 +21,7 @@ const SourceObservatoryLens = lazy(() => import('./SourceObservatoryLens'));
  * for the same sources; the tables stay the default view and are unchanged.
  */
 export function Sources() {
-  const { shell, lang, persona, copy: shared, world, route } = useApp();
+  const { shell, lang, persona, copy: shared, world, route, carry } = useApp();
   const copy = hostCopy('SOURCES_COPY', lang);
   const views = hostCopy('SOURCES_VIEW_COPY', lang);
   const observatory = route.name === 'sources' && route.view === 'observatory';
@@ -31,8 +30,8 @@ export function Sources() {
     <>
       <ScreenHeader title={shell.nav.sources} lede={<Text s={copy.lede} />} />
       <nav className="view-switch" aria-label={views.label}>
-        <a href={hrefFor({ name: 'sources' })} aria-current={observatory ? undefined : 'page'} data-view="tables">{views.tables}</a>
-        <a href={hrefFor({ name: 'sources', view: 'observatory' })} aria-current={observatory ? 'page' : undefined} data-view="observatory">{views.observatory}</a>
+        <a href={carry({ name: 'sources' })} aria-current={observatory ? undefined : 'page'} data-view="tables">{views.tables}</a>
+        <a href={carry({ name: 'sources', view: 'observatory' })} aria-current={observatory ? 'page' : undefined} data-view="observatory">{views.observatory}</a>
       </nav>
       {observatory ? (
         <LensBoundary label="Source Observatory" fallback={<p className="note" role="status" data-testid="observatory-failed">{views.failed}</p>}>

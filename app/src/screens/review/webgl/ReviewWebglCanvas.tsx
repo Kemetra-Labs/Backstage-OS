@@ -10,7 +10,7 @@ import { Panel } from '../../../components/Panel';
 import { StateBlock } from '../../../components/StateBlock';
 import { Text } from '../../../components/Text';
 import { hostCopy } from '../../../i18n/host';
-import { hrefFor } from '../../../nav/routes';
+import { carryNow } from '../../../nav/carry';
 import { nextSelectionIndex } from '../../../view/reviewContinuity';
 import { prById, sourcesOf, type EntityState, type Scene } from '../../../view/scene';
 import { layoutReviewScene, type PrNodeLayout, type SceneBounds, type SourceBayLayout } from '../../../view/sceneLayout';
@@ -171,7 +171,7 @@ export default function ReviewWebglCanvas({
   onContextLost,
   onUnsupported,
 }: Props) {
-  const { lang } = useApp();
+  const { lang, carry } = useApp();
   const pc = hostCopy('PORTFOLIO_COPY', lang);
   const g = pc.github;
   const r = pc.review;
@@ -190,7 +190,7 @@ export default function ReviewWebglCanvas({
   const onNavKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape' && selectedEntityId !== null) {
       e.preventDefault();
-      window.location.hash = hrefFor({ name: 'review' });
+      window.location.hash = carryNow({ name: 'review' });
       return;
     }
     const active = document.activeElement;
@@ -292,7 +292,7 @@ export default function ReviewWebglCanvas({
                               if (el) chipRefs.current.set(n.id, el);
                               else chipRefs.current.delete(n.id);
                             }}
-                            href={hrefFor({ name: 'review', sourceId: n.sourceId, number: n.number })}
+                            href={carry({ name: 'review', sourceId: n.sourceId, number: n.number })}
                             aria-current={n.selected ? 'true' : undefined}
                             data-testid="review-webgl-pr"
                             data-draft={n.draft}
