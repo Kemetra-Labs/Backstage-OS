@@ -58,6 +58,20 @@ test('the city opens a building, the page marks the Living City current, and the
   await expect(page.getByTestId('city-list')).toBeVisible();
 });
 
+test('the tab title names the building and follows the way back, and the headings nest (h1, panel h2, sections h3)', async ({ page }) => {
+  await openRoute(page, `/city/${product.id}`, { lang: 'en', persona: 'owner' });
+  await expect(page).toHaveTitle(`Kawalys · Anatomy of ${product.name}`);
+  expect(await page.locator('h1').count()).toBe(1);
+  await expect(page.locator('[data-testid="anatomy"] h2')).toHaveCount(1);
+  await expect(page.locator('[data-testid="anatomy-body"] h2')).toHaveCount(0);
+  await expect(page.locator('[data-testid="anatomy-body"] h3')).toHaveCount(2);
+  await openRoute(page, `/city/${product.id}`, { lang: 'ar', persona: 'owner' });
+  await expect(page).toHaveTitle(`Kawalys · تشريح ${product.name}`);
+  await page.getByTestId('anatomy-back').click();
+  await expect(page.getByTestId('city-list')).toBeVisible();
+  await expect.poll(() => page.title()).not.toContain(product.name);
+});
+
 test('a floor on the anatomy page links to its component page', async ({ page }) => {
   await openRoute(page, `/city/${product.id}`, { lang: 'en', persona: 'owner' });
   const floor = product.floors[0]!;

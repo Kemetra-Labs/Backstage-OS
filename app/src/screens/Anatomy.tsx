@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useApp } from '../app/AppContext';
 import { useLiveRead } from '../app/useLiveRead';
 import { LiveMark, LiveState } from '../components/LiveState';
@@ -32,6 +32,11 @@ export function Anatomy({ productId }: { readonly productId: string }) {
   );
   const view = city?.state === 'ok' ? anatomyFor(city, productId) : null;
   const cityHref = carry({ name: 'city' });
+  // The tab names the building the page is about; App leaves the title of this route to the page (it knows the name, App does not).
+  const heading = view ? a.title(view.building.name) : c.title;
+  useEffect(() => {
+    document.title = `Kawalys · ${heading.replace(/[{}]/g, '')}`;
+  }, [heading]);
   const crumbs = [
     { label: shell.nav.city, href: cityHref },
     view ? { label: `{${view.building.name}}` } : { label: `{${productId}}` },
@@ -75,7 +80,7 @@ export function Anatomy({ productId }: { readonly productId: string }) {
             </p>
 
             <section aria-labelledby="anatomy-floors-h" className="city-section">
-              <h2 id="anatomy-floors-h">{a.floors.title}</h2>
+              <h3 id="anatomy-floors-h">{a.floors.title}</h3>
               {view.building.floors.length === 0 ? (
                 <p className="note">{c.noFloors}</p>
               ) : (
@@ -108,7 +113,7 @@ export function Anatomy({ productId }: { readonly productId: string }) {
             </section>
 
             <section aria-labelledby="anatomy-bridges-h" className="city-section">
-              <h2 id="anatomy-bridges-h">{a.bridges.title}</h2>
+              <h3 id="anatomy-bridges-h">{a.bridges.title}</h3>
               {view.bridges.length === 0 ? (
                 <p className="note" data-testid="anatomy-no-bridges">{a.bridges.none}</p>
               ) : (
