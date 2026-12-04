@@ -19,3 +19,37 @@
 .city-loc-label { color: var(--muted); }
 .city-unknown { display: inline-block; padding: 0 8px; border: 1px dashed var(--unk); border-radius: 4px; color: var(--ink); }
 .city-district { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+
+/* BACK-230 item 2b: the scene, drawn on the approved V1 roles. Selection is a teal edge plus aria-pressed, never a colour alone and
+   never a status; nothing here means health, activity or value. */
+.city-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.city-scene { align-items: start; }
+.city-scene-main { display: grid; gap: 10px; min-width: 0; }
+.city-stage { position: relative; width: 100%; height: 340px; overflow: hidden; border: 1px solid var(--sem-v1-control-border); border-radius: var(--r-md); background: var(--sem-v1-ground); }
+@media (min-width: 760px) { .city-stage { height: 460px; } }
+.city-canvas { position: absolute; inset: 0; }
+.city-label { position: absolute; transform: translate(-50%, -100%); display: grid; gap: 1px; min-width: 44px; min-height: 44px; max-width: 150px; padding: 4px 9px; border: 1px solid var(--sem-v1-control-border); border-radius: 4px; background: var(--sem-v1-surface); color: var(--sem-v1-ink); font: inherit; font-size: 12.5px; line-height: 1.25; text-align: start; cursor: pointer; }
+.city-label-name { font-weight: 600; overflow-wrap: anywhere; }
+.city-label-meta { color: var(--sem-v1-ink-muted); font-size: 11.5px; }
+.city-label[data-hover="true"] { border-color: var(--sem-v1-ink); }
+.city-label[aria-pressed="true"] { border-color: var(--sem-v1-selection); border-width: 2px; padding: 3px 8px; }
+.city-label:focus-visible, .city-retry:focus-visible { outline: 2px solid var(--sem-v1-selection); outline-offset: 2px; }
+.city-scene-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 10px 14px; border: 1px solid var(--sem-v1-control-border); border-radius: var(--r-md); background: var(--sem-v1-surface); color: var(--sem-v1-ink); }
+.city-retry { padding: 6px 12px; border: 1px solid var(--sem-v1-control-border); border-radius: var(--r-sm); background: transparent; color: var(--sem-v1-ink); font: inherit; font-size: 13px; cursor: pointer; }
+.city-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--sem-v1-ink-muted); }
+.city-legend li { display: inline-flex; align-items: center; gap: 7px; }
+.city-glyph { display: inline-block; width: 16px; height: 12px; box-sizing: border-box; }
+.city-glyph-building { background: var(--w03-limestone); }
+.city-glyph-floor { border: 2px solid var(--sem-v1-control-border); background: transparent; }
+.city-glyph-bridge { height: 6px; background: var(--w03-limestone); border-top: 4px solid var(--sem-v1-control-border); }
+.city-glyph-district { height: 0; border-top: 2px dashed var(--sem-v1-unknown); }
+.city-inspector { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--sem-v1-control-border); border-radius: var(--r-md); background: var(--sem-v1-surface); color: var(--sem-v1-ink); min-width: 0; }
+.city-inspector h2 { font-size: 16px; margin: 0; }
+.city-inspector .note { color: var(--sem-v1-ink-muted); }
+.city-inspector-rows { margin: 0; }
+.city-elev { display: block; max-width: 100%; }
+.city-elev rect { stroke: var(--sem-v1-control-border); stroke-width: 1; }
+.city-elev-base, .city-elev-lantern { fill: var(--w03-limestone); }
+.city-elev-floor { fill: transparent; }
+.city-elev-roof { fill: var(--sem-v1-ground); }
+.city-building[aria-current="true"] { border-inline-start: 3px solid var(--sem-v1-selection); padding-inline-start: 10px; }
