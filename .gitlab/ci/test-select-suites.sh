@@ -364,25 +364,48 @@ for v in circleci CircleCI none true 1 " native"; do # the variable can never ra
   heavy_cfg '{"executor":"native"}'; run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$WORK/heavy.json" KAWALYS_HEAVY_EXECUTOR="$v"
   [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: KAWALYS_HEAVY_EXECUTOR='$v' was accepted"
 done
+# the automatic fallback switch: default on, off allowed, anything else stops; the value reaches the child pipeline
+af_case() { # af_case <value or -unset-> <want rc 0|1> <want written value>
+  heavy_cfg '{"executor":"circleci"}'
+  local env_args=(HEAVY_CONFIG="$WORK/heavy.json"); [[ "$1" == -unset- ]] || env_args+=(KAWALYS_AUTO_FALLBACK="$1")
+  run_select merge_request_event "$BASE_SHA" "${env_args[@]}"
+  if [[ "$2" -eq 0 ]]; then
+    [[ "$RC" -eq 0 && "$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["variables"]["PARENT_AUTO_FALLBACK"])' "$WORK/out/child-pipeline.yml")" == "$3" ]] \
+      && ok || bad "KAWALYS_AUTO_FALLBACK '$1': rc=$RC, want PARENT_AUTO_FALLBACK=$3 (a string)"
+  else
+    [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: KAWALYS_AUTO_FALLBACK='$1' was accepted"
+  fi
+}
+case_with bash -c 'echo x >>app/src/live/http.ts'
+af_case -unset- 0 on
+af_case on 0 on
+af_case off 0 off
+af_case "" 0 on
+for v in OFF yes true 0 " off" native; do af_case "$v" 1 -; done
 for c in '{"executor":"CircleCI"}' '{"executor":"circleci-advisory"}' '{"executor":""}' '{"executor":true}' '{}' '{' ''; do
   heavy_cfg "$c"; run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$WORK/heavy.json"
   [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: heavy-suite.json '$c' was accepted"
 done
 run_select merge_request_event "$BASE_SHA" HEAVY_CONFIG="$WORK/no-such.json"
 [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: a missing heavy-suite.json was accepted"
-# the routed fragment: exactly the verifier job, mandatory (no allow_failure, never manual), on the catch-all rule, delayed at most
-# 15 minutes (a delayed job holds no runner), and it verifies the CircleCI completeness job of the exact commit.
+# the routed fragment: exactly the verifier job and its executor-of-record trigger. The verifier is mandatory (never manual), on the
+# catch-all rule, delayed at most 15 minutes (a delayed job holds no runner), verifies the CircleCI completeness job of the exact
+# commit, and may fail "allowed" ONLY with exit code 75 (a verified infrastructure failure, BACK-221 section 2a). That allowance is
+# safe only because app-e2e-executor is always present with the same rules, never allowed to fail, needs the verifier and adopts
+# the status of the plan the verifier produced (strategy: depend): an allowed failure without it would hide a missing suite.
 RF="$FRAGMENTS/app-e2e-circleci.yml"
 routed_ok="$(python3 - "$RF" <<'EOF2' | tr -d '\r'
 import re, sys, yaml
 doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 bad = []
-jobs = [k for k in doc if not k.startswith(".")]
-if jobs != ["app-e2e-circleci-verify"]:
+jobs = sorted(k for k in doc if not k.startswith("."))
+if jobs != ["app-e2e-circleci-verify", "app-e2e-executor"]:
     bad.append("jobs %s" % jobs)
 job = doc.get("app-e2e-circleci-verify", {})
-if job.get("allow_failure") not in (None, False) or job.get("when") in ("manual", "never"):
-    bad.append("job can be skipped or fail silently")
+if job.get("when") in ("manual", "never"):
+    bad.append("job can be skipped")
+if job.get("allow_failure") != {"exit_codes": [75]}:
+    bad.append("allow_failure is %r, not exactly exit_codes [75]" % (job.get("allow_failure"),))
 rules = job.get("rules", [])
 if not rules or "if" in rules[-1]:
     bad.append("no catch-all rule")
@@ -395,19 +418,35 @@ for r in rules:
 script = " ".join(job.get("script", []))
 if "verify.sh" not in script or "kawalys-heavy app-e2e-complete" not in script:
     bad.append("does not verify kawalys-heavy/app-e2e-complete")
+if "executor-plan.sh \"$rc\" decision.env heavy-executor.yml" not in script:
+    bad.append("the verdict is not turned into the executor plan by executor-plan.sh")
 if "CIRCLECI_VERIFIER_TOKEN" in script:
     bad.append("token referenced on the command line")
 if "unset VERIFY_SHA CIRCLECI_API" not in script:
     bad.append("verify.sh test hooks are not unset")
 if "merged_result | merge_train" not in script:
     bad.append("merged-results and merge-train pipelines are not refused")
-if job.get("allow_failure") is not False:
-    bad.append("allow_failure is not explicitly false")
+art = job.get("artifacts", {})
+if art.get("when") != "always" or "heavy-executor.yml" not in art.get("paths", []) or "decision.env" not in art.get("paths", []):
+    bad.append("the plan and decision are not kept on an allowed failure (artifacts when: always)")
 env = job.get("environment", {})
 if env.get("name") != "circleci-verify":
     bad.append("token environment missing (environment circleci-verify)")
 if env.get("action", "start") != "start":
     bad.append("environment action %s does not enforce the protected environment (must be a deployment)" % env.get("action"))
+ex = doc.get("app-e2e-executor", {})
+if ex.get("allow_failure") not in (None, False) or ex.get("when") in ("manual", "never"):
+    bad.append("app-e2e-executor can be skipped or fail silently")
+xr = ex.get("rules", [])
+if not xr or "if" in xr[-1] or any(r.get("when") not in (None, "on_success") for r in xr):
+    bad.append("app-e2e-executor has no catch-all on_success rule")
+if ex.get("needs") != [{"job": "app-e2e-circleci-verify", "artifacts": True}]:
+    bad.append("app-e2e-executor does not need the verifier's artifacts")
+tr = ex.get("trigger", {})
+if tr.get("strategy") != "depend" or tr.get("include") != [{"artifact": "heavy-executor.yml", "job": "app-e2e-circleci-verify"}]:
+    bad.append("app-e2e-executor does not run the verifier's plan with strategy: depend")
+if "forward" in tr or "variables" in ex:
+    bad.append("app-e2e-executor passes variables (the plan carries them, validated)")
 print("; ".join(bad))
 EOF2
 )"

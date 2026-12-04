@@ -1,0 +1,15 @@
+# Smart CI executor fallback, no-fallback plan (BACK-221; policy: docs/CI-STANDARD.md section 2a). executor-plan.sh copies it, with
+# the verifier's decision appended as variables, when CircleCI passed for this exact commit (verifier exit 0). One small job records
+# the executor; the suite is not run a second time. No top-level `variables:` here: executor-plan.sh appends that block.
+app-e2e-executor-attribution:
+  image: alpine:3.22
+  timeout: 5 minutes
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  variables:
+    GIT_STRATEGY: none # nothing to check out: the verifier already proved the commit
+  script:
+    - echo "Browser suite executed by $KAWALYS_HEAVY_EXECUTED_BY (verdict $KAWALYS_HEAVY_VERDICT, CircleCI pipeline $KAWALYS_HEAVY_CIRCLECI_PIPELINE, commit $KAWALYS_HEAVY_SHA)"
+    - echo "$KAWALYS_HEAVY_REASON"

@@ -24,10 +24,22 @@
 # polls every 30 s on the small runner. The CircleCI run takes about 19-20 min and starts about 2 min before the child pipeline, so
 # polling usually lasts 2-4 min (it was 7-12 min with a 10-minute delay, measured 2026-12-04). 15 is the cap test-select-suites.sh
 # enforces. An early CircleCI failure is reported at 15 min at the latest; the verdict and the fail-closed checks are unchanged.
+#
+# Automatic executor fallback (BACK-221, owner approval 2026-12-04; policy: docs/CI-STANDARD.md section 2a). CircleCI stays the
+# primary executor. verify.sh classifies every outcome: pass (exit 0), genuine test failure or ambiguous evidence (exit 1: the job
+# fails, `gate` fails, nothing reruns), or a VERIFIED CircleCI infrastructure failure (exit 75: infrastructure_fail jobs, the API
+# down for 10 consecutive reads, no CircleCI pipeline 20 min after the job starts, or no result at the deadline). Only exit 75 is
+# an allowed failure, and only because `app-e2e-executor` then runs the same native suite on the same commit as a downstream
+# pipeline with strategy: depend, so the suite's result is the native result. executor-plan.sh picks that plan from committed
+# files and appends the validated decision (commit, executor, reason) for attribution; the job log and decision.env keep it.
+# KAWALYS_AUTO_FALLBACK=off (a CI/CD or pipeline variable; select-suites.sh validates it and writes PARENT_AUTO_FALLBACK into the
+# child pipeline) turns the automatic fallback off: an infrastructure failure then fails closed as before. KAWALYS_HEAVY_EXECUTOR=native stays the manual
+# recovery (rerun the pipeline natively); retrying this job re-decides from CircleCI's current state.
 app-e2e-circleci-verify:
   image: alpine:3.22
   timeout: 60 minutes
-  allow_failure: false
+  allow_failure:
+    exit_codes: [75] # ONLY a verified infrastructure failure; app-e2e-executor then carries the suite's verdict
   environment:
     name: circleci-verify # protected environment, owner-only deploy: the only job that receives CIRCLECI_VERIFIER_TOKEN
     deployment_tier: testing
@@ -44,13 +56,48 @@ app-e2e-circleci-verify:
     CIRCLECI_PROJECT_ID: 23bc7dca-d089-4cae-8391-07b636071cd4
     VERIFY_TIMEOUT: "2700" # 45 min after the job starts: the CircleCI run takes about 17 min
     VERIFY_INTERVAL: "30"
+    VERIFY_START_TIMEOUT: "1200" # no CircleCI pipeline for the commit 20 min after the job starts (35 min after the push): infra
+    VERIFY_API_MAX_FAILS: "10" # 10 consecutive 5xx/429/no-connection reads, 30 s apart (5 min): infra
   script:
     # verify.sh's test hooks (VERIFY_SHA, CIRCLECI_API) must never come from a project, group or pipeline variable here.
-    - unset VERIFY_SHA CIRCLECI_API
+    - unset VERIFY_SHA CIRCLECI_API VERIFY_DECISION_ENV VERIFY_LATE_TIMEOUT
+    - export VERIFY_MODE=wait # the late mode belongs to the fallback plan only
+    - |
+      case "${PARENT_AUTO_FALLBACK:-on}" in # written into the child pipeline by select-suites.sh from KAWALYS_AUTO_FALLBACK
+        on) export VERIFY_FALLBACK=1 ;;
+        off) export VERIFY_FALLBACK=0; echo "automatic executor fallback is off (KAWALYS_AUTO_FALLBACK=off)" ;;
+        *) echo "[FAIL] KAWALYS_AUTO_FALLBACK must be on or off"; exit 1 ;;
+      esac
     - |
       case "${PARENT_MR_EVENT_TYPE:-}" in merged_result | merge_train)
         echo "[FAIL] $PARENT_MR_EVENT_TYPE pipelines test a merge commit CircleCI never builds; use KAWALYS_HEAVY_EXECUTOR=native"; exit 1 ;;
       esac
     - apk add --no-cache curl jq git >/dev/null
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
-    - sh .gitlab/ci/circleci/verify.sh "circleci/${CIRCLECI_ORG_ID:-}/$CIRCLECI_PROJECT_ID" "${PARENT_SOURCE_BRANCH:-}" kawalys-heavy app-e2e-complete
+    - |
+      rc=0
+      VERIFY_DECISION_ENV=decision.env sh .gitlab/ci/circleci/verify.sh "circleci/${CIRCLECI_ORG_ID:-}/$CIRCLECI_PROJECT_ID" "${PARENT_SOURCE_BRANCH:-}" kawalys-heavy app-e2e-complete || rc=$?
+      sh .gitlab/ci/circleci/executor-plan.sh "$rc" decision.env heavy-executor.yml
+  artifacts:
+    when: always # an allowed failure (exit 75) must still hand its plan to app-e2e-executor
+    paths: [decision.env, heavy-executor.yml]
+    expire_in: 30 days
+
+# The browser suite's executor of record. Always present next to the verifier (same rules, no allow_failure): it runs the plan the
+# verifier chose, as a downstream pipeline whose status it adopts (strategy: depend). After a CircleCI pass the plan is one
+# attribution job; after a verified infrastructure failure it is the native suite on the same commit plus the late CircleCI check.
+# It never runs after a test failure or ambiguous evidence (the verifier failed, so this job is skipped and `gate` fails).
+app-e2e-executor:
+  needs:
+    - job: app-e2e-circleci-verify
+      artifacts: true
+  rules:
+    - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
+      interruptible: true
+    - interruptible: false
+  # No trigger variables: executor-plan.sh writes the parent source and branch into the plan itself.
+  trigger:
+    include:
+      - artifact: heavy-executor.yml
+        job: app-e2e-circleci-verify
+    strategy: depend

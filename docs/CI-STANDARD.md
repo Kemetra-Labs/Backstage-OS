@@ -57,7 +57,8 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
    `native`). Routing another suite means a `ROUTED` entry, its own CircleCI workflow and completeness check, and the same evidence:
    identical test count, and failed, missing and stale results each blocking the merge.
 6. **No duplicate mandatory tests.** A selected suite has exactly one mandatory executor per pipeline. Promotion removes the native
-   job for that suite; it never adds a second mandatory run. The fallback is the same switch turned off.
+   job for that suite; it never adds a second mandatory run. The manual fallback is the same switch turned off; the automatic
+   fallback (section 2a) runs the native suite only after a verified infrastructure failure, never next to a CircleCI verdict.
 7. **External failure cannot be hidden, native failure cannot be overridden.** A delegated failure blocks the merge; a native
    failure is never cleared by an external success.
 8. **Depot manual execution is a validation mode, not the final build policy** (section 3).
@@ -65,13 +66,59 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 ### How routing works
 The child pipeline holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`). With
 `executor: circleci` in `.circleci/heavy-suite.json`, a routed suite's fragment is swapped for its verifier fragment
-(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 10 minutes in `delayed` state (no runner, no compute minutes), then polls
+(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 15 minutes in `delayed` state (no runner, no compute minutes), then polls
 every 30 s on the small runner. On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
 `.circleci/select.mjs` validates `heavy-suite.json`, stops when the executor is `native`, runs the Smart CI classifier with the
 base GitLab uses (merge base with `main` on a branch, the previous revision on `main`, a full run when none is known) and stops
 when `app_e2e=false`. Otherwise it continues the pipeline with `.circleci/heavy.yml` (`kawalys-heavy`), passing the sizing as
 parameters: Chromium and WebKit node counts (S1 split), resource class and workers, then the completeness job per project. The
 drift check (`check-ci-contract.sh`) validates `ROUTED`, so each suite keeps exactly one mandatory executor.
+
+### 2a. Automatic executor fallback (BACK-221, owner approval 2026-12-04)
+CircleCI stays the primary executor of the browser suite. When CircleCI's own infrastructure keeps it from delivering a result
+(trigger: the 2026-12-04 CircleCI incident that left a merge request waiting on the verifier), GitLab runs the same native suite
+for the same commit instead of failing the merge request on an outage. The verdict always comes from tests that ran.
+
+| Verifier outcome (`verify.sh`) | Evidence | Exit | What happens |
+|---|---|---|---|
+| pass | newest push-triggered CircleCI pipeline for the exact commit: `kawalys-heavy` and `app-e2e-complete` in success | 0 | `app-e2e-executor` runs `fallback-none.yml`: one attribution job, no second run |
+| test failure | a CircleCI job `failed` or `timedout`, `app-e2e-complete` failed, the pipeline `errored`, or the setup workflow failed or did not start the heavy workflow | 1 | the verifier fails, `gate` fails, no fallback |
+| ambiguous | `canceled`, `unauthorized`, `not_run`, a workflow that failed with no failed and no infrastructure job | 1 | fail closed, no fallback; manual recovery |
+| config | no token, an HTTP 4xx before any API read succeeded (token, project); a 4xx after a successful read is retried like a 5xx, a bad argument or `VERIFY_*` setting | 1 | fail closed, no fallback; fix the setup |
+| infrastructure | jobs ended `infrastructure_fail`, none failed and none is still running; 10 consecutive API reads answered 5xx/429/no connection (5 min); no CircleCI pipeline for the commit 20 min after the verifier starts; no final result at the 45-minute deadline | 75 | allowed failure of the verifier; `app-e2e-executor` runs `fallback-native.yml` and adopts its status |
+
+Rules:
+1. **A genuine failure is never bypassed.** A `failed` or `timedout` job wins over any `infrastructure_fail` in the same workflow;
+   only exit 75 is an allowed failure, and it is allowed only because `app-e2e-executor` (always present, never allowed to fail,
+   `strategy: depend`) then carries the suite's result. `test-select-suites.sh` enforces that pairing.
+2. **Same coverage, same commit.** The native plan includes the unchanged native suite (`.gitlab/ci/jobs/app-e2e.yml`: Chromium 2
+   shards, WebKit 5 duration-balanced shards, lockfile-pinned Playwright), the one `KAWALYS_HEAVY_EXECUTOR=native` runs.
+   `executor-plan.sh` writes the plan only after checking that the decision names the checked-out 40-character commit, an executor
+   and verdict that match the exit code, and a safe reason; any doubt exits 1. A stale result (another commit), a short-SHA match
+   or an API-triggered pipeline is never accepted as a pass.
+3. **Late CircleCI results.** After the native suite passed, `app-e2e-fallback-late-check` reads CircleCI again
+   (`VERIFY_MODE=late`, waiting up to 15 minutes for a run that is still going): a genuine CircleCI failure for the commit fails the
+   pipeline (contradictory evidence), and so does a check that cannot run (config); no pipeline, infrastructure or still running
+   keeps the native verdict. A CircleCI result that arrives after the pipeline ended changes nothing it already decided.
+4. **Duplicate execution.** On a pass or a failure the suite runs once. A fallback after an infrastructure failure has nothing to
+   duplicate; only the deadline and no-pipeline cases can overlap with a CircleCI run that recovers late, because GitLab holds no
+   CircleCI write credential to cancel it (by design, section 2 rule 4).
+5. **Attribution and audit.** The verifier log, `decision.env` (30-day artifact) and the downstream plan's variables record the
+   verdict, executor (`circleci` or `native-fallback`), reason, commit and CircleCI pipeline; the attribution job prints them.
+6. **Switches.** `KAWALYS_AUTO_FALLBACK` (`on` by default, or `off`; any other value stops `classify`) turns the automatic fallback
+   off: an infrastructure failure then fails closed as before. Manual recovery is unchanged: rerun with
+   `KAWALYS_HEAVY_EXECUTOR=native`, or retry the verifier, which re-decides from CircleCI's current state.
+7. **Known limits.** The deadline case also catches a CircleCI run that hangs below CircleCI's own job timeout; the native suite then
+   runs the same tests, so only a failure specific to the CircleCI environment could go unseen. The native suite has no
+   inventory-by-id check like `app-e2e-complete` (same as manual `native` mode). Project CI/CD variables named `KAWALYS_HEAVY_*`
+   or `PARENT_*` would override the plan's values (the attribution job's commit check then fails closed). The verifier and the late
+   check both deploy to `circleci-verify`; with "Prevent outdated deployment jobs" on, an older concurrent pipeline's job fails as
+   outdated (closed).
+8. **Cost.** A CircleCI pass adds one small attribution job (seconds). A fallback costs the native suite's GitLab minutes, only
+   when CircleCI could not deliver.
+9. **Engine reuse (later, not in this change).** The classification (`pass | test_failure | ambiguous | infra`), the decision
+   record and the plan pattern are provider-neutral; when a second repository adopts an external executor they move unchanged to
+   the shared catalog (section 1), with the provider-specific API reads kept in the provider's verifier.
 
 ## 3. Image builds
 
