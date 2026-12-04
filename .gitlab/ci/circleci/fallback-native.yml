@@ -2,11 +2,11 @@
 # executor-plan.sh copies it, with the verifier's decision appended as variables, ONLY when the verifier proved an infrastructure
 # failure of CircleCI (exit 75). The job `app-e2e-executor` runs it as a downstream pipeline with strategy: depend, so its result
 # IS the browser-suite result of this commit:
-#   - the same native suite as KAWALYS_HEAVY_EXECUTOR=native (.gitlab/ci/jobs/app-e2e.yml, unchanged: chromium 2 shards, webkit 5
+#   - the same native suite as KAWALYS_HEAVY_EXECUTOR=native (.gitlab/ci/jobs/app-e2e.yml, unchanged: chromium 2 shards, webkit 8
 #     duration-balanced shards, the lockfile-pinned Playwright), on the same commit as the parent pipeline;
 #   - app-e2e-fallback-attribution: prints who executed the suite and why, and fails unless the checkout is the decided commit;
-#   - app-e2e-fallback-late-check: after the native suite passed, reads CircleCI again (waiting up to 15 min for a run that is still
-#     going); a genuine CircleCI failure for this commit fails the pipeline (contradictory evidence is never resolved in favour of a
+#   - app-e2e-fallback-late-check: runs next to the native suite (both must pass), reads CircleCI again and waits up to 20 min for a
+#     run that is still going (and up to 10 min for CircleCI to start it); a genuine CircleCI failure for this commit fails the pipeline (contradictory evidence is never resolved in favour of a
 #     pass), and so does a check that cannot run (no token, 4xx).
 # No top-level `variables:` here: executor-plan.sh appends that block.
 include:
@@ -32,8 +32,10 @@ app-e2e-fallback-attribution:
 
 app-e2e-fallback-late-check:
   image: alpine:3.22
-  timeout: 25 minutes # VERIFY_LATE_TIMEOUT (15 min) for a CircleCI run that is still going, plus setup
-  needs: [app-e2e-chromium, app-e2e-webkit, app-e2e-fallback-attribution]
+  timeout: 30 minutes # VERIFY_LATE_TIMEOUT (20 min) for a CircleCI run that is still going, plus setup
+  # Not after the native suite: it runs alongside it, so its wait overlaps the tests instead of adding to the time to green
+  # (it added 5 min on 2026-12-04). The pipeline still needs both: a native failure or a genuine CircleCI failure fails it.
+  needs: [app-e2e-fallback-attribution]
   environment:
     name: circleci-verify # the protected, owner-only environment: the only place CIRCLECI_VERIFIER_TOKEN exists
     deployment_tier: testing
@@ -44,8 +46,13 @@ app-e2e-fallback-late-check:
   variables:
     GIT_DEPTH: "1"
     CIRCLECI_PROJECT_ID: 23bc7dca-d089-4cae-8391-07b636071cd4
-    VERIFY_LATE_TIMEOUT: "900"
+    # It starts with the native suite (about 12 min), so these waits overlap the tests: a CircleCI result reported within 20 min of
+    # the fallback still counts (a CircleCI run takes 15-21 min), and only a run still going past that leaves the native verdict alone.
+    VERIFY_LATE_TIMEOUT: "1200"
     VERIFY_INTERVAL: "30"
+    # A fallback after the verifier's 2-min window may meet a late webhook or a queued setup: wait up to 10 min for CircleCI to create
+    # the pipeline and start kawalys-heavy (the 2-min window decides the fallback, not whether CircleCI's verdict is read).
+    VERIFY_START_TIMEOUT: "600"
   script:
     - unset VERIFY_SHA CIRCLECI_API VERIFY_DECISION_ENV
     - apk add --no-cache curl jq git >/dev/null

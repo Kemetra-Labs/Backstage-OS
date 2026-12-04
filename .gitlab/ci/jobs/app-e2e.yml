@@ -1,5 +1,5 @@
 # App browser suite (GitHub job `app-e2e`): built once per job, split by browser project and Playwright shard.
-# chromium 1/2 and 2/2, webkit 1/5 to 5/5 (GitHub runs webkit in 3; same tests, more shards: BACK-221 Track A; webkit
+# chromium 1/2 and 2/2, webkit 1/8 to 8/8 (GitHub runs webkit in 3; same tests, more shards: BACK-221 Track A; webkit
 # shards are balanced by measured file duration, BACK-221 S1). Node 22 as on GitHub; the browser is
 # installed from the lockfile-pinned Playwright. Individual Playwright test timeouts are unchanged (app/playwright.config.ts).
 .app-e2e:
@@ -62,5 +62,5 @@ app-e2e-webkit:
   parallel:
     matrix:
       - PROJECT: webkit
-        SHARDS: "5"
-        SHARD: ["1", "2", "3", "4", "5"]
+        SHARDS: "8" # 5 took 17 min on 2026-12-04 (pipeline 3155065325); 8 brings the slowest shard to about the a11y spec file
+        SHARD: ["1", "2", "3", "4", "5", "6", "7", "8"]

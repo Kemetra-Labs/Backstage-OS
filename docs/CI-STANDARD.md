@@ -66,8 +66,9 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 ### How routing works
 The child pipeline holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`). With
 `executor: circleci` in `.circleci/heavy-suite.json`, a routed suite's fragment is swapped for its verifier fragment
-(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 12 minutes in `delayed` state (no runner, no compute minutes), then polls
-every 30 s on the small runner (12 is about when CircleCI finishes; a longer delay adds directly to the time to green). On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
+(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 1 minute in `delayed` state (no runner, no compute minutes), then polls
+every 30 s on the small runner for the whole CircleCI run (owner, 2026-12-04: no long first wait, and a CircleCI stall must be
+detected within 2 minutes; the cost is about 15 small-runner minutes per pipeline). On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
 `.circleci/select.mjs` validates `heavy-suite.json`, stops when the executor is `native`, runs the Smart CI classifier with the
 base GitLab uses (merge base with `main` on a branch, the previous revision on `main`, a full run when none is known) and stops
 when `app_e2e=false`. Otherwise it continues the pipeline with `.circleci/heavy.yml` (`kawalys-heavy`), passing the sizing as
@@ -85,24 +86,29 @@ for the same commit instead of failing the merge request on an outage. The verdi
 | test failure | a CircleCI job `failed` or `timedout`, `app-e2e-complete` failed, the pipeline `errored`, or the setup workflow failed or did not start the heavy workflow | 1 | the verifier fails, `gate` fails, no fallback |
 | ambiguous | `canceled`, `unauthorized`, `not_run`, a workflow that failed with no failed and no infrastructure job | 1 | fail closed, no fallback; manual recovery |
 | config | no token, an HTTP 4xx before any API read succeeded (token, project); a 4xx after a successful read is retried like a 5xx, a bad argument or `VERIFY_*` setting | 1 | fail closed, no fallback; fix the setup |
-| infrastructure | jobs ended `infrastructure_fail`, none failed and none is still running; 10 consecutive API reads answered 5xx/429/no connection (5 min); no CircleCI pipeline for the commit 20 min after the verifier starts; no final result at the 45-minute deadline | 75 | allowed failure of the verifier; `app-e2e-executor` runs `fallback-native.yml` and adopts its status |
+| infrastructure | jobs ended `infrastructure_fail`, none failed and none is still running; 4 consecutive failed API reads (5xx/429/no connection, or a 4xx after a read worked; about 2 min); no CircleCI pipeline for the commit, or no `kawalys-heavy` workflow in it while the setup has not ended (not started, queued, running, on hold), 2 min after the verifier starts; no final result at the 30-minute deadline | 75 | allowed failure of the verifier; `app-e2e-executor` runs `fallback-native.yml` and adopts its status |
 
 Rules:
 1. **A genuine failure is never bypassed.** A `failed` or `timedout` job wins over any `infrastructure_fail` in the same workflow;
    only exit 75 is an allowed failure, and it is allowed only because `app-e2e-executor` (always present, never allowed to fail,
    `strategy: depend`) then carries the suite's result. `test-select-suites.sh` enforces that pairing.
 2. **Same coverage, same commit.** The native plan includes the unchanged native suite (`.gitlab/ci/jobs/app-e2e.yml`: Chromium 2
-   shards, WebKit 5 duration-balanced shards, lockfile-pinned Playwright), the one `KAWALYS_HEAVY_EXECUTOR=native` runs.
+   shards, WebKit 8 duration-balanced shards, lockfile-pinned Playwright), the one `KAWALYS_HEAVY_EXECUTOR=native` runs.
    `executor-plan.sh` writes the plan only after checking that the decision names the checked-out 40-character commit, an executor
    and verdict that match the exit code, and a safe reason; any doubt exits 1. A stale result (another commit), a short-SHA match
    or an API-triggered pipeline is never accepted as a pass.
-3. **Late CircleCI results.** After the native suite passed, `app-e2e-fallback-late-check` reads CircleCI again
-   (`VERIFY_MODE=late`, waiting up to 15 minutes for a run that is still going): a genuine CircleCI failure for the commit fails the
+3. **Late CircleCI results.** Alongside the native suite (both are mandatory jobs of the fallback pipeline, so its wait overlaps the
+   tests), `app-e2e-fallback-late-check` reads CircleCI again (`VERIFY_MODE=late`, waiting up to 20 minutes for a run that is
+   still going and up to 10 minutes for CircleCI to create the pipeline and start `kawalys-heavy`, for a late webhook or a queued
+   setup): a genuine CircleCI failure for the commit fails the
    pipeline (contradictory evidence), and so does a check that cannot run (config); no pipeline, infrastructure or still running
    keeps the native verdict. A CircleCI result that arrives after the pipeline ended changes nothing it already decided.
 4. **Duplicate execution.** On a pass or a failure the suite runs once. A fallback after an infrastructure failure has nothing to
-   duplicate; only the deadline and no-pipeline cases can overlap with a CircleCI run that recovers late, because GitLab holds no
-   CircleCI write credential to cancel it (by design, section 2 rule 4).
+   duplicate; the deadline, no-pipeline, no-heavy-workflow and API-outage cases can overlap with a CircleCI run that recovers late,
+   because GitLab holds no CircleCI write credential to cancel it (by design, section 2 rule 4). That costs one native run (about
+   100 GitLab runner minutes) on top of the CircleCI credits. CircleCI's verdict still counts when it arrives within the late
+   check's window (20 minutes after the fallback); a run still going after that leaves the native verdict alone. A setup job still
+   queued 2 minutes after the verifier starts counts as a stall, so heavy CircleCI concurrency can cause such an overlap.
 5. **Attribution and audit.** The verifier log, `decision.env` (30-day artifact) and the downstream plan's variables record the
    verdict, executor (`circleci` or `native-fallback`), reason, commit and CircleCI pipeline; the attribution job prints them.
 6. **Switches.** `KAWALYS_AUTO_FALLBACK` (`on` by default, or `off`; any other value stops `classify`) turns the automatic fallback

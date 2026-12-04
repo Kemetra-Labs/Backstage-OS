@@ -302,7 +302,7 @@ EOF
 [[ -z "$dups" ]] && ok || bad "fragments collide when all are included: $dups"
 # the app browser suite keeps GitHub's shard coverage: chromium 2 shards, webkit 3 shards
 grep -q '^app-e2e-chromium:' "$FRAGMENTS/app-e2e.yml" && grep -q 'SHARDS: "2"' "$FRAGMENTS/app-e2e.yml" && ok || bad "app-e2e.yml lost the chromium job or its 2 shards"
-grep -q '^app-e2e-webkit:' "$FRAGMENTS/app-e2e.yml" && grep -q 'SHARDS: "5"' "$FRAGMENTS/app-e2e.yml" && ok || bad "app-e2e.yml lost the webkit job or its 5 shards"
+grep -q '^app-e2e-webkit:' "$FRAGMENTS/app-e2e.yml" && grep -q 'SHARDS: "8"' "$FRAGMENTS/app-e2e.yml" && ok || bad "app-e2e.yml lost the webkit job or its 8 shards"
 # Every shard 1..N of every project must be listed: a SHARD list shorter than SHARDS would silently skip tests while the gate stays green.
 shards_ok="$(python3 - "$FRAGMENTS/app-e2e.yml" <<'EOF' | tr -d '\r'
 import sys, yaml
