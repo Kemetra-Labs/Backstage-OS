@@ -83,6 +83,15 @@ describe('access route (BACK-183)', () => {
   });
 });
 
+describe('mission route (Mission Control first slice)', () => {
+  it('parses, links and highlights its own nav entry; anything deeper is notFound', () => {
+    expect(parseHash('#/mission')).toEqual({ name: 'mission' });
+    expect(hrefFor({ name: 'mission' })).toBe('#/mission');
+    expect(sectionOf({ name: 'mission' })).toBe('mission');
+    expect(parseHash('#/mission/x').name).toBe('notFound');
+  });
+});
+
 describe('deployments route (BACK-204)', () => {
   it('parses, links and highlights its own nav entry; anything deeper is notFound', () => {
     expect(parseHash('#/deployments')).toEqual({ name: 'deployments' });

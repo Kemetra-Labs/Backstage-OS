@@ -7,7 +7,7 @@ export const hash = (page: Page): Promise<string> => page.evaluate(() => window.
 
 /** Every screen of the app: the V1 screens, the four lens views, and the later screens (BACK-231 D1: access, deployments, review, shadow). */
 export const SCREENS = [
-  '/', '/portfolio', '/city', '/city/RT', '/project/RT', '/project/RT/stock-sync', '/project/KH', '/investigation/INV-DEMO-7', '/evidence/E-1', '/decisions', '/agents', '/sources',
+  '/', '/portfolio', '/city', '/city/RT', '/mission', '/project/RT', '/project/RT/stock-sync', '/project/KH', '/investigation/INV-DEMO-7', '/evidence/E-1', '/decisions', '/agents', '/sources',
   '/map', '/map/retail-tower/inventory', '/sources/observatory', '/investigation/INV-DEMO-7/replay', '/agents/deck',
   '/access', '/deployments', '/review', '/review/00000000-0000-4000-8000-0000000000b1/12', '/shadow',
 ] as const;
