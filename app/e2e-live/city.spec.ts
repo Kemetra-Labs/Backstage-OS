@@ -32,6 +32,8 @@ test('live city: the buildings the server sent, marked live and never demo, noth
   expect(body.state).toBe('ok');
   expect(body.buildings.map((b) => b.name)).toEqual([ALPHA, BETA]);
   expect(body.buildings.every((b) => b.district === 'unknown' && b.floors.length === 1)).toBe(true);
+  // Positive as well as negative: Beta's floor holds exactly the one repository the owner may read, and not the revoked one.
+  expect(body.buildings[1]!.floors[0]!.repositories.map((r) => r.externalRef)).toEqual(['example-org/capped']);
 
   const panel = page.getByTestId('city');
   await expect(page.getByTestId('city-live')).toBeVisible();
@@ -56,6 +58,7 @@ test('live anatomy: City, then the building, then back; its floors and repositor
   await signedIn(page, '/city');
   const body = await city(page);
   const alpha = body.buildings.find((b) => b.name === ALPHA)!;
+  // The seeded project's grant is active here: this file runs after capped.spec.ts and before the specs that revoke and restore grants.
   const floor = alpha.floors[0]!;
 
   await page.getByTestId(`city-open-${alpha.productId}`).click();
@@ -67,6 +70,9 @@ test('live anatomy: City, then the building, then back; its floors and repositor
   await expect(page.getByTestId('anatomy-elevation')).toBeVisible();
   await expect(page.getByTestId('city-elevation')).toHaveAttribute('data-floors', '1');
   await expect(page.getByTestId(`city-floor-${floor.projectId}`)).toContainText(floor.repositories[0]!.externalRef);
+  // Picking the band (pointer only) marks its floor in the list.
+  await page.getByTestId(`city-elev-band-${floor.projectId}`).click();
+  await expect(page.getByTestId(`city-floor-${floor.projectId}`)).toHaveAttribute('data-selected', 'true');
   // Only this building: the other one is not on this page.
   await expect(page.getByTestId('anatomy-body')).not.toContainText(BETA);
 
