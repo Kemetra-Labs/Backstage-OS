@@ -9,6 +9,7 @@ describe('parseHash', () => {
     ['#/home', { name: 'home' }],
     ['#/portfolio', { name: 'portfolio' }],
     ['#/city', { name: 'city' }],
+    ['#/city/RT', { name: 'anatomy', productId: 'RT' }],
     ['#/project/RT', { name: 'project', projectId: 'RT' }],
     ['#/project/RT/stock-sync', { name: 'project', projectId: 'RT', componentId: 'stock-sync' }],
     ['#/investigation/INV-DEMO-7', { name: 'investigation', id: 'INV-DEMO-7' }],
@@ -33,7 +34,7 @@ describe('parseHash', () => {
     expect(parseHash(hash)).toEqual(route);
   });
 
-  it.each(['#/nope', '#/home/x', '#/portfolio/x', '#/city/x', '#/project', '#/project/a/b/c', '#/investigation', '#/evidence',
+  it.each(['#/nope', '#/home/x', '#/portfolio/x', '#/city/a/b', '#/city/%3Cx%3E', '#/project', '#/project/a/b/c', '#/investigation', '#/evidence',
     '#/decisions/a/b', '#/agents/x', '#/sources/x', '#/map/nope', '#/agents/nope', '#/agents/deck/a/b', '#/agents/deck/%3Cx%3E', '#/investigation/X/nope', '#/investigation/X/replay/a/b', '#/investigation/X/replay/%3Cx%3E', '#/sources/nope', '#/sources/observatory/nope', '#/sources/observatory/github/x', '#/sources/sentry', '#/sources/observatory/%3Cx%3E', '#/map/all/a/b', '#/map/retail-tower/%3Cx%3E', '#/map/%E0%A4%A', '#/map//x', '#/project/%E0%A4%A', '#/project/<script>'])('%s is notFound', (hash) => {
     expect(parseHash(hash).name).toBe('notFound');
   });
@@ -45,7 +46,7 @@ describe('parseHash', () => {
 
 describe('hrefFor', () => {
   const routes: Route[] = [
-    { name: 'home' }, { name: 'portfolio' }, { name: 'city' }, { name: 'project', projectId: 'RT' },
+    { name: 'home' }, { name: 'portfolio' }, { name: 'city' }, { name: 'anatomy', productId: 'RT' }, { name: 'project', projectId: 'RT' },
     { name: 'project', projectId: 'RT', componentId: 'stock-sync' }, { name: 'investigation', id: 'INV-DEMO-7' },
     { name: 'evidence', id: 'E-1' }, { name: 'evidence', id: 'E-1', from: 'INV-DEMO-7' }, { name: 'decisions' },
     { name: 'decision', id: 'DEC-DEMO-3' }, { name: 'agents' }, { name: 'sources' },

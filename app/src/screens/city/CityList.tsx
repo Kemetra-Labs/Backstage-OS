@@ -7,6 +7,8 @@ type Ok = Extract<CityView, { state: 'ok' }>;
 export interface CityLinks {
   /** Where a floor's own page is, or null when it has none (a floor is then shown, never linked to nothing). */
   readonly floor?: (building: CityBuilding, floor: CityFloor) => string | null;
+  /** The building's own page (its anatomy) with the words of the link, or null when it has none. */
+  readonly building?: (building: CityBuilding) => { readonly href: string; readonly label: string } | null;
 }
 
 interface Props {
@@ -17,9 +19,9 @@ interface Props {
   readonly selectedId?: string | null;
 }
 
-const Ref = ({ v }: { readonly v: string }) => <bdi dir="ltr" className="city-ref">{v}</bdi>;
+export const Ref = ({ v }: { readonly v: string }) => <bdi dir="ltr" className="city-ref">{v}</bdi>;
 
-function Location({ l, copy }: { readonly l: CityLocation; readonly copy: CityCopy }) {
+export function Location({ l, copy }: { readonly l: CityLocation; readonly copy: CityCopy }) {
   return (
     <>
       <Ref v={l.externalRef} />
@@ -55,6 +57,10 @@ export function CityList({ city, copy, links, selectedId = null }: Props) {
             {city.buildings.map((b) => (
               <li key={b.id} className="city-building" data-testid={`city-building-${b.id}`} data-fact={`building:${b.id}`} aria-current={b.id === selectedId ? 'true' : undefined}>
                 <h3><bdi dir="ltr">{b.name}</bdi></h3>
+                {(() => {
+                  const own = links?.building?.(b) ?? null;
+                  return own ? <p className="city-open"><a href={own.href} data-testid={`city-open-${b.id}`}>{own.label}</a></p> : null;
+                })()}
                 <p className="city-district" data-fact={`district:${b.id}:unknown`} data-testid="city-district">
                   <span className="city-district-label">{copy.district.label}</span>{' '}
                   <span className="city-unknown" data-unknown>{copy.district.unknown}</span>
