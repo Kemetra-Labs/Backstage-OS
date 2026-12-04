@@ -6,6 +6,7 @@
 # (.gitlab/ci/e2e-split.mjs + e2e-timings/webkit.tsv, S1). Sizing comes from .circleci/heavy-suite.json (validated by
 # select.mjs); the defaults below are the proven A4 values: `large` (4 vCPU, 8 GB; CPU-bound at 1.8-3.0 cores, memory at most
 # 1.5 GB), 1 worker (A2: 2 workers timed out on 4 vCPU), Chromium 2 nodes, WebKit 5 nodes.
+# heavy-suite.json overrides them; it runs WebKit on 6 nodes since 2026-12-04 (shards ~13 min instead of up to ~20).
 # Coverage is enforced, not assumed: app-e2e-complete fails unless every node reported, every test of this commit's Playwright
 # inventory ran exactly once (by test id), none failed, and every skip has an approved reason (.circleci/completeness.mjs).
 version: 2.1
