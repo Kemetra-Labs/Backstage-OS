@@ -1,0 +1,85 @@
+// Workspace Anatomy, first slice: one building of the Living City as a page of its own (default build: the committed fixture, no
+// request). It says exactly the facts the city says for that product (AJ-02), and nothing for a product that is not in the view.
+import { expect, test } from '@playwright/test';
+import { WORLD } from '../src/fixture/world';
+import { anatomyFacts, anatomyFor } from '../src/view/anatomyView';
+import { cityFacts, cityViewFromWorld } from '../src/view/cityView';
+import { LANGS, PERSONAS, WIDTHS, openRoute } from './helpers';
+
+const city = cityViewFromWorld(WORLD);
+const all = cityFacts(city);
+const product = city.buildings.find((b) => b.id === 'RT') ?? city.buildings[0]!;
+const anatomy = anatomyFor(city, product.id)!;
+const facts = anatomyFacts(anatomy);
+
+for (const lang of LANGS) {
+  for (const persona of PERSONAS) {
+    test(`anatomy ${lang}/${persona}: this building's facts only, a subset of the city's, marked demo, no request`, async ({ page }) => {
+      const requests: string[] = [];
+      page.on('request', (r) => { if (/\/api\//.test(r.url())) requests.push(r.url()); });
+      const errors = await openRoute(page, `/city/${product.id}`, { lang, persona });
+      await expect(page.getByTestId('anatomy-body')).toBeVisible();
+      await expect(page.getByTestId('anatomy-demo')).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      await expect(page.locator('h1')).toContainText(product.name);
+      const shown = await page.locator('[data-fact]').evaluateAll((els) => els.map((e) => e.getAttribute('data-fact')));
+      expect(shown).toEqual(facts);
+      expect(shown.every((f) => all.includes(f!))).toBe(true);
+      await expect(page.locator('[data-count="floors"]')).toHaveText(String(product.floors.length));
+      await expect(page.locator('[data-count="bridges"]')).toHaveText('0');
+      await expect(page.getByTestId('anatomy-no-bridges')).toBeVisible();
+      await expect(page.getByTestId('city-district').locator('[data-unknown]')).toHaveText(lang === 'ar' ? 'غير معروف' : 'Unknown');
+      await expect(page.locator('[data-health], [data-state="ok"], .triad')).toHaveCount(0);
+      expect(requests).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  }
+}
+
+test('a product that is not in the view is said in words, with no building drawn', async ({ page }) => {
+  for (const lang of LANGS) {
+    await openRoute(page, '/city/NOPE', { lang, persona: 'owner' });
+    await expect(page.getByTestId('anatomy-not-found')).toBeVisible();
+    await expect(page.getByTestId('anatomy-body')).toHaveCount(0);
+    await expect(page.locator('[data-fact]')).toHaveCount(0);
+  }
+});
+
+test('the city opens a building, the page marks the Living City current, and the way back returns to the list', async ({ page }) => {
+  await openRoute(page, '/city', { lang: 'en', persona: 'owner' });
+  const open = page.getByTestId(`city-open-${product.id}`);
+  await expect(open).toHaveAttribute('href', new RegExp(`#/city/${product.id}$`));
+  await open.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('anatomy-body')).toBeVisible();
+  await expect(page.locator('a[data-nav="city"]')).toHaveAttribute('aria-current', 'page');
+  await page.getByTestId('anatomy-back').click();
+  await expect(page.getByTestId('city-list')).toBeVisible();
+});
+
+test('a floor on the anatomy page links to its component page', async ({ page }) => {
+  await openRoute(page, `/city/${product.id}`, { lang: 'en', persona: 'owner' });
+  const floor = product.floors[0]!;
+  await expect(page.getByTestId(`city-floor-${floor.id}`).locator('a')).toHaveAttribute('href', new RegExp(`#/project/${product.id}/${floor.key}$`));
+});
+
+test('the Inspector of the opt-in scene opens the selected building', async ({ page }) => {
+  await openRoute(page, '/city', { lang: 'en', persona: 'owner' });
+  await page.getByRole('button', { name: 'City' }).click();
+  const inspector = page.getByTestId('city-inspector');
+  await expect(inspector).toBeVisible();
+  // Select by the scene's own label button: the scene and the Inspector share the selection.
+  await page.getByRole('button', { name: new RegExp(product.name) }).first().click();
+  await expect(inspector).toHaveAttribute('data-selected', product.id);
+  await expect(page.getByTestId('city-inspector-open')).toHaveAttribute('href', new RegExp(`#/city/${product.id}$`));
+});
+
+for (const width of WIDTHS) {
+  test(`anatomy at ${width}px: nothing overflows sideways, EN and AR`, async ({ page }) => {
+    for (const lang of LANGS) {
+      await openRoute(page, `/city/${product.id}`, { lang, width });
+      await expect(page.getByTestId('anatomy-body')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    }
+  });
+}
