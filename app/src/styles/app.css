@@ -84,6 +84,9 @@ main {
   padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left));
 }
 main:focus { outline: none; }
+/* BACK-124: the notice's status region stays mounted while empty (so a screen reader announces its lines when they arrive).
+   `main` is a grid with a gap, so an empty region taken out of the flow keeps it from adding a blank row; it joins the flow when filled. */
+.ctx-region:empty { position: absolute; }
 .crumbs ol { display: flex; flex-wrap: wrap; gap: 4px; font-size: 13px; color: var(--muted); }
 /* "›" is a bidi-mirrored character, so it already points the right way in RTL. No override. */
 .crumbs li + li::before { content: "›"; margin-inline-end: 4px; }

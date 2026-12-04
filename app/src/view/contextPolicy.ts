@@ -2,7 +2,7 @@
 // show. The check is made against the persona-projected world, so a record the viewer may not see and one that does not exist
 // give the same answer ('unavailable'); the notice never tells a viewer that a hidden record exists.
 import type { World } from '../contract/world';
-import { readContext, resolveContext, type ContextFallback, type ContextKey, type ContextPolicy, type ContextRead } from '../nav/context';
+import { readContext, resolveContext, type ContextFallback, type ContextKey, type ContextPolicy, type ContextRead, type ViewContext } from '../nav/context';
 import type { Route } from '../nav/routes';
 import { componentById, evidenceById, investigationById, projectById } from './world';
 
@@ -33,12 +33,10 @@ function pathNames(route: Route): Partial<Record<ContextKey, string>> {
 }
 
 /**
- * The context in effect on a screen: the well-formed parts of the hash that the route does not contradict and the viewer may see.
- * Everything else is a fallback: malformed or repeated parts and parts the path contradicts are `invalid`, parts the viewer's world
- * does not hold are `unavailable`. A product the path contradicts takes its component with it.
+ * The well-formed parts of a read, minus the parts the route's own path contradicts (the path wins). The removed parts come back as
+ * `invalid` fallbacks. A product the path contradicts takes its component with it.
  */
-export function viewContextFor(hash: string, route: Route, world: World): ContextRead {
-  const read = readContext(hash);
+function withoutContradictions(read: ContextRead, route: Route): { readonly kept: ViewContext; readonly contradicted: readonly ContextFallback[] } {
   const kept: { -readonly [K in ContextKey]?: ContextRead['context'][K] } = { ...read.context };
   const contradicted: ContextFallback[] = [];
   const named = pathNames(route);
@@ -52,6 +50,26 @@ export function viewContextFor(hash: string, route: Route, world: World): Contex
       contradicted.push({ key: 'component', reason: 'invalid' });
     }
   }
+  return { kept, contradicted };
+}
+
+/**
+ * The context in effect on a screen: the well-formed parts of the hash that the route does not contradict and the viewer may see.
+ * Everything else is a fallback: malformed or repeated parts and parts the path contradicts are `invalid`, parts the viewer's world
+ * does not hold are `unavailable`. A product the path contradicts takes its component with it.
+ */
+export function viewContextFor(hash: string, route: Route, world: World): ContextRead {
+  const read = readContext(hash);
+  const { kept, contradicted } = withoutContradictions(read, route);
   const resolved = resolveContext({ context: kept, fallbacks: read.fallbacks }, policyFor(world));
   return { context: resolved.context, fallbacks: [...resolved.fallbacks, ...contradicted] };
+}
+
+/**
+ * The context a link on this screen carries to the next one (BACK-124, LI-B05 review). It is what the notice leaves standing: a part
+ * the notice reports as ignored because the path contradicts it is not carried, so the next screen never applies what this one said
+ * it did not show. `unavailable` parts still travel: the next screen judges them again, for its own viewer and its own world.
+ */
+export function carriedContextFor(hash: string, route: Route): ViewContext {
+  return withoutContradictions(readContext(hash), route).kept;
 }

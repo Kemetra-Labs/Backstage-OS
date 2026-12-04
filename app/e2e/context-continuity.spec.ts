@@ -104,7 +104,7 @@ test('a link inside a screen keeps the context on the next screen and on the way
 test('part of the requested view that cannot be shown is said in both languages and travels on with the links', async ({ page }) => {
   await openRoute(page, '/portfolio?product=ZZ&at=2026-12-01T09:00:00Z&filter=failing', { lang: 'en', persona: 'owner' });
   await expect(notice(page)).toBeVisible();
-  await expect(notice(page)).toHaveAttribute('role', 'status');
+  await expect(page.getByTestId('context-notice-region')).toHaveAttribute('role', 'status');
   await expect(notice(page)).toContainText('Part of the requested view is not shown');
   await expect(lines(page)).toHaveText([
     'The requested product is not available here.',

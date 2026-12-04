@@ -95,9 +95,11 @@ test('copy status resets when persona changes', async ({ page, context, browserN
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await load(page);
   await page.getByRole('button', { name: 'Copy proposal text' }).click();
-  await expect(page.getByRole('status')).toHaveText('Copied');
+  // The copy status sits beside its button; the view-context notice region is a second status element on every screen.
+  const copyStatus = page.locator('.proposal-actions').getByRole('status');
+  await expect(copyStatus).toHaveText('Copied');
   await page.getByRole('button', { name: 'Technical', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('');
+  await expect(copyStatus).toHaveText('');
 });
 
 test('persona redaction: raw output for technical only', async ({ page }) => {

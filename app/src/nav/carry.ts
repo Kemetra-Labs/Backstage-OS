@@ -2,8 +2,9 @@
 // `carry` from the app context (App.tsx builds it from useHash, so a link is rebuilt whenever the hash changes); code that
 // navigates from an event handler or outside React calls carryNow, which reads the hash as it is at that moment.
 import { useSyncExternalStore } from 'react';
-import { hrefCarrying } from './context';
-import type { Route } from './routes';
+import { carriedContextFor } from '../view/contextPolicy';
+import { carryContext } from './context';
+import { parseHash, type Route } from './routes';
 
 const subscribe = (notify: () => void): (() => void) => {
   window.addEventListener('hashchange', notify);
@@ -14,4 +15,7 @@ const subscribe = (notify: () => void): (() => void) => {
 export const useHash = (): string => useSyncExternalStore(subscribe, () => window.location.hash, () => '');
 
 /** The href for the next screen, carrying the view context of the hash as it is now. Without a context it is exactly hrefFor(next). */
-export const carryNow = (next: Route): string => hrefCarrying(window.location.hash, next);
+export const carryNow = (next: Route): string => {
+  const hash = window.location.hash;
+  return carryContext(carriedContextFor(hash, parseHash(hash)), next);
+};
