@@ -14,8 +14,8 @@ test('the Explorer links (Supporting and Siblings) carry the view context', asyn
   await openRoute(page, `/evidence/E-1?from=INV-DEMO-7&product=RT&${AT}`, { lang: 'en', persona: 'technical' });
   const supporting = page.getByTestId('supporting-entities').locator('a');
   const siblings = page.getByTestId('sibling-evidence').locator('a');
-  expect(await supporting.count()).toBeGreaterThan(0);
-  expect(await siblings.count()).toBeGreaterThan(0);
+  await expect(supporting.first()).toBeVisible();
+  await expect(siblings.first()).toBeVisible();
   for (const links of [supporting, siblings]) {
     for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''))) {
       expect(href, href).toContain(AT);
@@ -23,6 +23,7 @@ test('the Explorer links (Supporting and Siblings) carry the view context', asyn
   }
   // The path names the product on a project link, so only the point in history goes on to it; a case link keeps both.
   await expect(supporting.filter({ hasText: /case/i }).first()).toHaveAttribute('href', `#/investigation/INV-DEMO-7?product=RT&${AT}`);
+  await expect(page.getByTestId('supporting-entities').locator('a[href^="#/project/RT?"]:not([href*="component"])').first()).toHaveAttribute('href', `#/project/RT?${AT}`);
   await supporting.filter({ hasText: /case/i }).first().click();
   await expect.poll(() => hashOf(page)).toBe(`#/investigation/INV-DEMO-7?product=RT&${AT}`);
 });
@@ -38,7 +39,7 @@ test('a sibling evidence link keeps its case and the context', async ({ page }) 
 test('the Home activity "Open case" link carries the view context', async ({ page }) => {
   await openRoute(page, `/?product=RT&${AT}`, { lang: 'en', persona: 'owner' });
   const links = page.getByRole('list', { name: 'Recent activity' }).locator('a[href^="#/investigation/"]');
-  expect(await links.count()).toBeGreaterThan(0);
+  await expect(links.first()).toBeVisible();
   for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''))) {
     expect(href, href).toMatch(new RegExp(`^#/investigation/[A-Za-z0-9._-]+\\?product=RT&${AT}$`));
   }
@@ -74,6 +75,12 @@ test('the notice region is mounted before it has anything to say, and the same e
   const region = page.getByTestId('context-notice-region');
   await expect(region).toHaveAttribute('role', 'status');
   await expect(region).toBeEmpty();
+  // `main` is a grid with a gap: an empty region must not add a blank row above the screen's own content.
+  const lead = await page.locator('main#main').evaluate((m) => {
+    const first = [...m.children].find((c) => c.getAttribute('data-testid') !== 'context-notice-region')!;
+    return first.getBoundingClientRect().top - m.getBoundingClientRect().top - parseFloat(getComputedStyle(m).paddingTop);
+  });
+  expect(lead).toBeLessThan(1);
   await region.evaluate((el) => { el.setAttribute('data-same-node', 'yes'); });
   await page.evaluate(() => { window.location.hash = '#/portfolio?product=ZZ'; });
   await expect(lines(page)).toHaveCount(1);

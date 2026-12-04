@@ -17,7 +17,7 @@ export function ContextNotice() {
     return f ? [{ key, text: shell.contextNotice[f.reason][key] }] : [];
   });
   return (
-    <div role="status" data-testid="context-notice-region">
+    <div role="status" className="ctx-region" data-testid="context-notice-region">
       {lines.length > 0 && (
         <div className="ctx-notice note" data-testid="context-notice">
           <p><strong>{shell.contextNotice.title}</strong></p>
