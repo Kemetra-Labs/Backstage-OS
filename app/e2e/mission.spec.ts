@@ -3,11 +3,13 @@
 // item to the screen that owns it, and claims no live agent execution.
 import { expect, test } from '@playwright/test';
 import { WORLD } from '../src/fixture/world';
+import { authorizedWorld } from '../src/view/authorize';
 import { missionFacts, missionViewFor } from '../src/view/missionView';
 import { LANGS, PERSONAS, WIDTHS, openRoute } from './helpers';
 
-const view = missionViewFor(WORLD);
-const facts = missionFacts(view);
+// The page is cut from the World the reader's persona may see (hidden equals missing), so the expectation is too.
+const viewFor = (persona: (typeof PERSONAS)[number]) => missionViewFor(authorizedWorld(WORLD, persona));
+const view = viewFor('owner');
 
 for (const lang of LANGS) {
   for (const persona of PERSONAS) {
@@ -15,6 +17,8 @@ for (const lang of LANGS) {
       const requests: string[] = [];
       page.on('request', (r) => { if (/\/api\//.test(r.url())) requests.push(r.url()); });
       const errors = await openRoute(page, '/mission', { lang, persona });
+      const view = viewFor(persona);
+      const facts = missionFacts(view);
       await expect(page.getByTestId('mission')).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
       await expect(page.locator('h1')).toHaveText(lang === 'ar' ? 'مركز التحكم بالمهام' : 'Mission Control');

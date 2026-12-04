@@ -35,6 +35,16 @@ describe('missionViewFor', () => {
     expect(new Set(facts).size).toBe(facts.length);
   });
 
+  it('carries every displayed value in the fact, so a wrong priority, project or count cannot pass', () => {
+    const d = v.decisions[0]!;
+    const c = v.cases[0]!;
+    expect(missionFacts(v)).toContain(`decision:${d.id}:${d.classification}:${d.priority}:${d.projectId}`);
+    expect(missionFacts(v)).toContain(`case:${c.id}:${c.status}:${c.projectId}:${c.evidenceCount}`);
+    const other = d.priority === 'high' ? 'low' : 'high';
+    const changed = missionViewFor({ ...WORLD, decisions: WORLD.decisions.map((x) => (x.id === d.id ? { ...x, priority: other } : x)) });
+    expect(missionFacts(changed)).not.toEqual(missionFacts(v));
+  });
+
   it('says nothing for a world with no cases, decisions or agents', () => {
     const empty = missionViewFor({ ...WORLD, investigations: [], decisions: [], agents: [] });
     expect(empty.cases).toEqual([]);

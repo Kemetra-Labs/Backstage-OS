@@ -7,7 +7,7 @@ const GROUPS = {
   en: ['Overview', 'Product Workspace', 'Mission Control', 'Observatory'],
   ar: ['نظرة عامة', 'مساحة عمل المنتج', 'مركز التحكم بالمهام', 'المرصد'],
 } as const;
-const ENTRIES = ['home', 'portfolio', 'city', 'project', 'map', 'review', 'investigation', 'decisions', 'agents', 'sources', 'deployments', 'access'];
+const ENTRIES = ['home', 'portfolio', 'city', 'project', 'map', 'review', 'mission', 'investigation', 'decisions', 'agents', 'sources', 'deployments', 'access'];
 
 for (const lang of LANGS) {
   test(`navigation ${lang}: four headed groups, each heading names its list, and every entry is still there`, async ({ page }) => {

@@ -52,11 +52,11 @@ export function missionViewFor(w: World): MissionView {
   };
 }
 
-/** Every fact the page tells, one string each, in the order they are shown. */
+/** Every fact the page tells, one string each, in the order they are shown: every value the page shows for an item is in its string. */
 export function missionFacts(v: MissionView): readonly string[] {
   return [
-    ...v.cases.map((c) => `case:${c.id}:${c.status}`),
-    ...v.decisions.map((d) => `decision:${d.id}:${d.classification}`),
+    ...v.cases.map((c) => `case:${c.id}:${c.status}:${c.projectId}:${c.evidenceCount}`),
+    ...v.decisions.map((d) => `decision:${d.id}:${d.classification}:${d.priority}:${d.projectId}`),
     `governance:${v.governance.proposed}:${v.governance.approved}`,
     `agents:${v.agents.total}:${v.agents.byState.watching}:${v.agents.byState.idle}:${v.agents.byState.paused}:${v.agents.byState.not_enabled}`,
   ];

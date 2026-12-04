@@ -36,7 +36,7 @@ export function Mission() {
           ) : (
             <ul className="rows">
               {v.cases.map((c) => (
-                <li key={c.id} className="row-item" data-fact={`case:${c.id}:${c.status}`}>
+                <li key={c.id} className="row-item" data-fact={`case:${c.id}:${c.status}:${c.projectId}:${c.evidenceCount}`}>
                   <p className="home-row-title"><LP t={c.title} /></p>
                   <p className="note">
                     <span className="mission-status">{m.cases.status[c.status]}</span> · <bdi dir="ltr">{c.projectName}</bdi> · {h.investigations.evidenceCount(c.evidenceCount)}
@@ -57,7 +57,7 @@ export function Mission() {
           ) : (
             <ul className="rows">
               {v.decisions.map((d) => (
-                <li key={d.id} className="row-item" data-fact={`decision:${d.id}:${d.classification}`}>
+                <li key={d.id} className="row-item" data-fact={`decision:${d.id}:${d.classification}:${d.priority}:${d.projectId}`}>
                   <p className="home-row-title"><LP t={d.title} /></p>
                   <p className="note">
                     <span className="mission-status">{m.decisions.classification[d.classification]}</span> · <bdi dir="ltr">{d.projectName}</bdi> · {h.proposals.priority}: {shell.severity[d.priority]}
