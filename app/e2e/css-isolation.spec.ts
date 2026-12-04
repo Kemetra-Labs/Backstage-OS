@@ -16,7 +16,7 @@ const SEMANTIC = new URL('../src/styles/semantic.css', import.meta.url);
 const EMBED_CSS = [...EMBED.map((n) => new URL(`${n}.css`, V2)), SEMANTIC]
   .map((u) => readFileSync(u, 'utf8').replace(/url\([^)]*\)/g, 'url(data:,)')).join('\n');
 
-const ROUTES = ['/', '/portfolio', '/project/RT', '/project/RT/stock-sync', '/investigation/INV-DEMO-7', '/evidence/E-1', '/decisions', '/agents', '/sources'];
+const ROUTES = ['/', '/portfolio', '/city', '/project/RT', '/project/RT/stock-sync', '/investigation/INV-DEMO-7', '/evidence/E-1', '/decisions', '/agents', '/sources'];
 const PROPS = [
   'display', 'position', 'boxSizing', 'color', 'backgroundColor', 'backgroundImage', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight',
   'letterSpacing', 'textTransform', 'textDecorationLine', 'textWrap', 'fontVariantNumeric', 'listStyleType', 'cursor', 'opacity',

@@ -21,6 +21,7 @@ import { Home } from './screens/Home';
 import { InvestigationRoute } from './screens/InvestigationRoute';
 import { NotFound } from './screens/NotFound';
 import { Portfolio } from './screens/Portfolio';
+import { City } from './screens/City';
 import { Project } from './screens/Project';
 import { ReviewRoom } from './screens/ReviewRoom';
 import { Deployments } from './screens/Deployments';
@@ -49,6 +50,7 @@ function screenFor(route: Route) {
   switch (route.name) {
     case 'home': return <Home />;
     case 'portfolio': return <Portfolio />;
+    case 'city': return <City />;
     case 'map': return <MissionMap />;
     case 'project': return <Project projectId={route.projectId} {...(route.componentId ? { componentId: route.componentId } : {})} />;
     case 'investigation': return <InvestigationRoute id={route.id} />;

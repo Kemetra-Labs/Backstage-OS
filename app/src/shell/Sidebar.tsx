@@ -12,6 +12,7 @@ const GROUPS: ReadonlyArray<{ group: NavGroup; items: ReadonlyArray<{ key: NavKe
   { group: 'overview', items: [
     { key: 'home', route: { name: 'home' } },
     { key: 'portfolio', route: { name: 'portfolio' } },
+    { key: 'city', route: { name: 'city' } },
   ] },
   { group: 'workspace', items: [
     { key: 'project', route: { name: 'project', projectId: 'RT' } },

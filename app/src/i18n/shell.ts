@@ -7,7 +7,7 @@ import type { ContextKey } from '../nav/context';
 export type StateKind = 'loading' | 'empty' | 'error' | 'restricted' | 'unavailable' | 'not_configured' | 'unknown';
 /** The live states a panel can show instead of data (BACK-51 P1); live/reads.ts LiveFailure plus loading. */
 export type LiveStateKey = 'loading' | 'not_found' | 'notChosen' | 'unavailable' | 'invalid' | 'rate_limited' | 'error' | 'locked';
-export type NavKey = 'home' | 'portfolio' | 'map' | 'project' | 'investigation' | 'review' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments';
+export type NavKey = 'home' | 'portfolio' | 'city' | 'map' | 'project' | 'investigation' | 'review' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments';
 /** LI-B04: the headed groups of the main navigation, named after the ratified experiences each entry moves into (Master Pack R1 §1). */
 export type NavGroup = 'overview' | 'workspace' | 'mission' | 'observatory';
 
@@ -121,6 +121,7 @@ const en: ShellCopy = {
   nav: {
     home: 'Command Home',
     portfolio: 'Portfolio',
+    city: 'Living City',
     map: 'Mission Map',
     project: 'Project Intelligence',
     investigation: 'Investigation Room',
@@ -251,6 +252,7 @@ const ar: ShellCopy = {
   nav: {
     home: 'مركز القيادة',
     portfolio: 'المحفظة',
+    city: 'المدينة الحية',
     map: 'خريطة المهام',
     project: 'ذكاء المشروع',
     investigation: 'غرفة التحقيق',

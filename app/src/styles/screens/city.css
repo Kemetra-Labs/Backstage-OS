@@ -1,0 +1,21 @@
+/* BACK-230 item 2a: the Living City list. Plain ledger rows; Unknown is a word with a dashed outline, never a colour alone, and no
+   form here (order, size, weight) encodes health, activity or value. */
+.city-list { display: grid; gap: 22px; min-width: 0; }
+.city-counts { display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.city-section { display: grid; gap: 10px; min-width: 0; }
+.city-section h2 { font-size: 17px; margin: 0; }
+.city-section h3 { font-size: 15px; margin: 8px 0 0; }
+.city-buildings, .city-floors, .city-locations, .city-bridges, .city-plain { display: grid; gap: 0; min-width: 0; }
+.city-building { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); min-width: 0; }
+.city-building:first-child { border-top: 0; padding-top: 0; }
+.city-building h3 { font-size: 16px; margin: 0; }
+.city-floor { display: grid; gap: 4px 16px; padding: 10px 0; border-top: 1px dashed var(--line); min-width: 0; }
+.city-floor:first-child { border-top: 0; }
+.city-floor-name { font-weight: 600; overflow-wrap: anywhere; }
+.city-locations { padding-inline-start: 0; }
+.city-locations li, .city-plain li, .city-bridge { padding: 4px 0; overflow-wrap: anywhere; }
+.city-ref { font-family: var(--f-mono); overflow-wrap: anywhere; }
+.city-path { margin-inline-start: 10px; }
+.city-loc-label { color: var(--muted); }
+.city-unknown { display: inline-block; padding: 0 8px; border: 1px dashed var(--unk); border-radius: 4px; color: var(--ink); }
+.city-district { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
