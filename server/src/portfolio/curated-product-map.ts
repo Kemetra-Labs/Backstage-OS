@@ -18,7 +18,41 @@
 // }
 // Records are append-only: correct one with a new record whose `supersedes` names it, withdraw one with `retract: true`.
 // A project's home source (`sources.project_id`) is already a mapping; do not repeat it here.
+//
+// First real content (owner decisions 2026-12-04: both products, owner provenance, Unknown districts): the pilot workspace holds two
+// projects, each with one GitHub home source, and each is its own product. There is no extra mapping (a home source is already a
+// mapping), no company record and no group, so every district reads Unknown. Nothing here is inferred from a name.
 export const CURATED_PRODUCT_MAP: unknown = {
   version: 1,
-  workspaces: [],
+  workspaces: [
+    {
+      id: '5c41621a-e0f7-49a4-9ccc-49a7b5a94410',
+      company: null,
+      products: [
+        { id: '2103e241-de30-4d89-9bcc-f430f43102eb', key: 'kawalys', name: 'Kawalys' },
+        { id: 'fb36a0e1-bf59-40ad-af54-3862dc44307c', key: 'retail-tower', name: 'Retail Tower' },
+      ],
+      memberships: [
+        {
+          id: '9b6c1da4-c662-4edb-a90a-d194cd94203d',
+          productId: '2103e241-de30-4d89-9bcc-f430f43102eb',
+          projectId: '5d1eebcb-bf36-4d30-b9ec-018466f73055',
+          status: 'verified',
+          provenance: { by: 'owner', at: '2026-12-04', basis: 'Pilot source aa6cf372 (backstage-os) is the Kawalys codebase; BACK-228 proof' },
+          supersedes: null,
+          retract: false,
+        },
+        {
+          id: '10da139c-dde3-4132-ab55-a8606ed6fc8b',
+          productId: 'fb36a0e1-bf59-40ad-af54-3862dc44307c',
+          projectId: '92221cb9-b9d7-48a5-a134-da9b9af386a9',
+          status: 'verified',
+          provenance: { by: 'owner', at: '2026-12-04', basis: 'Pilot source 7eaefa77 (retail-tower) is the Retail Tower codebase; BACK-228 proof' },
+          supersedes: null,
+          retract: false,
+        },
+      ],
+      mappings: [],
+    },
+  ],
 };
