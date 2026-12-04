@@ -17,6 +17,8 @@ const SCREENS: readonly Screen[] = [
   { name: 'investigation', route: '/investigation/INV-DEMO-7' },
   // BACK-121: the Code Review Room's review verdict (unknown: no review or check was read) sits in the same evidence block.
   { name: 'review room', route: '/review/00000000-0000-4000-8000-0000000000b1/12' },
+  // BACK-231 D1b: the Access page's two read-failure/never-read source verdicts sit in the same evidence block (owner persona).
+  { name: 'access', route: '/access' },
 ];
 
 /** Every [data-health] in main, with what its enclosing [data-verdict] says for each evidence dimension. */
