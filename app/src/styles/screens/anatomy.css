@@ -1,0 +1,4 @@
+/* Workspace Anatomy, first slice: one building as a page. Only spacing and the building's name; the city's own classes do the rest. */
+.city-open { margin: var(--sp-1, 4px) 0 var(--sp-2, 8px); }
+.anatomy-name { font-weight: 600; }
+.anatomy-back { margin-block-start: var(--sp-4, 16px); }
