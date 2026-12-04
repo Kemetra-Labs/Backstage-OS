@@ -210,6 +210,8 @@ async function main(): Promise<void> {
     // stays out of every city this owner reads.
     const provenance = { by: 'owner', at: '2026-12-04', basis: 'e2e synthetic' };
     const verified = { status: 'verified', provenance, supersedes: null, retract: false };
+    const alphaId = randomUUID();
+    const betaId = randomUUID();
     const curatedMap = loadCuratedProductMap({
       version: 1,
       workspaces: [
@@ -217,17 +219,19 @@ async function main(): Promise<void> {
           id: own.workspace_id,
           company: null,
           products: [
-            { id: randomUUID(), key: CITY_PRODUCTS.alpha.key, name: CITY_PRODUCTS.alpha.name },
-            { id: randomUUID(), key: CITY_PRODUCTS.beta.key, name: CITY_PRODUCTS.beta.name },
+            { id: alphaId, key: 'e2e-alpha', name: 'E2E Alpha (synthetic)' },
+            { id: betaId, key: 'e2e-beta', name: 'E2E Beta (synthetic)' },
           ],
-          memberships: [],
+          memberships: [
+            { id: randomUUID(), productId: alphaId, projectId: seeded.projectId, ...verified },
+            { id: randomUUID(), productId: betaId, projectId: capped['projectId'] as string, ...verified },
+          ],
           mappings: [],
         },
       ],
     });
-    void curatedMap;
     writeFileSync(seedFile, JSON.stringify({ investigationId: seeded.investigationId, projectId: seeded.projectId, projectName: SEED.projectName, prNumber: OWNER_PR.number, sourceId: own.id, foreign, capped }));
-    app = await createApp([], { verifier: new FakeIdentityVerifier() }, { database: { appPool: pools.app, authPool: pools.auth } });
+    app = await createApp([], { verifier: new FakeIdentityVerifier() }, { database: { appPool: pools.app, authPool: pools.auth }, curatedMap });
     await app.listen(PORT, HOST);
     await startGrantHook(pools, seeded.projectId);
     process.stderr.write(`e2e server ready on http://${HOST}:${PORT}\n`);
