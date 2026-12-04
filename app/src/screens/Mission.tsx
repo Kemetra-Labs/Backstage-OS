@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { useApp } from '../app/AppContext';
 import { LP } from '../components/L';
 import { Panel } from '../components/Panel';
@@ -7,6 +7,8 @@ import { StateBlock } from '../components/StateBlock';
 import { Text } from '../components/Text';
 import { hostCopy } from '../i18n/host';
 import { missionViewFor } from '../view/missionView';
+import { SOURCE_TRUST_STATES } from '../view/sourceView';
+import { TRUST_CLASS } from './sources/trustClass';
 import '../styles/screens/home.css';
 import '../styles/screens/mission.css';
 
@@ -18,7 +20,7 @@ import '../styles/screens/mission.css';
  * Nothing here decides, approves or runs anything, and nothing encodes health.
  */
 export function Mission() {
-  const { lang, shell, world, carry } = useApp();
+  const { lang, shell, copy: shared, world, carry } = useApp();
   const m = hostCopy('MISSION_COPY', lang);
   const h = hostCopy('HOME_COPY', lang);
   const a = hostCopy('AGENTS_COPY', lang);
@@ -79,6 +81,29 @@ export function Mission() {
           </dl>
           <div className="home-links">
             <a className="btn btn-quiet btn-link" href={carry({ name: 'access' })} data-testid="mission-access">{m.governance.access}</a>
+          </div>
+        </Panel>
+
+        <Panel id="mission-sources" title={m.sources.title} testId="mission-sources">
+          <p className="note">{m.sources.lede}</p>
+          {v.sources.total === 0 ? (
+            <StateBlock kind="empty" body={m.sources.none} />
+          ) : (
+            <>
+              <p className="note">{m.sources.total(v.sources.total)}</p>
+              <dl className="kv" data-fact={`sources:${v.sources.total}:${SOURCE_TRUST_STATES.map((t) => v.sources.byTrust[t]).join(':')}`}>
+                {SOURCE_TRUST_STATES.map((t) => (
+                  <Fragment key={t}>
+                    <dt data-trust={t}><span className={TRUST_CLASS[t]}>{shared.trust[t]}</span></dt>
+                    <dd data-trust-count={t}><bdi dir="ltr">{v.sources.byTrust[t]}</bdi></dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </>
+          )}
+          <div className="home-links">
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'sources' })} data-testid="mission-sources-table">{m.sources.table}</a>
+            <a className="btn btn-quiet btn-link" href={carry({ name: 'sources', view: 'observatory' })} data-testid="mission-sources-observatory">{m.sources.observatory}</a>
           </div>
         </Panel>
 
