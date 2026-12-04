@@ -78,6 +78,32 @@ test('a floor on the anatomy page links to its component page', async ({ page })
   await expect(page.getByTestId(`city-floor-${floor.id}`).locator('a')).toHaveAttribute('href', new RegExp(`#/project/${product.id}/${floor.key}$`));
 });
 
+test('the elevation draws one band per floor, and picking a band marks its floor in the list (pointer only, EN and AR, no request)', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (r) => { if (/\/api\//.test(r.url())) requests.push(r.url()); });
+  for (const lang of LANGS) {
+    await openRoute(page, `/city/${product.id}`, { lang, persona: 'owner' });
+    const elev = page.getByTestId('city-elevation');
+    await expect(elev).toHaveAttribute('data-floors', String(product.floors.length));
+    await expect(elev).toHaveAttribute('role', 'img');
+    await expect(page.locator('[data-testid^="city-elev-band-"]')).toHaveCount(product.floors.length);
+    const before = await page.locator('[data-fact]').evaluateAll((els) => els.map((e) => e.getAttribute('data-fact')));
+    expect(before).toEqual(facts);
+    for (const f of product.floors) {
+      await page.getByTestId(`city-elev-band-${f.id}`).click();
+      await expect(page.locator('li.city-floor[data-selected="true"]')).toHaveCount(1);
+      await expect(page.getByTestId(`city-floor-${f.id}`)).toHaveAttribute('data-selected', 'true');
+      await expect(page.getByTestId(`city-elev-band-${f.id}`)).toHaveAttribute('data-selected', 'true');
+    }
+    // A second pick of the selected band clears it; the facts the page tells never change.
+    await page.getByTestId(`city-elev-band-${product.floors[product.floors.length - 1]!.id}`).click();
+    await expect(page.locator('[data-selected="true"]')).toHaveCount(0);
+    const after = await page.locator('[data-fact]').evaluateAll((els) => els.map((e) => e.getAttribute('data-fact')));
+    expect(after).toEqual(facts);
+  }
+  expect(requests).toEqual([]);
+});
+
 test('the Inspector of the opt-in scene opens the selected building', async ({ page }) => {
   await openRoute(page, '/city', { lang: 'en', persona: 'owner' });
   await page.getByRole('button', { name: 'City' }).click();

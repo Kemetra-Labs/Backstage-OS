@@ -75,3 +75,17 @@ describe('anatomyFor', () => {
     expect(anatomyFacts(a).every((f) => cityFacts(demo).includes(f))).toBe(true);
   });
 });
+
+describe('floorIdForBand', () => {
+  it('draws the list from the top: the lowest band is the last floor, the highest band the first', () => {
+    const ids = ['f1', 'f2', 'f3'];
+    expect(floorIdForBand(ids, 0)).toBe('f3');
+    expect(floorIdForBand(ids, 1)).toBe('f2');
+    expect(floorIdForBand(ids, 2)).toBe('f1');
+  });
+  it('names no floor for a band that is not one, and none for an empty building', () => {
+    expect(floorIdForBand(['f1'], 1)).toBeNull();
+    expect(floorIdForBand(['f1'], -1)).toBeNull();
+    expect(floorIdForBand([], 0)).toBeNull();
+  });
+});
