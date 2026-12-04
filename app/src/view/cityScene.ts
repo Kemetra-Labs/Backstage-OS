@@ -114,6 +114,29 @@ export function sceneFacts(layout: SceneLayout, city: Ok): readonly string[] {
 /** The fact kinds the scene draws (the rest, such as repositories and Unknown items, are in the Inspector and the list). */
 export const SCENE_FACT_KINDS = /^(building|district|floor|bridge):/;
 
+/**
+ * The scene's colours. The four that are V1 palette values are pinned to tokens.css by cityScene.test.ts (so a palette change cannot
+ * leave the scene behind); the rest are scene-only tints of steel and glass chosen for the approved reference. No colour here means
+ * health, activity or value: the same materials are used on every building.
+ */
+export const SCENE_COLORS = {
+  ground: '#15212B', // --w03-slate
+  limestone: '#E9E7E1', // --w03-limestone
+  unknown: '#8796A5', // --w03-unknown
+  teal: '#8BBDB5', // --w03-teal
+  plate: '#1F303D',
+  steel: '#5C7587',
+  steelDark: '#46606F',
+  glass: '#9DBFCB',
+} as const;
+
+/** Keeps a label's anchor inside the stage so its box (about 150 x 52 px, anchored bottom-centre) is never cut off at an edge. */
+export function clampLabelAnchor(px: number, py: number, width: number, height: number): readonly [number, number] {
+  const halfW = Math.min(80, width / 2);
+  const boxH = Math.min(56, height);
+  return [Math.min(Math.max(px, halfW), Math.max(halfW, width - halfW)), Math.min(Math.max(py, boxH), Math.max(boxH, height))];
+}
+
 // ---- isometric projection, shared by the canvas camera and the DOM labels so they cannot disagree ----
 
 const RAD = Math.PI / 180;

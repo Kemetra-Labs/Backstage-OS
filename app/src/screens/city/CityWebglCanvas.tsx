@@ -10,7 +10,7 @@ import { BoxGeometry, Color, MeshStandardMaterial, RingGeometry } from 'three';
 import { useApp } from '../../app/AppContext';
 import type { CityCopy } from '../../i18n/screens/city';
 import { nextSelectionIndex } from '../../view/reviewContinuity';
-import { BASE, CAMERA_DIRECTION, FLOOR, FOOTPRINT, LANTERN, ROOF, dashSegments, fitScene, sceneFacts, type IsoFit, type SceneBridge, type SceneBuilding, type SceneLayout } from '../../view/cityScene';
+import { BASE, CAMERA_DIRECTION, FLOOR, FOOTPRINT, LANTERN, ROOF, SCENE_COLORS, clampLabelAnchor, dashSegments, fitScene, sceneFacts, type IsoFit, type SceneBridge, type SceneBuilding, type SceneLayout } from '../../view/cityScene';
 import type { CityView } from '../../view/cityView';
 import { useWebglContextGuard } from '../review/webgl/useWebglContextGuard';
 
@@ -26,15 +26,8 @@ interface Props {
   readonly onUnsupported: () => void;
 }
 
-// The approved V1 palette (tokens.css --w03-*): slate ground, steel, limestone, the Unknown grey for the district edge, teal for selection.
-const GROUND = '#15212B';
-const PLATE = '#1F303D';
-const LIMESTONE = '#E9E7E1';
-const STEEL = '#5C7587';
-const STEEL_DARK = '#46606F';
-const GLASS = '#9DBFCB';
-const UNKNOWN = '#8796A5';
-const TEAL = '#8BBDB5';
+// The scene's colours live in view/cityScene.ts (SCENE_COLORS), where cityScene.test.ts pins the V1 palette ones to tokens.css.
+const { ground: GROUND, plate: PLATE, limestone: LIMESTONE, steel: STEEL, steelDark: STEEL_DARK, glass: GLASS, unknown: UNKNOWN, teal: TEAL } = SCENE_COLORS;
 
 interface Pool {
   readonly box: BoxGeometry;
@@ -171,6 +164,9 @@ export default function CityWebglCanvas({ city, layout, copy, selectedId, onSele
     return () => ro.disconnect();
   }, []);
 
+  // The pointer cursor is set on the document while a building is hovered; never leave it behind when the scene goes away.
+  useEffect(() => () => { document.body.style.cursor = ''; }, []);
+
   const fit = useMemo(() => fitScene(layout, box.w, box.h), [layout, box]);
   const facts = useMemo(() => sceneFacts(layout, city), [layout, city]);
   const order = layout.buildings.map((b) => b.id);
@@ -217,7 +213,7 @@ export default function CityWebglCanvas({ city, layout, copy, selectedId, onSele
         </Canvas>
       </div>
       {layout.buildings.map((b) => {
-        const [px, py] = fit.project(b.x, b.height + 0.3, b.z);
+        const [px, py] = clampLabelAnchor(...fit.project(b.x, b.height + 0.3, b.z), box.w, box.h);
         return (
           <button
             key={b.id}
