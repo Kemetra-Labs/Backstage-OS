@@ -60,7 +60,7 @@ plan 75 dollar_branch 75 "$T/infra.env" PARENT_SOURCE_BRANCH='x$CIRCLECI_VERIFIE
 [ "$(yq "$T/out.yml" 'repr(d["variables"]["PARENT_SOURCE_BRANCH"])')" = "{'value': 'x\$CIRCLECI_VERIFIER_TOKEN', 'expand': False}" ] && ok || bad "a branch with \$ is never expanded: $(yq "$T/out.yml" 'repr(d["variables"]["PARENT_SOURCE_BRANCH"])')"
 
 # the committed plans: no top-level variables (executor-plan.sh appends them), every job on the parent's interruptible rules, the
-# late check is a deployment in the protected token environment, runs after the whole native suite, and only in late mode
+# late check is a deployment in the protected token environment, runs alongside the native suite, and only in late mode
 plans_ok="$(python3 - "$HERE/fallback-native.yml" "$HERE/fallback-none.yml" "$ROOT/.gitlab/ci/jobs/app-e2e.yml" <<'EOF' | tr -d '\r'
 import sys, yaml
 native, none, suite = (yaml.safe_load(open(p)) for p in sys.argv[1:4])
@@ -78,8 +78,14 @@ if native.get("include") != [{"local": ".gitlab/ci/jobs/app-e2e.yml"}]:
     bad.append("native plan does not include the native suite")
 suite_jobs = sorted(k for k in suite if not k.startswith("."))
 late = native.get("app-e2e-fallback-late-check", {})
-if sorted(late.get("needs", [])) != sorted(suite_jobs + ["app-e2e-fallback-attribution"]):
-    bad.append("late check does not need every native suite job %s and the attribution" % suite_jobs)
+# The late check runs alongside the native suite (its wait overlaps the tests); it needs only the attribution, which proves the
+# decided commit. Both stay mandatory jobs of the same pipeline (no allow_failure, checked above), so neither verdict can be skipped.
+if late.get("needs") != ["app-e2e-fallback-attribution"]:
+    bad.append("late check needs %r, not exactly the attribution" % (late.get("needs"),))
+# Running alongside the suite, it must still give CircleCI time to report: a late webhook or queued setup, and a slow run.
+lv = late.get("variables", {})
+if int(lv.get("VERIFY_START_TIMEOUT", 0)) < 600 or int(lv.get("VERIFY_LATE_TIMEOUT", 0)) < 1200:
+    bad.append("late check reads CircleCI too briefly: start %s s, late %s s" % (lv.get("VERIFY_START_TIMEOUT"), lv.get("VERIFY_LATE_TIMEOUT")))
 env = late.get("environment", {})
 if env.get("name") != "circleci-verify" or env.get("action", "start") != "start":
     bad.append("late check is not a deployment in the protected circleci-verify environment")

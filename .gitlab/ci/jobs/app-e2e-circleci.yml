@@ -20,17 +20,21 @@
 # Merged-results pipelines and merge trains test a merge commit GitLab never pushes, so CircleCI cannot build it: the job stops
 # at once instead of timing out (the project uses plain merge request pipelines; enabling those needs a different design).
 #
-# Cost and latency: it waits in `delayed` state (no runner, no compute minutes) for the first 12 minutes after the child pipeline
-# starts, then polls every 30 s on the small runner. The child pipeline starts about 2 min after the push; the CircleCI run takes
-# about 14-15 min with 6 balanced WebKit nodes (it was ~21 min with 5 unbalanced ones, measured 2026-12-04), so the verifier starts
-# just before CircleCI ends and polls about 1-3 min. A longer delay would add its excess straight to the time to green (15 min did
-# once the run got faster); a shorter one only adds polling minutes. 15 is the cap test-select-suites.sh enforces. An early CircleCI
-# failure is reported at 12 min at the latest; the verdict and the fail-closed checks are unchanged.
+# Cost and latency (owner, 2026-12-04: no long first wait, a CircleCI stall detected within 2 minutes): it waits 1 minute in
+# `delayed` state (no runner, no compute minutes) after the child pipeline starts, then polls every 30 s on the small runner for the
+# whole CircleCI run (about 15 min, so about 15 small-runner minutes per pipeline). CircleCI creates its pipeline within seconds of
+# the push and starts kawalys-heavy about 20 s later, so a stall is proven 2 min after the job starts (no pipeline, no heavy workflow,
+# or 4 failed API reads in a row, about 2 min) and the native fallback starts about 4 min after the push instead of 18. Once
+# kawalys-heavy exists, a slow run is never cut by that window: it keeps the 30-minute deadline. A setup job still queued behind
+# CircleCI concurrency 2 min after the verifier starts, a webhook a few minutes late or a 2-min API outage does trigger the
+# fallback; CircleCI then runs as well (its credits are spent anyway, plus about 100 GitLab runner minutes for the native suite).
+# Its verdict still counts if it arrives within 20 min of the fallback: the late check fails the pipeline on a genuine CircleCI
+# failure. The verdict and the fail-closed checks are unchanged.
 #
 # Automatic executor fallback (BACK-221, owner approval 2026-12-04; policy: docs/CI-STANDARD.md section 2a). CircleCI stays the
 # primary executor. verify.sh classifies every outcome: pass (exit 0), genuine test failure or ambiguous evidence (exit 1: the job
 # fails, `gate` fails, nothing reruns), or a VERIFIED CircleCI infrastructure failure (exit 75: infrastructure_fail jobs, the API
-# down for 10 consecutive reads, no CircleCI pipeline 20 min after the job starts, or no result at the deadline). Only exit 75 is
+# down for 4 consecutive reads, no CircleCI pipeline or no heavy workflow 2 min after the job starts, or no result at the deadline). Only exit 75 is
 # an allowed failure, and only because `app-e2e-executor` then runs the same native suite on the same commit as a downstream
 # pipeline with strategy: depend, so the suite's result is the native result. executor-plan.sh picks that plan from committed
 # files and appends the validated decision (commit, executor, reason) for attribution; the job log and decision.env keep it.
@@ -48,18 +52,18 @@ app-e2e-circleci-verify:
   rules:
     - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
       when: delayed
-      start_in: 12 minutes
+      start_in: 1 minute
       interruptible: true
     - when: delayed
-      start_in: 12 minutes
+      start_in: 1 minute
       interruptible: false
   variables:
     GIT_DEPTH: "1"
     CIRCLECI_PROJECT_ID: 23bc7dca-d089-4cae-8391-07b636071cd4
-    VERIFY_TIMEOUT: "2700" # 45 min after the job starts (57 min after the child pipeline): the CircleCI run takes about 15 min
+    VERIFY_TIMEOUT: "1800" # 30 min after the job starts (about 33 min after the push): the CircleCI run takes about 15 min
     VERIFY_INTERVAL: "30"
-    VERIFY_START_TIMEOUT: "1200" # no CircleCI pipeline for the commit 20 min after the job starts (about 34 min after the push): infra
-    VERIFY_API_MAX_FAILS: "10" # 10 consecutive 5xx/429/no-connection reads, 30 s apart (5 min): infra
+    VERIFY_START_TIMEOUT: "120" # no CircleCI pipeline, or no kawalys-heavy workflow in it, 2 min after the job starts: infra
+    VERIFY_API_MAX_FAILS: "4" # 4 consecutive failed reads, 30 s apart (2 min): infra
   script:
     # verify.sh's test hooks (VERIFY_SHA, CIRCLECI_API) must never come from a project, group or pipeline variable here.
     - unset VERIFY_SHA CIRCLECI_API VERIFY_DECISION_ENV VERIFY_LATE_TIMEOUT

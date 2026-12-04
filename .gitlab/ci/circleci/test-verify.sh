@@ -83,6 +83,31 @@ mkdir -p "$T/selfail/workflow/w0"; printf '{"items":[{"name":"select","status":"
 fast setup_failed selfail "kawalys-select is failed"
 fake selrun "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"running","created_at":"x"}]}' > "$T/selrun/pipeline/p1/workflow"
 run infra setup_still_running_at_deadline selrun
+# a stalled setup (seen live 2026-12-04: setup jobs never end, no heavy workflow) is infra after VERIFY_START_TIMEOUT, not at the deadline
+fast setup_stalled_start_timeout selrun "no kawalys-heavy workflow" 75 VERIFY_START_TIMEOUT=0
+fast heavy_missing_start_timeout nowf "no kawalys-heavy workflow" 75 VERIFY_START_TIMEOUT=0
+fast late_setup_stalled_native_stands selrun "native fallback verdict stands" 0 VERIFY_MODE=late VERIFY_START_TIMEOUT=0
+# ... in the late check the window waits for a late webhook or queued setup: before it ends, a missing heavy workflow is waited for
+run ok late_waits_for_heavy_within_start_window selrun VERIFY_MODE=late VERIFY_START_TIMEOUT=600 VERIFY_LATE_TIMEOUT=0
+grep -q 'has no kawalys-heavy workflow yet' "$T/out" && PASSED=$((PASSED+1)) || { FAILED=$((FAILED+1)); echo "FAIL [late waits for heavy]: $(cat "$T/out")"; }
+# ... and an ended setup is never decided by the window: a failed setup whose job list is unreadable keeps its retry budget
+# (here it runs out at the deadline instead), and an infrastructure_fail next to an active setup job keeps waiting for it
+fake selfail503 "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"failed","created_at":"x"}]}' > "$T/selfail503/pipeline/p1/workflow"
+mkdir -p "$T/selfail503/workflow/w0"; echo 503 > "$T/selfail503/workflow/w0/job.code"
+run infra setup_failed_unreadable_not_cut_by_window selfail503 VERIFY_START_TIMEOUT=0 VERIFY_API_MAX_FAILS=10
+! grep -q 'no kawalys-heavy workflow in CircleCI pipeline' "$T/out" && PASSED=$((PASSED+1)) || { FAILED=$((FAILED+1)); echo "FAIL [failed setup cut by window]: $(cat "$T/out")"; }
+run ok late_setup_failed_unreadable_not_cut_by_window selfail503 VERIFY_MODE=late VERIFY_START_TIMEOUT=0 VERIFY_API_MAX_FAILS=10 VERIFY_LATE_TIMEOUT=0
+! grep -q 'no kawalys-heavy workflow in CircleCI pipeline' "$T/out" && PASSED=$((PASSED+1)) || { FAILED=$((FAILED+1)); echo "FAIL [late failed setup cut by window]: $(cat "$T/out")"; }
+fake selinfrarun "$SHA" success success; printf '{"items":[{"id":"w0","name":"kawalys-select","status":"failing","created_at":"x"}]}' > "$T/selinfrarun/pipeline/p1/workflow"
+mkdir -p "$T/selinfrarun/workflow/w0"; printf '{"items":[{"name":"select","status":"infrastructure_fail"},{"name":"other","status":"running"}]}' > "$T/selinfrarun/workflow/w0/job"
+run infra setup_infra_next_to_active_not_cut_by_window selinfrarun VERIFY_START_TIMEOUT=0
+grep -q 'timed out after' "$T/out" && ! grep -q 'no kawalys-heavy workflow in CircleCI pipeline' "$T/out" && PASSED=$((PASSED+1)) || { FAILED=$((FAILED+1)); echo "FAIL [setup infra+active cut by window]: $(cat "$T/out")"; }
+fast heavy_missing_start_timeout_fallback_off nowf "automatic fallback is off" 1 VERIFY_START_TIMEOUT=0 VERIFY_FALLBACK=0
+# ... but a heavy workflow that exists and is still running is never cut by the start window: only the deadline ends it
+run infra running_heavy_not_cut_by_start_window running VERIFY_START_TIMEOUT=0
+grep -q 'timed out after' "$T/out" && ! grep -q 'no kawalys-heavy workflow in CircleCI pipeline' "$T/out" && PASSED=$((PASSED+1)) || { FAILED=$((FAILED+1)); echo "FAIL [running heavy cut by start window]: $(cat "$T/out")"; }
+# ... and a setup that finished without the heavy workflow is still the selection mismatch, not infra
+fast not_selected_beats_start_window notsel "did not start kawalys-heavy" 1 VERIFY_START_TIMEOUT=0
 # GitLab-connected projects: vcs.revision is a 12-character short SHA and the full SHA is trigger_parameters.gitlab.checkout_sha
 fake gitlab "${SHA%????????????????????????????}" success success
 sed -i "s/\"trigger\":{\"type\":\"webhook\"}/\"trigger\":{\"type\":\"webhook\"},\"trigger_parameters\":{\"gitlab\":{\"checkout_sha\":\"CHK\"}}/g" "$T/gitlab/project/$SLUG/pipeline_Q_branch=pilot_P_2Fcircleci-webkit"

@@ -13,14 +13,15 @@
 #   exit 1   config       the check cannot run: no token, a 4xx on the first API read (token or project), a bad argument or setting.
 #   exit 75  infra        a VERIFIED infrastructure failure, only when VERIFY_FALLBACK=1: CircleCI jobs ended
 #                         `infrastructure_fail` (and none failed), a CircleCI API read failed (5xx/429/no connection, or a 4xx after an earlier read worked) in
-#                         VERIFY_API_MAX_FAILS consecutive polls, no CircleCI pipeline for the commit after VERIFY_START_TIMEOUT,
+#                         VERIFY_API_MAX_FAILS consecutive polls, no CircleCI pipeline (or no heavy workflow in it) for the commit after VERIFY_START_TIMEOUT,
 #                         or the run was still not finished at the VERIFY_TIMEOUT deadline. An infrastructure_fail next to jobs
 #                         that are still running waits for them (one of them may still fail genuinely). The caller may then run the same suite
 #                         natively for the same commit. Without VERIFY_FALLBACK=1 an infra failure exits 1, as before.
 # A genuine failure is never reclassified: a failed or timed-out job wins over any infrastructure_fail in the same workflow.
 #
-# VERIFY_MODE=late is the late-result check run AFTER a native fallback passed. It waits at most VERIFY_LATE_TIMEOUT (default 900 s)
-# for a CircleCI run of the commit that is still going, then exits 1 when CircleCI reports a genuine failure (contradictory
+# VERIFY_MODE=late is the late-result check run alongside the native fallback suite (both must pass). It waits at most
+# VERIFY_LATE_TIMEOUT (default 900 s) for a CircleCI run of the commit that is still going, and at most VERIFY_START_TIMEOUT for
+# CircleCI to create the pipeline and its heavy workflow (a late webhook or a queued setup), then exits 1 when CircleCI reports a genuine failure (contradictory
 # evidence) or the check cannot run (config), and 0 otherwise (no CircleCI pipeline, infrastructure, still running, passed).
 #
 # POSIX sh; needs curl and jq. Used by .gitlab/ci/jobs/app-e2e-circleci.yml and .gitlab/ci/circleci/fallback-native.yml.
@@ -179,6 +180,14 @@ while :; do
               finish ambiguous "CircleCI's $select_wf is $sel_status for commit $sha" ;;
           esac
           state="pipeline $pipe has no $workflow workflow yet${sel_status:+ ($select_wf $sel_status)}"
+          # CircleCI starts the heavy workflow about 20 s after the pipeline (measured 2026-12-04). Still none after
+          # VERIFY_START_TIMEOUT while the setup is unfinished (not started, queued, running, on hold) is the stall seen live on
+          # 2026-12-04: infra in the wait (the native fallback runs) and in the late check (the native verdict stands). A setup that
+          # ended (success, failed, error) is never decided here: the cases above own it, with their retries and waits.
+          case "$sel_status" in '' | running | queued | not_running | on_hold | created)
+            [ $(( $(date +%s) - started )) -lt "$start_timeout" ] \
+              || finish infra "no $workflow workflow in CircleCI pipeline $pipe for commit $sha after ${start_timeout}s${sel_status:+ ($select_wf $sel_status)}" ;;
+          esac
         else
           wf_id=$(printf '%s' "$wf" | jq -r .id); wf_status=$(printf '%s' "$wf" | jq -r .status)
           case "$wf_status" in
@@ -200,7 +209,6 @@ while :; do
       else state="CircleCI API unavailable ($api_fails consecutive failures)"; fi
     else
       state="no CircleCI pipeline for $sha yet"
-      [ "$mode" = wait ] || finish infra "no CircleCI pipeline for commit $sha"
       [ $(( $(date +%s) - started )) -lt "$start_timeout" ] \
         || finish infra "no CircleCI pipeline for commit $sha after ${start_timeout}s (push trigger lost or CircleCI not creating pipelines)"
     fi
