@@ -13,6 +13,8 @@ interface Props {
   readonly city: Ok;
   readonly copy: CityCopy;
   readonly links?: CityLinks;
+  /** The building the scene has selected, marked here too so the list and the scene point at the same thing. */
+  readonly selectedId?: string | null;
 }
 
 const Ref = ({ v }: { readonly v: string }) => <bdi dir="ltr" className="city-ref">{v}</bdi>;
@@ -31,7 +33,7 @@ function Location({ l, copy }: { readonly l: CityLocation; readonly copy: CityCo
  * item carries `data-fact`, the string cityFacts() gives for it, so a test can prove the list says exactly what the data holds and
  * nothing else (AJ-02). Unknown is said as a word with a dashed outline, never as a colour alone, and nothing here encodes health.
  */
-export function CityList({ city, copy, links }: Props) {
+export function CityList({ city, copy, links, selectedId = null }: Props) {
   const nameOf = new Map(city.buildings.map((b) => [b.id, b.name]));
   const refOf = new Map(city.buildings.flatMap((b) => b.floors.flatMap((f) => f.repositories.map((r) => [r.sourceId, r.externalRef] as const))));
   const floors = city.buildings.reduce((n, b) => n + b.floors.length, 0);
@@ -51,7 +53,7 @@ export function CityList({ city, copy, links }: Props) {
         {city.buildings.length === 0 ? null : (
           <ul className="city-buildings">
             {city.buildings.map((b) => (
-              <li key={b.id} className="city-building" data-testid={`city-building-${b.id}`} data-fact={`building:${b.id}`}>
+              <li key={b.id} className="city-building" data-testid={`city-building-${b.id}`} data-fact={`building:${b.id}`} aria-current={b.id === selectedId ? 'true' : undefined}>
                 <h3><bdi dir="ltr">{b.name}</bdi></h3>
                 <p className="city-district" data-fact={`district:${b.id}:unknown`} data-testid="city-district">
                   <span className="city-district-label">{copy.district.label}</span>{' '}

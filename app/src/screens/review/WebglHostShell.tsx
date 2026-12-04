@@ -13,7 +13,7 @@ interface BoundaryProps {
   readonly children: ReactNode;
 }
 
-class SceneBoundary extends Component<BoundaryProps, { failed: boolean }> {
+export class SceneBoundary extends Component<BoundaryProps, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   override componentDidCatch(error: Error, info: ErrorInfo) {

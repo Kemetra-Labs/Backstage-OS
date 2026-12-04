@@ -29,6 +29,28 @@ export interface CityCopy {
   readonly capped: { readonly title: string; readonly body: (limit: number) => string };
   readonly unavailable: { readonly title: string; readonly body: string };
   readonly unreadable: { readonly title: string; readonly body: string };
+  /** BACK-230 item 2b: the scene (the immersive view of the same city). Strings only; counts are rendered by the screen. */
+  readonly scene: {
+    readonly switchLabel: string;
+    readonly modeList: string;
+    readonly modeScene: string;
+    readonly stageLabel: string;
+    readonly hint: string;
+    readonly floorsLabel: string;
+    readonly loading: string;
+    readonly retry: string;
+    readonly fallback: Readonly<Record<'unsupported' | 'context-lost' | 'error', string>>;
+    readonly legend: { readonly label: string; readonly building: string; readonly floor: string; readonly bridge: string; readonly district: string };
+    readonly inspector: {
+      readonly title: string;
+      readonly none: string;
+      readonly identity: string;
+      readonly parts: string;
+      readonly source: string;
+      readonly noSource: string;
+      readonly elevation: string;
+    };
+  };
 }
 
 const en: CityCopy = {
@@ -75,6 +97,37 @@ const en: CityCopy = {
     title: 'The city could not be read',
     body: 'The answer was not in a form we can read, so nothing is shown. Everything is unknown, not healthy.',
   },
+  scene: {
+    switchLabel: 'View',
+    modeList: 'List',
+    modeScene: 'City',
+    stageLabel: 'Isometric view of the city: one building per product and one floor per known part. The list below says the same.',
+    hint: 'Select a building to see it in the Inspector. The arrow keys move between buildings and {Escape} clears the selection.',
+    floorsLabel: 'Floors',
+    loading: 'Loading the city view.',
+    retry: 'Return to the city view',
+    fallback: {
+      unsupported: 'This browser cannot draw the city view, so only the list is shown.',
+      'context-lost': 'The city view was lost, so only the list is shown.',
+      error: 'The city view could not start, so only the list is shown.',
+    },
+    legend: {
+      label: 'Legend',
+      building: 'Building: a product',
+      floor: 'Floor: a known part',
+      bridge: 'Bridge: a link with evidence',
+      district: 'Dashed edge: the district is unknown',
+    },
+    inspector: {
+      title: 'Inspector',
+      none: 'No building is selected.',
+      identity: 'Identity',
+      parts: 'Known parts',
+      source: 'Source',
+      noSource: 'No repository recorded',
+      elevation: 'Elevation: one band per known part',
+    },
+  },
 };
 
 const ar: CityCopy = {
@@ -120,6 +173,37 @@ const ar: CityCopy = {
   unreadable: {
     title: 'تعذّرت قراءة المدينة',
     body: 'الإجابة ليست بصيغة يمكننا قراءتها، لذلك لا يُعرض شيء. كل شيء غير معروف وليس سليماً.',
+  },
+  scene: {
+    switchLabel: 'العرض',
+    modeList: 'قائمة',
+    modeScene: 'المدينة',
+    stageLabel: 'منظور متساوي القياس للمدينة: مبنى لكل منتج وطابق لكل جزء معروف. القائمة أدناه تقول الشيء نفسه.',
+    hint: 'اختر مبنى لتراه في المفتش. تنقلك مفاتيح الأسهم بين المباني ويلغي {Escape} التحديد.',
+    floorsLabel: 'الطوابق',
+    loading: 'جارٍ تحميل عرض المدينة.',
+    retry: 'العودة إلى عرض المدينة',
+    fallback: {
+      unsupported: 'هذا المتصفح لا يستطيع رسم عرض المدينة، لذلك تُعرض القائمة فقط.',
+      'context-lost': 'فُقد عرض المدينة، لذلك تُعرض القائمة فقط.',
+      error: 'تعذّر بدء عرض المدينة، لذلك تُعرض القائمة فقط.',
+    },
+    legend: {
+      label: 'مفتاح الرموز',
+      building: 'مبنى: منتج',
+      floor: 'طابق: جزء معروف',
+      bridge: 'جسر: رابط له دليل',
+      district: 'الحد المتقطع: الحي غير معروف',
+    },
+    inspector: {
+      title: 'المفتش',
+      none: 'لا يوجد مبنى محدد.',
+      identity: 'الهوية',
+      parts: 'الأجزاء المعروفة',
+      source: 'المصدر',
+      noSource: 'لا يوجد مستودع مسجل',
+      elevation: 'المسقط: شريط لكل جزء معروف',
+    },
   },
 };
 
