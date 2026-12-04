@@ -50,9 +50,42 @@ const refuses = (raw: unknown, message: RegExp) => {
 };
 
 describe('the committed file', () => {
-  it('loads at startup and holds no real mappings yet (real content needs its own owner-approved MR)', () => {
-    expect(CURATED_PRODUCT_MAP).toEqual({ version: 1, workspaces: [] });
+  // The pilot workspace, projects and products of the owner-approved first content (2026-12-04). Any other workspace gets nothing.
+  const PILOT = '5c41621a-e0f7-49a4-9ccc-49a7b5a94410';
+
+  it('loads at startup with the pilot identity: two products, one verified owner membership each, no other mapping', () => {
+    const records = loadCuratedProductMap().forWorkspace(PILOT);
+    expect(records.company).toBeNull();
+    expect(records.mappings).toEqual([]);
+    expect(records.products.map((p) => `${p.key}:${p.name}`)).toEqual(['kawalys:Kawalys', 'retail-tower:Retail Tower']);
+    expect(records.memberships.map((m) => [m.projectId, m.productId, m.status, m.retract, m.supersedes, m.provenance.origin, m.provenance.by])).toEqual([
+      ['5d1eebcb-bf36-4d30-b9ec-018466f73055', '2103e241-de30-4d89-9bcc-f430f43102eb', 'verified', false, null, 'curated', 'owner'],
+      ['92221cb9-b9d7-48a5-a134-da9b9af386a9', 'fb36a0e1-bf59-40ad-af54-3862dc44307c', 'verified', false, null, 'curated', 'owner'],
+    ]);
+  });
+
+  it('applies to no other workspace', () => {
     expect(loadCuratedProductMap().forWorkspace(WS)).toEqual({ company: null, products: [], memberships: [], mappings: [] });
+  });
+
+  it('places each pilot project in its own product with no bridge between them, and every district stays unknown (no group record)', () => {
+    const rows = [
+      row('5d1eebcb-bf36-4d30-b9ec-018466f73055', 'aa6cf372-4ff4-4dc7-b532-2a8ce86b58a9', 'backstage-os', 'kemetra-labs/backstage-os'),
+      row('92221cb9-b9d7-48a5-a134-da9b9af386a9', '7eaefa77-f9a6-4432-b07b-a090489126f6', 'retail-tower', 'kemetra-labs/retail-tower-erp'),
+    ];
+    const view = identityView(PILOT, rows, loadCuratedProductMap());
+    expect(view.state).toBe('ok');
+    if (view.state !== 'ok') return;
+    expect(view.company).toBeNull();
+    expect(view.products.map((p) => [p.key, p.projectIds])).toEqual([
+      ['kawalys', ['5d1eebcb-bf36-4d30-b9ec-018466f73055']],
+      ['retail-tower', ['92221cb9-b9d7-48a5-a134-da9b9af386a9']],
+    ]);
+    expect(view.sources.map((s) => s.layout)).toEqual(['single-project', 'single-project']);
+    // A reader who holds only one grant sees only that product: the other product and its id are not in the view at all.
+    const one = identityView(PILOT, [rows[1]!], loadCuratedProductMap());
+    expect(one.state === 'ok' && one.products.map((p) => p.key)).toEqual(['retail-tower']);
+    expect(JSON.stringify(one)).not.toMatch(/kawalys|2103e241|5d1eebcb/);
   });
 });
 
