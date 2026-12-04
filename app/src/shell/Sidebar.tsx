@@ -20,6 +20,7 @@ const GROUPS: ReadonlyArray<{ group: NavGroup; items: ReadonlyArray<{ key: NavKe
     { key: 'review', route: { name: 'review' } },
   ] },
   { group: 'mission', items: [
+    { key: 'mission', route: { name: 'mission' } },
     { key: 'investigation', route: { name: 'investigation', id: 'INV-DEMO-7' } },
     { key: 'decisions', route: { name: 'decisions' } },
     { key: 'agents', route: { name: 'agents' } },

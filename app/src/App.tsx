@@ -22,6 +22,7 @@ import { InvestigationRoute } from './screens/InvestigationRoute';
 import { NotFound } from './screens/NotFound';
 import { Portfolio } from './screens/Portfolio';
 import { Anatomy } from './screens/Anatomy';
+import { Mission } from './screens/Mission';
 import { City } from './screens/City';
 import { Project } from './screens/Project';
 import { ReviewRoom } from './screens/ReviewRoom';
@@ -53,6 +54,7 @@ function screenFor(route: Route) {
     case 'portfolio': return <Portfolio />;
     case 'city': return <City />;
     case 'anatomy': return <Anatomy productId={route.productId} />;
+    case 'mission': return <Mission />;
     case 'map': return <MissionMap />;
     case 'project': return <Project projectId={route.projectId} {...(route.componentId ? { componentId: route.componentId } : {})} />;
     case 'investigation': return <InvestigationRoute id={route.id} />;
@@ -121,6 +123,7 @@ function MainApp() {
     : route.name === 'evidence' ? copy.evidenceTitle
     : route.name === 'decision' ? shell.nav.decisions
     : route.name === 'anatomy' ? shell.nav.city
+    : route.name === 'mission' ? shell.navGroups.mission
     : route.name === 'notFound' ? shell.notFound.title
     : route.name === 'shadow' ? hostCopy('SHADOW_COPY', lang).title
     : route.name === 'review' ? hostCopy('PORTFOLIO_COPY', lang).review.title
