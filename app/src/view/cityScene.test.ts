@@ -147,3 +147,26 @@ describe('the district edge and the camera', () => {
     expect(Math.asin(y) * (180 / Math.PI)).toBeCloseTo(30, 8);
   });
 });
+
+describe('scene colours and label anchors', () => {
+  const tokens = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  const token = (name: string) => new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(tokens)?.[1]?.toUpperCase();
+
+  it('keeps the V1 palette colours the scene uses equal to tokens.css, so a palette change cannot leave the scene behind', () => {
+    expect(SCENE_COLORS.ground.toUpperCase()).toBe(token('--w03-slate'));
+    expect(SCENE_COLORS.limestone.toUpperCase()).toBe(token('--w03-limestone'));
+    expect(SCENE_COLORS.unknown.toUpperCase()).toBe(token('--w03-unknown'));
+    expect(SCENE_COLORS.teal.toUpperCase()).toBe(token('--w03-teal'));
+  });
+
+  it('keeps a label anchor inside the stage, and leaves an anchor already inside untouched', () => {
+    expect(clampLabelAnchor(400, 300, 800, 450)).toEqual([400, 300]);
+    expect(clampLabelAnchor(-50, -10, 800, 450)).toEqual([80, 56]);
+    expect(clampLabelAnchor(900, 600, 800, 450)).toEqual([720, 450]);
+    // A stage narrower than a label still gets a finite, in-stage anchor.
+    const [x, y] = clampLabelAnchor(10, 10, 100, 40);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x).toBeLessThanOrEqual(100);
+    expect(y).toBeLessThanOrEqual(40);
+  });
+});
