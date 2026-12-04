@@ -50,7 +50,7 @@ export function City() {
         {live && live.status !== 'ok' && <LiveState state={live.status === 'loading' ? 'loading' : live.failure} />}
         {view?.state === 'unreadable' && <StateBlock kind="error" title={c.unreadable.title} body={c.unreadable.body} />}
         {view?.state === 'unavailable' && <StateBlock kind="unavailable" title={c.unavailable.title} body={c.unavailable.body} />}
-        {view?.state === 'capped' && <StateBlock kind="restricted" title={c.capped.title} body={c.capped.body(view.limit)} />}
+        {view?.state === 'capped' && <StateBlock kind="unknown" title={c.capped.title} body={c.capped.body(view.limit)} />}
         {view?.state === 'ok' && view.buildings.length === 0 && view.unknown.projects.length + view.unknown.sources.length + view.unknown.locations.length === 0 && (
           <StateBlock kind="empty" title={c.empty.title} body={c.empty.body} />
         )}

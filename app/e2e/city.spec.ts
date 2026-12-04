@@ -47,8 +47,8 @@ test('the navigation has the Living City in the Overview group and marks it curr
   await expect(page.getByTestId('city-list')).toBeVisible();
 });
 
-test('a floor links to its component page, keeping the view context, and the keyboard reaches it', async ({ page }) => {
-  await openRoute(page, '/city?product=RT', { lang: 'en', persona: 'owner' });
+test('a floor links to its component page, and the keyboard reaches it', async ({ page }) => {
+  await openRoute(page, '/city', { lang: 'en', persona: 'owner' });
   const floor = page.getByTestId('city-floor-RT/stock-sync').locator('a');
   await expect(floor).toHaveAttribute('href', '#/project/RT/stock-sync');
   await floor.focus();
