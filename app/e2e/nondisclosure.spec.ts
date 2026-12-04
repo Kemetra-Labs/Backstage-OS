@@ -7,7 +7,7 @@ import { expectNoLeaks, shows, WITHHELD } from './leaks';
 
 const LAY = ['owner', 'nontechnical'] as const;
 const ROUTES = [
-  '/', '/portfolio', '/city', '/project/RT', '/project/RT/inventory', '/project/RT/payments',
+  '/', '/portfolio', '/city', '/city/RT', '/project/RT', '/project/RT/inventory', '/project/RT/payments',
   '/investigation/INV-DEMO-7', '/investigation/INV-DEMO-9', '/decisions', '/evidence/E-1',
   '/decisions/DEC-DEMO-5', '/project/KH', '/project/KH/khepri-api', '/sources', '/agents',
   // BACK-121: the Code Review Room, empty and with a pull request selected.

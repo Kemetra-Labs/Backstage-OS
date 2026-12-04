@@ -39,7 +39,9 @@ export function City() {
   );
 
   // Fixture: a floor is a component of a product page. Live: a floor is a project, whose own page is the Code Review Room.
+  const open = hostCopy('ANATOMY_COPY', lang).open;
   const links: CityLinks = {
+    building: (b) => ({ href: carry({ name: 'anatomy', productId: b.id }), label: open }),
     floor: (b, f) => {
       if (!LIVE) return carry({ name: 'project', projectId: b.id, componentId: f.key });
       const search = reviewSearchFor(window.location.search, f.id);

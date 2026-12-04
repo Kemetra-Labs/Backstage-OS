@@ -6,6 +6,8 @@ export type Route =
   | { readonly name: 'portfolio' }
   /** BACK-230 item 2a: the Living City, list first. */
   | { readonly name: 'city' }
+  /** Workspace Anatomy, first slice: one building of the Living City, opened as a page of its own (`#/city/<productId>`). */
+  | { readonly name: 'anatomy'; readonly productId: string }
   | { readonly name: 'map'; readonly scope?: MapScope; readonly node?: string }
   | { readonly name: 'project'; readonly projectId: string; readonly componentId?: string }
   | { readonly name: 'investigation'; readonly id: string; readonly view?: 'replay'; readonly evt?: string }
@@ -70,7 +72,8 @@ export function parseHash(hash: string): Route {
     case 'portfolio':
       return n === 1 ? { name: 'portfolio' } : notFound;
     case 'city':
-      return n === 1 ? { name: 'city' } : notFound;
+      if (n === 1) return { name: 'city' };
+      return n === 2 && b ? { name: 'anatomy', productId: b } : notFound;
     case 'map':
       if (n === 1) return { name: 'map' };
       if (n === 2 && isMapScope(b)) return { name: 'map', scope: b };
@@ -132,6 +135,7 @@ export function hrefFor(r: Route): string {
     case 'home': return '#/';
     case 'portfolio': return '#/portfolio';
     case 'city': return '#/city';
+    case 'anatomy': return `#/city/${enc(r.productId)}`;
     case 'map': return r.scope ? (r.node ? `#/map/${enc(r.scope)}/${enc(r.node)}` : `#/map/${enc(r.scope)}`) : '#/map';
     case 'project': return r.componentId ? `#/project/${enc(r.projectId)}/${enc(r.componentId)}` : `#/project/${enc(r.projectId)}`;
     case 'investigation': return r.view ? (r.evt ? `#/investigation/${enc(r.id)}/replay/${enc(r.evt)}` : `#/investigation/${enc(r.id)}/replay`) : `#/investigation/${enc(r.id)}`;
@@ -151,7 +155,8 @@ export function hrefFor(r: Route): string {
 /** Which sidebar entry a route belongs to. */
 export function sectionOf(r: Route): 'home' | 'portfolio' | 'city' | 'map' | 'project' | 'investigation' | 'review' | 'decisions' | 'agents' | 'sources' | 'access' | 'deployments' | null {
   switch (r.name) {
-    case 'home': case 'portfolio': case 'city': case 'map': case 'project': case 'investigation': case 'review': case 'agents': case 'sources': case 'access': case 'deployments': return r.name;
+    case 'home': case 'portfolio': case 'map': case 'project': case 'investigation': case 'review': case 'agents': case 'sources': case 'access': case 'deployments': return r.name;
+    case 'city': case 'anatomy': return 'city';
     case 'evidence': return 'investigation';
     case 'decisions': case 'decision': return 'decisions';
     case 'shadow': case 'notFound': return null;
