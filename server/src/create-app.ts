@@ -33,7 +33,7 @@ import { COGNITION_READ_BUDGET_MS } from "./cognition/cognition.controller";
 import { MemoryRepository } from "./memory/memory.repository";
 import { PortfolioModule } from "./portfolio/portfolio.module";
 import { PortfolioRepository } from "./portfolio/portfolio.repository";
-import { loadCuratedProductMap } from "./portfolio/product-map-file";
+import { loadCuratedProductMap, type CuratedProductMap } from "./portfolio/product-map-file";
 import { SafeErrorFilter } from "./http/safe-error.filter";
 import { originCheck } from "./http/origin-check";
 import { requestIdMiddleware } from "./http/request-id";
@@ -51,6 +51,8 @@ export interface CreateAppOptions {
    * Tests inject one; the default is Date.now.
    */
   readonly writeClock?: () => number;
+  /** Test seam: the curated product identity records. Production passes nothing: the committed file is loaded and checked. */
+  readonly curatedMap?: CuratedProductMap;
   /**
    * Test seams for the GitHub refresh scheduler (BACK-52). Production passes nothing: the global fetch and the
    * KAWALYS_GITHUB_REFRESH_MINUTES interval are used. A test injects a fake fetch (nothing ever reaches GitHub)
@@ -70,7 +72,7 @@ export async function createApp(
   const githubApp = loadGithubAppConfig(process.env);
   const refreshMinutes = loadRefreshMinutes(process.env);
   // Same rule for the curated product identity file (LI-A05, BACK-138): a malformed map stops startup.
-  const curatedMap = loadCuratedProductMap();
+  const curatedMap = options.curatedMap ?? loadCuratedProductMap();
   const db = options.database;
   // An interval without a database or complete App settings does nothing: say so once, with no values.
   if (refreshMinutes !== null && (!db || githubApp === null)) {
