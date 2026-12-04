@@ -132,3 +132,36 @@ for (const width of [320, 768, 1440]) {
     }
   });
 }
+
+// 2b visual refinement: labels never collide (the critique measured an 8 px overlap at 390 px) and stay inside the stage, and the
+// Inspector names the selected building once, large, instead of an "Identity" row beside an eyebrow.
+for (const width of [320, 390, 1440]) {
+  for (const lang of LANGS) {
+    test(`scene labels do not overlap and stay inside the stage at ${width}px, ${lang}`, async ({ page }) => {
+      await openRoute(page, '/city', { lang, persona: 'owner', width, scene: 'webgl2' });
+      const stage = page.getByTestId('city-scene-stage');
+      if (!(await stage.isVisible())) return;
+      const labels = page.getByTestId('city-scene-label');
+      await expect(labels).toHaveCount(WORLD.projects.length);
+      await expect(stage).toHaveAttribute('data-ready', 'true');
+      const s = (await stage.boundingBox())!;
+      await expect.poll(async () => {
+        const boxes = await labels.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }));
+        const inside = boxes.every((b) => b.l >= s.x - 0.5 && b.r <= s.x + s.width + 0.5 && b.t >= s.y - 0.5 && b.b <= s.y + s.height + 0.5);
+        const apart = boxes.every((a, i) => boxes.every((c, j) => i === j || a.r <= c.l || c.r <= a.l || a.b <= c.t || c.b <= a.t));
+        return inside && apart;
+      }).toBe(true);
+    });
+  }
+}
+
+test('the Inspector names the selected building once', async ({ page }) => {
+  await openRoute(page, '/city', { lang: 'en', persona: 'owner', scene: 'webgl2' });
+  const labels = page.getByTestId('city-scene-label');
+  if (!(await page.getByTestId('city-scene-stage').isVisible())) return;
+  await labels.nth(1).click();
+  const picked = city.buildings[1]!;
+  const inspector = page.getByTestId('city-inspector');
+  await expect(page.getByTestId('city-inspector-name')).toHaveText(picked.name);
+  await expect(inspector.getByText(picked.name, { exact: true })).toHaveCount(1);
+});
