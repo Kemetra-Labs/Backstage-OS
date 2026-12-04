@@ -20,8 +20,10 @@
 # Merged-results pipelines and merge trains test a merge commit GitLab never pushes, so CircleCI cannot build it: the job stops
 # at once instead of timing out (the project uses plain merge request pipelines; enabling those needs a different design).
 #
-# Cost: it waits in `delayed` state (no runner, no compute minutes) for the first 10 minutes of the CircleCI run (about 17 min),
-# then polls every 30 s on the small runner.
+# Cost: it waits in `delayed` state (no runner, no compute minutes) for the first 15 minutes after the child pipeline starts, then
+# polls every 30 s on the small runner. The CircleCI run takes about 19-20 min and starts about 2 min before the child pipeline, so
+# polling usually lasts 2-4 min (it was 7-12 min with a 10-minute delay, measured 2026-12-04). 15 is the cap test-select-suites.sh
+# enforces. An early CircleCI failure is reported at 15 min at the latest; the verdict and the fail-closed checks are unchanged.
 app-e2e-circleci-verify:
   image: alpine:3.22
   timeout: 60 minutes
@@ -32,10 +34,10 @@ app-e2e-circleci-verify:
   rules:
     - if: $PARENT_PIPELINE_SOURCE == "merge_request_event"
       when: delayed
-      start_in: 10 minutes
+      start_in: 15 minutes
       interruptible: true
     - when: delayed
-      start_in: 10 minutes
+      start_in: 15 minutes
       interruptible: false
   variables:
     GIT_DEPTH: "1"
