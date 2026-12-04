@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Tests for the GitLab suite selection (BACK-220). It proves four things without running any pipeline:
-#   A. Scenario parity: for each change shape, the suites GitLab would run (child pipeline includes) equal the jobs GitHub's
-#      ci.yml would run for the same flags, and equal the expected set written here.
+#   A. Scenarios: for each change shape, the suites GitLab would run (child pipeline includes) equal the expected set written here.
 #   B. Fail-closed: malformed classifier output never becomes a green child pipeline with a suite silently missing.
 #   C. Event and base mapping: unusable bases, api/web sources and an empty diff run everything.
-#   D. No second policy: the flag -> job tables agree (check-ci-contract.sh), and that check detects an added, removed or
-#      renamed suite, a missing or orphan fragment and a gate whose needs drifted (mutation tests on a copy of the tree).
+#   D. No second policy: the classifier and PAIRS agree (check-ci-contract.sh), and that check detects an added, removed or
+#      renamed suite and a missing or orphan fragment (mutation tests on a copy of the tree).
 # MATRIX_OUT=<file> also writes the scenario matrix as markdown.
 # Usage: bash .gitlab/ci/test-select-suites.sh   (exit 0 = all pass). Needs git, python3 with PyYAML.
 set -uo pipefail
@@ -22,26 +21,13 @@ trap 'rm -rf "$WORK"' EXIT
 PASS=0
 FAIL=0
 CONTRACT="$HERE/check-ci-contract.sh"
-# The suite list comes from the one GitLab-side table (PAIRS); section D proves that table equals the classifier, ci.yml and ci-gate.sh.
+# The suite list comes from the one GitLab-side table (PAIRS); section D proves that table equals the classifier.
 PAIRS_WORDS="$(grep -m1 '^PAIRS=' "$SELECT" | sed 's/PAIRS=(//;s/)//')"
 FLAGS="$(for w in $PAIRS_WORDS; do echo "${w%%:*}"; done | tr '\n' ' ')"
 JOBNAMES="$(for w in $PAIRS_WORDS; do f="${w#*:}"; echo "${f%.yml}"; done | tr '\n' ' ')"
 
 ok() { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL: $*" >&2; }
-
-# GitHub's flag -> job id table, read from ci.yml: each suite job's `if` names exactly one classifier flag.
-github_jobs_for_flag() {
-  python3 - "$ROOT/.github/workflows/ci.yml" "$1" <<'EOF' | tr -d '\r' # python on Windows prints CRLF
-import re, sys, yaml
-wf = yaml.safe_load(open(sys.argv[1]))
-flag = sys.argv[2]
-for job, spec in wf["jobs"].items():
-    m = re.search(r"needs\.classify\.outputs\.(\w+) == 'true'", str(spec.get("if", "")))
-    if m and m.group(1) == flag and job not in ("depot-result",):
-        print(job)
-EOF
-}
 
 seed_repo() {
   local dir="$1"
@@ -56,7 +42,7 @@ seed_repo() {
   for f in server/src/auth/session.ts server/src/db/pool.ts server/migrations/0001.sql server/package-lock.json \
     app/src/sim/kernel.ts app/src/live/http.ts app/src/fixture/portfolio-response.json app/e2e/a.spec.ts app/package-lock.json \
     index.html js/app.js css/app.css tests/smoke.spec.js package-lock.json docs/qa/report.md docs/qa/shot.png README.md LICENSE \
-    docs/planning/G1/fixture/score.py deploy/pilot/compose.yml .github/workflows/ci.yml .gitlab-ci.yml; do
+    docs/planning/G1/fixture/score.py deploy/pilot/compose.yml .github/workflows/deploy-kawalys.yml .gitlab-ci.yml; do
     echo seed >"$f"
   done
   git add -A && git commit -qm base
@@ -74,35 +60,29 @@ run_select() {
 }
 
 gitlab_jobs() { sed -n 's#^  - local: .gitlab/ci/jobs/\(.*\)\.yml$#\1#p' "$WORK/out/child-pipeline.yml" 2>/dev/null | sort | tr '\n' ' '; }
-github_jobs() {
-  local f j
-  for f in $FLAGS; do
-    grep -qx "$f=true" "$WORK/out/classifier.out" 2>/dev/null && github_jobs_for_flag "$f"
-  done | sort | tr '\n' ' '
-}
 fmt() { local s="${1% }"; echo "${s:-none}"; }
 
 MATRIX=""
 # scenario <name> <changed files, short> <expected jobs (sorted names or "noop")> <expected mode> <source> -- run after the repo is set up
 scenario() {
-  local name="$1" files="$2" want="$3" want_mode="$4" src="$5" base="${6-$BASE_SHA}" gl gh mode skipped
+  local name="$1" files="$2" want="$3" want_mode="$4" src="$5" base="${6-$BASE_SHA}" gl mode skipped
   run_select "$src" "$base"
-  gl="$(fmt "$(gitlab_jobs)")"; gh="$(fmt "$(github_jobs)")"
+  gl="$(fmt "$(gitlab_jobs)")"
   mode="$(sed -n 's/^mode=//p' "$WORK/out/classifier.out" 2>/dev/null)"
   [[ "$gl" == noop ]] && gl=none
   skipped=""
   local j
   for j in $JOBNAMES; do [[ " $gl " == *" $j "* ]] || skipped="$skipped $j"; done
-  if [[ "$RC" -eq 0 && "$gl" == "$want" && "$gh" == "$want" && "$mode" == "$want_mode" ]]; then ok
-  else bad "$name: rc=$RC want [$want/$want_mode] gitlab [$gl/$mode] github [$gh]"; fi
-  MATRIX="$MATRIX| $name | \`$files\` | $(fmt "$gh") | $gl | $(fmt "$skipped") | $mode | $([[ "$gl" == "$gh" ]] && echo equal || echo DIFF) |"$'\n'
+  if [[ "$RC" -eq 0 && "$gl" == "$want" && "$mode" == "$want_mode" ]]; then ok
+  else bad "$name: rc=$RC want [$want/$want_mode] gitlab [$gl/$mode]"; fi
+  MATRIX="$MATRIX| $name | \`$files\` | $gl | $(fmt "$skipped") | $mode |"$'\n'
 }
 case_with() { seed_repo "$WORK/r"; "$@"; git add -A && git commit -qm change; }
 
 ALLJOBS="$(for j in $JOBNAMES; do echo "$j"; done | sort | tr '\n' ' ')"; ALLJOBS="${ALLJOBS% }"
 APPJOBS="app-check app-e2e live-e2e"
 
-# ---------------------------------------------------------------- A. scenario parity (merge request pipelines)
+# ---------------------------------------------------------------- A. scenarios (merge request pipelines)
 case_with bash -c 'echo x >>docs/qa/report.md; echo x >>README.md; echo x >>docs/qa/shot.png'
 scenario "Documentation only" "docs/qa/report.md, README.md, docs/qa/shot.png" "none" docs merge_request_event
 [[ "$(cat "$WORK/out/child-pipeline.yml" 2>/dev/null)" == *"noop.yml"* ]] && ok || bad "docs-only child pipeline is not the noop job"
@@ -144,8 +124,8 @@ scenario "Shared fixture: G1 scorer" "docs/planning/G1/fixture/score.py" "g1" se
 case_with bash -c 'echo x >>deploy/pilot/compose.yml'
 scenario "Deployment configuration" "deploy/pilot/compose.yml" "pilot-smoke server" selective merge_request_event
 
-case_with bash -c 'echo x >>.github/workflows/ci.yml'
-scenario "CI configuration: GitHub workflow" ".github/workflows/ci.yml" "$ALLJOBS" full merge_request_event
+case_with bash -c 'echo x >>.github/workflows/deploy-kawalys.yml'
+scenario "CI configuration: GitHub workflow" ".github/workflows/deploy-kawalys.yml" "$ALLJOBS" full merge_request_event
 
 case_with bash -c 'echo x >>.gitlab-ci.yml'
 scenario "CI configuration: .gitlab-ci.yml" ".gitlab-ci.yml" "$ALLJOBS" full merge_request_event
@@ -244,13 +224,12 @@ run_select merge_request_event "$BASE_SHA" CLASSIFIER="$WORK/does-not-exist.sh"
 [[ "$RC" -ne 0 ]] && ok || bad "fail-closed: missing classifier was accepted"
 
 # ---------------------------------------------------------------- D. one policy: the suite tables agree, and drift is detected
-# D1. the real tree: classifier flags, ci.yml jobs and gate needs, ci-gate.sh JOBS, PAIRS and the fragments all agree.
+# D1. the real tree: classifier flags, PAIRS, ROUTED and the fragments all agree.
 bash "$CONTRACT" >"$WORK/contract.out" 2>&1 && ok || bad "CI contract check failed on the real tree: $(cat "$WORK/contract.out")"
 # D2. the check itself: each mutation of a copy (a suite added, removed or renamed in one place only) must be reported.
 mut_tree() { # a copy of just the files the contract check reads
-  rm -rf "$WORK/c" && mkdir -p "$WORK/c/.github/scripts" "$WORK/c/.github/workflows" "$WORK/c/.gitlab/ci"
-  cp "$CLASSIFIER" "$ROOT/.github/scripts/ci-gate.sh" "$WORK/c/.github/scripts/"
-  cp "$ROOT/.github/workflows/ci.yml" "$WORK/c/.github/workflows/"
+  rm -rf "$WORK/c" && mkdir -p "$WORK/c/.github/scripts" "$WORK/c/.gitlab/ci"
+  cp "$CLASSIFIER" "$WORK/c/.github/scripts/"
   cp "$SELECT" "$WORK/c/.gitlab/ci/" && cp -r "$FRAGMENTS" "$WORK/c/.gitlab/ci/jobs"
 }
 mut_tree; bash "$CONTRACT" "$WORK/c" >/dev/null 2>&1 && ok || bad "control: an unmodified copy of the tree was rejected"
@@ -258,13 +237,9 @@ drift() { # drift <what changed> <command that mutates the copy>
   mut_tree; (cd "$WORK/c" && eval "$2")
   if bash "$CONTRACT" "$WORK/c" >/dev/null 2>&1; then bad "contract drift not detected: $1"; else ok; fi
 }
-CLS=.github/scripts/classify-changes.sh GATE=.github/scripts/ci-gate.sh CIY=.github/workflows/ci.yml PAIRSF=.gitlab/ci/select-suites.sh
+CLS=.github/scripts/classify-changes.sh PAIRSF=.gitlab/ci/select-suites.sh
 drift "suite added to the classifier only" "sed -i 's/echo \"pilot=true\"/echo \"pilot=true\"; echo \"newsuite=true\"/' $CLS"
 drift "suite removed from the classifier only" "sed -i 's/echo \"g1=true\"; //' $CLS"
-drift "flag renamed in ci.yml only" "sed -i \"s/needs.classify.outputs.g1 == 'true'/needs.classify.outputs.g2 == 'true'/\" $CIY"
-drift "job renamed in ci-gate.sh only" "sed -i 's/g1:g1/g1x:g1/' $GATE"
-drift "suite dropped from ci-gate.sh JOBS" "sed -i 's/ pilot-smoke:pilot)/)/' $GATE"
-drift "suite dropped from the gate needs in ci.yml" "sed -i 's/, g1, pilot-smoke\]/, g1]/' $CIY"
 drift "suite dropped from PAIRS" "sed -i 's/ g1:g1.yml//' $PAIRSF"
 drift "suite added to PAIRS without a fragment" "sed -i 's/ g1:g1.yml/ g1:g1.yml newsuite:newsuite.yml/' $PAIRSF"
 drift "fragment deleted" "rm .gitlab/ci/jobs/g1.yml"
@@ -272,7 +247,7 @@ drift "orphan fragment" "cp .gitlab/ci/jobs/g1.yml .gitlab/ci/jobs/extra.yml"
 drift "flag listed twice in PAIRS" "sed -i 's/ g1:g1.yml/ g1:g1.yml g1:g1.yml/' $PAIRSF"
 drift "fragment no longer defines its job" "sed -i 's/^g1:/gone:/' .gitlab/ci/jobs/g1.yml"
 drift "docs-only placeholder missing" "rm .gitlab/ci/jobs/noop.yml"
-# every fragment defines at least one runnable (non-template) job named like the GitHub job (or its -suffixed split)
+# every fragment defines at least one runnable (non-template) job named like its fragment (or its -suffixed split)
 for j in $JOBNAMES noop; do
   f="$FRAGMENTS/$j.yml"
   case "$j" in noop) pat="no-suite-selected" ;; *) pat="$j[a-z0-9-]*" ;; esac
@@ -334,7 +309,7 @@ if grep -q 'app:app-check.yml' "$ROOT/.gitlab-ci.yml"; then bad ".gitlab-ci.yml 
 # ---------------------------------------------------------------- E. heavy-suite executor switch (.circleci/heavy-suite.json, BACK-221)
 # The committed executor decides: circleci replaces the routed suite's native fragment with its verifier fragment (never both),
 # native keeps the native one. KAWALYS_HEAVY_EXECUTOR can only lower it to native (emergency fallback); anything else, and a
-# missing or malformed executor, stops the pipeline. The suites GitHub would run are unchanged: only the GitLab executor changes.
+# missing or malformed executor, stops the pipeline. The selected suites are unchanged: only the executor changes.
 NATIVE_APP="app-check app-e2e live-e2e"; ROUTED_APP="app-check app-e2e-circleci live-e2e"
 heavy_cfg() { printf '%s' "$1" > "$WORK/heavy.json"; }
 executor_case() { # executor_case <name> <committed executor> <override or -unset-> <expected jobs> [source]
@@ -501,8 +476,8 @@ drift "ROUTED lists a flag twice" "sed -i 's/^ROUTED=(app_e2e:app-e2e-circleci.y
 echo "select-suites: $PASS passed, $FAIL failed"
 if [[ -n "${MATRIX_OUT:-}" ]]; then
   {
-    echo "| Scenario | Changed files | GitHub jobs (ci.yml) | GitLab jobs (child pipeline) | Skipped | Mode | GitHub vs GitLab |"
-    echo "|---|---|---|---|---|---|---|"
+    echo "| Scenario | Changed files | GitLab jobs (child pipeline) | Skipped | Mode |"
+    echo "|---|---|---|---|---|"
     printf '%s' "$MATRIX"
   } >"$MATRIX_OUT"
 fi

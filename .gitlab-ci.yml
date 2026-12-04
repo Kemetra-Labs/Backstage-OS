@@ -1,10 +1,10 @@
-# GitLab port of .github/workflows/ci.yml for the BACK-220/BACK-221 pilot. GitHub Actions stays canonical; this file only mirrors it.
+# Kawalys CI (BACK-220/BACK-221). Born as the GitLab port of the GitHub Actions ci.yml; that workflow and its Depot PR delegation
+# were retired once releases moved to GitLab (git history keeps them: main 34c7ef67).
 #
-# Parent pipeline: `classify` runs the same classifier as GitHub and writes child-pipeline.yml, which includes one fragment per
-# selected suite from .gitlab/ci/jobs/. `gate` triggers that child pipeline and depends on it, so its status is the equivalent of
-# the GitHub `gate` job: a selected suite that failed, was cancelled or was skipped fails it, and an unselected suite is never in
-# the child pipeline, so it cannot run. The Depot runner delegation (delegate, depot-result, ci-depot-pr.yml) is GitHub-only and is
-# intentionally not ported. The manual image jobs (component .gitlab/ci/components/image-build.gitlab-ci.yml) are not suites and
+# Parent pipeline: `classify` runs the Smart CI classifier (.github/scripts/classify-changes.sh) and writes child-pipeline.yml,
+# which includes one fragment per selected suite from .gitlab/ci/jobs/. `gate` triggers that child pipeline and depends on it:
+# a selected suite that failed, was cancelled or was skipped fails it, and an unselected suite is never in the child pipeline,
+# so it cannot run. The manual image jobs (component .gitlab/ci/components/image-build.gitlab-ci.yml) are not suites and
 # do not touch `gate`. Kemetra CI standard and routing policy: docs/CI-STANDARD.md.
 
 stages:
@@ -72,9 +72,6 @@ classify:
     - |
       set -euo pipefail
       bash .github/scripts/test-classify-changes.sh
-      bash .github/scripts/test-ci-gate.sh
-      bash .github/scripts/test-depot.sh
-      bash .github/scripts/check-workflow-runners.sh
       bash .github/scripts/test-deploy-admission.sh
       bash .github/scripts/test-kawalys-ssm-run.sh
       bash .github/scripts/test-deploy-guards.sh

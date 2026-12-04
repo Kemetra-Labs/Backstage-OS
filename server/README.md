@@ -13,7 +13,7 @@ guard never reads it.
 
 ## Commands
 
-Node 24 is required (`.nvmrc`, `engines`). Run from `server/`. CI runs `npm run check` here on Node 24, in the `server` job of `.github/workflows/ci.yml` (BACK-74). The required `gate` job reads that job's result. The suite also passes on Node 22 locally (npm prints an EBADENGINE warning).
+Node 24 is required (`.nvmrc`, `engines`). Run from `server/`. CI runs `npm run check` here on Node 24, in the `server` job (`.gitlab/ci/jobs/server.yml`, BACK-74); `gate` depends on it. The suite also passes on Node 22 locally (npm prints an EBADENGINE warning).
 
 ```bash
 npm ci
