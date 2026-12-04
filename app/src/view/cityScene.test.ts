@@ -1,9 +1,10 @@
 // BACK-230 item 2b: the scene's layout is a pure function of the same CityView the list draws. It draws exactly the facts the data
 // holds (AJ-02), gives the same form to the same facts, and takes nothing that could mean health, activity or value as input.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../fixture/world';
 import { cityFacts, cityViewFor, cityViewFromWorld, type CityView } from './cityView';
-import { CAMERA_DIRECTION, FOOTPRINT, SCENE_FACT_KINDS, dashSegments, fitScene, heightFor, layoutCityScene, sceneFacts, screenOf } from './cityScene';
+import { CAMERA_DIRECTION, FOOTPRINT, SCENE_COLORS, SCENE_FACT_KINDS, clampLabelAnchor, dashSegments, fitScene, heightFor, layoutCityScene, sceneFacts, screenOf } from './cityScene';
 
 type Ok = Extract<CityView, { state: 'ok' }>;
 
