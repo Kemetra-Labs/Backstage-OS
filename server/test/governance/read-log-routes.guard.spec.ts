@@ -26,6 +26,7 @@ const CONTROLLERS = controllers(SRC);
 const NO_EVIDENCE = new Map<string, string>([
   ['investigation.controller.ts#list', 'investigation rows only (id, title, status), no evidence'],
   ['portfolio.controller.ts#list', 'per-source read states only; withItems is false, so no evidence id or title is returned'],
+  ['portfolio.controller.ts#city', 'the Living City: product, project and source references only (names, keys, repository references, ids), no evidence id, title or item'],
 ]);
 
 interface Handler {
