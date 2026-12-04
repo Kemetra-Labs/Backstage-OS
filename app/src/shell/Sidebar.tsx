@@ -1,7 +1,7 @@
 import { useApp } from '../app/AppContext';
 import { LIVE } from '../live/reads';
 import type { NavGroup, NavKey } from '../i18n/shell';
-import { hrefFor, sectionOf, type Route } from '../nav/routes';
+import { sectionOf, type Route } from '../nav/routes';
 
 /**
  * The main navigation in headed groups, one per ratified experience each entry moves into (Master Pack R1 §1: Mission Map in the
@@ -32,17 +32,15 @@ const GROUPS: ReadonlyArray<{ group: NavGroup; items: ReadonlyArray<{ key: NavKe
 
 /** Main navigation. On wide screens a fixed column; on narrow screens a panel opened from the top bar's menu. */
 export function Sidebar({ open }: { readonly open: boolean }) {
-  const { route, shell, world } = useApp();
-  // The Code Review Room has its own entry, so it no longer marks Portfolio as the current page. sectionOf (app/src/nav, owned by
-  // the view-context slice) still returns 'portfolio' for it; fold this case into sectionOf once that slice has landed.
-  const section: NavKey | null = route.name === 'review' ? 'review' : sectionOf(route);
+  const { route, shell, world, carry } = useApp();
+  const section: NavKey | null = sectionOf(route);
   // BACK-49: the project list is the fixture world, so a live build labels it (the label is also the list's accessible name).
   const projectsLabel = LIVE ? shell.live.demo.projects : shell.projectsLabel;
   const projectId = route.name === 'project' ? route.projectId : null;
 
   const link = (key: NavKey, r: Route) => (
     <li key={key}>
-      <a href={hrefFor(r)} aria-current={section === key && !(key === 'project' && projectId && projectId !== 'RT') ? 'page' : undefined} data-nav={key}>
+      <a href={carry(r)} aria-current={section === key && !(key === 'project' && projectId && projectId !== 'RT') ? 'page' : undefined} data-nav={key}>
         {shell.nav[key]}
       </a>
     </li>
@@ -62,7 +60,7 @@ export function Sidebar({ open }: { readonly open: boolean }) {
         <ul className="side-list" aria-label={projectsLabel}>
           {world.projects.map((p) => (
             <li key={p.id}>
-              <a href={hrefFor({ name: 'project', projectId: p.id })} aria-current={projectId === p.id ? 'page' : undefined} data-nav-project={p.id}>
+              <a href={carry({ name: 'project', projectId: p.id })} aria-current={projectId === p.id ? 'page' : undefined} data-nav-project={p.id}>
                 <bdi dir="ltr">{p.name}</bdi>
               </a>
             </li>

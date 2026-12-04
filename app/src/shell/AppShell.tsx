@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../app/AppContext';
+import { ContextNotice } from '../components/ContextNotice';
 import { Text } from '../components/Text';
 import { DemoNote, DemoScopeContext } from '../components/DemoMark';
 import { LIVE } from '../live/reads';
@@ -49,6 +50,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <main id="main" tabIndex={-1} data-route={route.name}>
           {LIVE && <SessionBar />}
           {LIVE && scope === 'banner' && <DemoNote kind="screen" />}
+          <ContextNotice />
           <DemoScopeContext.Provider value={scope}>{children}</DemoScopeContext.Provider>
         </main>
       </div>

@@ -9,7 +9,6 @@ import type { CountView } from '../../contract/rules';
 import { hostCopy } from '../../i18n/host';
 import { githubReadViewFor } from '../../view/githubReadView';
 import { LIVE, readPortfolio, reviewSearchFor } from '../../live/reads';
-import { hrefFor } from '../../nav/routes';
 import { SourceStatusLine } from '../review/reviewMeta';
 
 /**
@@ -23,7 +22,7 @@ import { SourceStatusLine } from '../review/reviewMeta';
  * (`?project=<id>#/review`), outside the panel, so the room opens that project instead of the first one by key.
  */
 export function GitHubReads() {
-  const { lang } = useApp();
+  const { lang, carry } = useApp();
   const g = hostCopy('PORTFOLIO_COPY', lang).github;
   const review = hostCopy('PORTFOLIO_COPY', lang).review;
   const notRead = hostCopy('PORTFOLIO_COPY', lang).fields.notRead;
@@ -41,7 +40,7 @@ export function GitHubReads() {
   const roomLinks = LIVE && v?.state === 'ok'
     ? v.projects.flatMap((p) => {
         const search = reviewSearchFor(window.location.search, p.id);
-        return search === null ? [] : [{ id: p.id, name: p.name, href: `${search}${hrefFor({ name: 'review' })}` }];
+        return search === null ? [] : [{ id: p.id, name: p.name, href: `${search}${carry({ name: 'review' })}` }];
       })
     : [];
 
