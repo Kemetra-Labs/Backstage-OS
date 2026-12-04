@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../fixture/world';
 import { cityFacts, cityViewFor, cityViewFromWorld, type CityView } from './cityView';
-import { CAMERA_DIRECTION, FOOTPRINT, SCENE_COLORS, SCENE_FACT_KINDS, clampLabelAnchor, dashSegments, fitScene, heightFor, layoutCityScene, sceneFacts, screenOf } from './cityScene';
+import { CAMERA_DIRECTION, FOOTPRINT, SCENE_COLORS, SCENE_FACT_KINDS, dashSegments, fitScene, heightFor, layoutCityScene, placeLabels, sceneFacts, screenOf, selectionOutline } from './cityScene';
 
 type Ok = Extract<CityView, { state: 'ok' }>;
 
@@ -159,14 +159,49 @@ describe('scene colours and label anchors', () => {
     expect(SCENE_COLORS.teal.toUpperCase()).toBe(token('--w03-teal'));
   });
 
-  it('keeps a label anchor inside the stage, and leaves an anchor already inside untouched', () => {
-    expect(clampLabelAnchor(400, 300, 800, 450)).toEqual([400, 300]);
-    expect(clampLabelAnchor(-50, -10, 800, 450)).toEqual([80, 56]);
-    expect(clampLabelAnchor(900, 600, 800, 450)).toEqual([720, 450]);
-    // A stage narrower than a label still gets a finite, in-stage anchor.
-    const [x, y] = clampLabelAnchor(10, 10, 100, 40);
-    expect(x).toBeGreaterThanOrEqual(0);
-    expect(x).toBeLessThanOrEqual(100);
-    expect(y).toBeLessThanOrEqual(40);
+  it('keeps the selection mark a square, equal-sided outline that adds no height and is centred on the building', () => {
+    const sides = selectionOutline(3, -4);
+    expect(sides).toHaveLength(4);
+    const xs = sides.map((o) => o.x);
+    const zs = sides.map((o) => o.z);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(3, 10);
+    expect((Math.min(...zs) + Math.max(...zs)) / 2).toBeCloseTo(-4, 10);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(Math.max(...zs) - Math.min(...zs), 10);
+    expect(new Set(sides.map((o) => Math.max(o.sx, o.sz).toFixed(6))).size).toBe(1);
+  });
+
+  it('draws the selection mark without light: the canvas never gives it an emissive or round shape', () => {
+    const canvas = readFileSync(new URL('../screens/city/CityWebglCanvas.tsx', import.meta.url), 'utf8');
+    expect(canvas).not.toMatch(/emissive|RingGeometry|CircleGeometry/);
+    expect(canvas).toMatch(/select = new MeshBasicMaterial/);
+  });
+});
+
+describe('placeLabels', () => {
+  const overlap = (a: readonly [number, number], b: readonly [number, number], wa: number, ha: number, wb: number, hb: number) =>
+    a[0] < b[0] + wb && b[0] < a[0] + wa && a[1] < b[1] + hb && b[1] < a[1] + ha;
+
+  it('lifts labels that would touch, keeps every label inside the stage, and never moves a lone label sideways', () => {
+    // The 390 px case from the critique: two roofs at the same height whose labels would overlap by 8 px.
+    const items = [{ id: 'a', ax: 195, ay: 160, w: 68, h: 44 }, { id: 'b', ax: 266, ay: 160, w: 90, h: 44 }];
+    const out = placeLabels(items, 390, 18);
+    const [pa, pb] = [out.get('a')!, out.get('b')!];
+    expect(overlap(pa, pb, 68, 44, 90, 44)).toBe(false);
+    for (const [id, w] of [['a', 68], ['b', 90]] as const) {
+      const [l, t] = out.get(id)!;
+      expect(l).toBeGreaterThanOrEqual(0);
+      expect(l + w).toBeLessThanOrEqual(390);
+      expect(t).toBeGreaterThanOrEqual(0);
+    }
+    expect(placeLabels([{ id: 'x', ax: 100, ay: 200, w: 60, h: 44 }], 400, 18).get('x')).toEqual([70, 200 - 18 - 44]);
+  });
+
+  it('keeps a label at an edge inside the stage, and is the same for any input order', () => {
+    const items = [{ id: 'a', ax: -30, ay: 120, w: 80, h: 44 }, { id: 'b', ax: 420, ay: 140, w: 80, h: 44 }, { id: 'c', ax: 200, ay: 100, w: 80, h: 44 }];
+    const out = placeLabels(items, 400, 30);
+    expect(out.get('a')![0]).toBe(6);
+    expect(out.get('b')![0]).toBe(400 - 80 - 6);
+    const reversed = placeLabels([...items].reverse(), 400, 30);
+    for (const id of ['a', 'b', 'c']) expect(reversed.get(id)).toEqual(out.get(id));
   });
 });

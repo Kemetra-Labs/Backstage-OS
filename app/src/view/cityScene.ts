@@ -127,14 +127,71 @@ export const SCENE_COLORS = {
   plate: '#1F303D',
   steel: '#5C7587',
   steelDark: '#46606F',
-  glass: '#9DBFCB',
+  glass: '#7FA6B3',
+  glassCore: '#2E4656',
+  shadow: '#060B13',
+  grid: '#1C2C38',
 } as const;
 
-/** Keeps a label's anchor inside the stage so its box (about 150 x 52 px, anchored bottom-centre) is never cut off at an edge. */
-export function clampLabelAnchor(px: number, py: number, width: number, height: number): readonly [number, number] {
-  const halfW = Math.min(80, width / 2);
-  const boxH = Math.min(56, height);
-  return [Math.min(Math.max(px, halfW), Math.max(halfW, width - halfW)), Math.min(Math.max(py, boxH), Math.max(boxH, height))];
+export interface OutlineSide {
+  /** Centre of the side on the ground plane, world units. */
+  readonly x: number;
+  readonly z: number;
+  readonly sx: number;
+  readonly sz: number;
+}
+
+const OUTLINE_REACH = FOOTPRINT / 2 + 0.62;
+const OUTLINE_WIDTH = 0.08;
+
+/** The selection mark: a square outline round the selected building at plinth level, four equal sides. It adds no light and no height. */
+export function selectionOutline(x: number, z: number): readonly OutlineSide[] {
+  const long = 2 * OUTLINE_REACH + OUTLINE_WIDTH;
+  return ([[0, 1], [0, -1], [1, 0], [-1, 0]] as const).map(([ax, az]) => ({
+    x: x + ax * OUTLINE_REACH,
+    z: z + az * OUTLINE_REACH,
+    sx: ax === 0 ? long : OUTLINE_WIDTH,
+    sz: ax === 0 ? OUTLINE_WIDTH : long,
+  }));
+}
+
+export interface LabelBox {
+  readonly id: string;
+  /** Screen position of the building's roof, canvas pixels. */
+  readonly ax: number;
+  readonly ay: number;
+  /** Measured size of the label, pixels. */
+  readonly w: number;
+  readonly h: number;
+}
+
+const EDGE = 6;
+const LABEL_GAP = 6;
+
+/**
+ * Where each label sits: `gap` px above its roof, kept inside the stage, and lifted until no two labels touch. Placement moves
+ * labels only, never buildings, and reads geometry alone (no state, order or count of activity), so it cannot mean anything.
+ * Limit: a label lifted past the top edge is clamped to it without a second overlap check, so a very crowded stack there could touch;
+ * with the handful of products a view holds this does not occur, and the list below carries every name regardless.
+ */
+export function placeLabels(items: readonly LabelBox[], width: number, gap: number): ReadonlyMap<string, readonly [number, number]> {
+  const boxes = items
+    .map((l) => ({ id: l.id, w: l.w, h: l.h, left: Math.max(0, Math.min(Math.max(EDGE, l.ax - l.w / 2), width - l.w - EDGE)), top: l.ay - gap - l.h }))
+    .sort((a, c) => c.top - a.top || a.id.localeCompare(c.id));
+  const placed: typeof boxes = [];
+  for (const it of boxes) {
+    for (let moved = true, guard = 0; moved && guard < boxes.length + 2; guard += 1) {
+      moved = false;
+      for (const o of placed) {
+        const xo = it.left < o.left + o.w + LABEL_GAP && o.left < it.left + it.w + LABEL_GAP;
+        const yo = it.top < o.top + o.h + LABEL_GAP && o.top < it.top + it.h + LABEL_GAP;
+        if (xo && yo) { it.top = o.top - it.h - LABEL_GAP; moved = true; }
+      }
+    }
+    it.top = Math.max(EDGE, it.top);
+    placed.push(it);
+  }
+  return new Map(placed.map((p) => [p.id, [p.left, p.top] as const]));
 }
 
 // ---- isometric projection, shared by the canvas camera and the DOM labels so they cannot disagree ----

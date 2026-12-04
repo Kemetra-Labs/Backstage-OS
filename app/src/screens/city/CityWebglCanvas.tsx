@@ -4,13 +4,13 @@
 // columns, a cantilevered roof and a lantern on every building alike; a glass bridge on a limestone deck only for an evidenced
 // link; one dashed edge round the city because every district is Unknown. One even light, no colour, size or glow that means health,
 // activity or value. The labels are DOM buttons placed by the same isometric fit as the camera, so they cannot disagree with it.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { BoxGeometry, Color, MeshStandardMaterial, RingGeometry } from 'three';
+import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { useApp } from '../../app/AppContext';
 import type { CityCopy } from '../../i18n/screens/city';
 import { nextSelectionIndex } from '../../view/reviewContinuity';
-import { BASE, CAMERA_DIRECTION, FLOOR, FOOTPRINT, LANTERN, ROOF, SCENE_COLORS, clampLabelAnchor, dashSegments, fitScene, sceneFacts, type IsoFit, type SceneBridge, type SceneBuilding, type SceneLayout } from '../../view/cityScene';
+import { BASE, CAMERA_DIRECTION, FLOOR, FOOTPRINT, LANTERN, ROOF, SCENE_COLORS, dashSegments, fitScene, placeLabels, sceneFacts, selectionOutline, type IsoFit, type SceneBridge, type SceneBuilding, type SceneLayout } from '../../view/cityScene';
 import type { CityView } from '../../view/cityView';
 import { useWebglContextGuard } from '../review/webgl/useWebglContextGuard';
 
@@ -27,44 +27,53 @@ interface Props {
 }
 
 // The scene's colours live in view/cityScene.ts (SCENE_COLORS), where cityScene.test.ts pins the V1 palette ones to tokens.css.
-const { ground: GROUND, plate: PLATE, limestone: LIMESTONE, steel: STEEL, steelDark: STEEL_DARK, glass: GLASS, unknown: UNKNOWN, teal: TEAL } = SCENE_COLORS;
+const { ground: GROUND, plate: PLATE, limestone: LIMESTONE, steel: STEEL, steelDark: STEEL_DARK, glass: GLASS, glassCore: GLASS_INNER, shadow: SHADOW, grid: GRID, unknown: UNKNOWN, teal: TEAL } = SCENE_COLORS;
 
 interface Pool {
   readonly box: BoxGeometry;
-  readonly ring: RingGeometry;
+  readonly plane: PlaneGeometry;
+  readonly core: MeshStandardMaterial;
+  readonly shadow: MeshBasicMaterial;
+  readonly grid: MeshBasicMaterial;
   readonly limestone: MeshStandardMaterial;
   readonly steel: MeshStandardMaterial;
   readonly steelDark: MeshStandardMaterial;
   readonly glass: MeshStandardMaterial;
   readonly plate: MeshStandardMaterial;
   readonly dash: MeshStandardMaterial;
-  readonly select: MeshStandardMaterial;
+  readonly select: MeshBasicMaterial;
   readonly dispose: () => void;
 }
 
 function createPool(): Pool {
   const box = new BoxGeometry(1, 1, 1);
-  const ring = new RingGeometry(2.0, 2.2, 48);
+  const plane = new PlaneGeometry(1, 1);
+  const core = new MeshStandardMaterial({ color: GLASS_INNER, roughness: 0.8, metalness: 0 });
+  const shadow = new MeshBasicMaterial({ color: SHADOW, transparent: true, opacity: 0.35, depthWrite: false });
+  const grid = new MeshBasicMaterial({ color: GRID });
   const limestone = new MeshStandardMaterial({ color: LIMESTONE, roughness: 0.9, metalness: 0 });
   const steel = new MeshStandardMaterial({ color: STEEL, roughness: 0.7, metalness: 0 });
   const steelDark = new MeshStandardMaterial({ color: STEEL_DARK, roughness: 0.7, metalness: 0 });
-  const glass = new MeshStandardMaterial({ color: GLASS, roughness: 0.2, metalness: 0, transparent: true, opacity: 0.55 });
+  const glass = new MeshStandardMaterial({ color: GLASS, roughness: 0.25, metalness: 0, transparent: true, opacity: 0.42 });
   const plate = new MeshStandardMaterial({ color: PLATE, roughness: 1, metalness: 0 });
   const dash = new MeshStandardMaterial({ color: UNKNOWN, roughness: 1, metalness: 0 });
-  const select = new MeshStandardMaterial({ color: TEAL, emissive: new Color(TEAL), emissiveIntensity: 0.35, roughness: 0.5 });
-  const mats = [limestone, steel, steelDark, glass, plate, dash, select];
-  return { box, ring, limestone, steel, steelDark, glass, plate, dash, select, dispose: () => { box.dispose(); ring.dispose(); for (const m of mats) m.dispose(); } };
+  const select = new MeshBasicMaterial({ color: TEAL });
+  const mats = [limestone, steel, steelDark, glass, plate, dash, select, core, shadow, grid];
+  return { box, plane, core, shadow, grid, limestone, steel, steelDark, glass, plate, dash, select, dispose: () => { box.dispose(); plane.dispose(); for (const m of mats) m.dispose(); } };
 }
 
 type Vec3 = readonly [number, number, number];
-const Slab = ({ pool, material, position, size }: { readonly pool: Pool; readonly material: MeshStandardMaterial; readonly position: Vec3; readonly size: Vec3 }) => (
+const Slab = ({ pool, material, position, size }: { readonly pool: Pool; readonly material: MeshStandardMaterial | MeshBasicMaterial; readonly position: Vec3; readonly size: Vec3 }) => (
   <mesh position={[position[0], position[1], position[2]]} scale={[size[0], size[1], size[2]]} geometry={pool.box} material={material} />
 );
 
 function Building({ b, pool, onSelect, onHover }: { readonly b: SceneBuilding; readonly pool: Pool; readonly onSelect: (id: string) => void; readonly onHover: (id: string | null) => void }) {
   const n = b.floors.length;
   const top = BASE + n * FLOOR;
-  const inset = FOOTPRINT / 2 - 0.07;
+  const F = FOOTPRINT;
+  const col = F / 2 - 0.08;
+  const glassW = F - 0.42;
+  const mull = [-0.33, 0, 0.33].map((t) => t * glassW);
   return (
     <group
       position={[b.x, 0, b.z]}
@@ -72,18 +81,35 @@ function Building({ b, pool, onSelect, onHover }: { readonly b: SceneBuilding; r
       onPointerOver={(e) => { e.stopPropagation(); onHover(b.id); document.body.style.cursor = 'pointer'; }}
       onPointerOut={() => { onHover(null); document.body.style.cursor = ''; }}
     >
-      <Slab pool={pool} material={pool.limestone} position={[0, BASE / 2, 0]} size={[FOOTPRINT, BASE, FOOTPRINT]} />
+      {/* Contact shadow, away from the one upper-left light; the same for every building. */}
+      <mesh geometry={pool.plane} material={pool.shadow} position={[0.55, 0.012, -0.55]} rotation={[-Math.PI / 2, 0, 0]} scale={[F + 0.7, F + 0.7, 1]} />
+      {/* Limestone podium with entrance steps on the front face. */}
+      <Slab pool={pool} material={pool.limestone} position={[0, BASE / 2, 0]} size={[F + 0.36, BASE, F + 0.36]} />
+      <Slab pool={pool} material={pool.limestone} position={[-0.45, BASE * 0.3, F / 2 + 0.36]} size={[0.9, BASE * 0.6, 0.36]} />
       {b.floors.map((f) => (
         <group key={f.id}>
-          <Slab pool={pool} material={pool.steel} position={[0, f.y + 0.05, 0]} size={[FOOTPRINT, 0.1, FOOTPRINT]} />
-          <Slab pool={pool} material={pool.glass} position={[0, f.y + 0.1 + (FLOOR - 0.1) / 2, 0]} size={[FOOTPRINT - 0.3, FLOOR - 0.1, FOOTPRINT - 0.3]} />
+          {/* Steel spandrel, then one recessed glass floor with mullions. */}
+          <Slab pool={pool} material={pool.steelDark} position={[0, f.y + 0.03, 0]} size={[F - 0.16, 0.06, F - 0.16]} />
+          <Slab pool={pool} material={pool.core} position={[0, f.y + 0.06 + (FLOOR - 0.06) / 2, 0]} size={[glassW - 0.12, FLOOR - 0.06, glassW - 0.12]} />
+          <Slab pool={pool} material={pool.glass} position={[0, f.y + 0.06 + (FLOOR - 0.06) / 2, 0]} size={[glassW, FLOOR - 0.06, glassW]} />
+          {mull.map((m) => (
+            <group key={m}>
+              <Slab pool={pool} material={pool.steel} position={[m, f.y + FLOOR / 2 + 0.03, glassW / 2 + 0.01]} size={[0.035, FLOOR - 0.06, 0.03]} />
+              <Slab pool={pool} material={pool.steel} position={[glassW / 2 + 0.01, f.y + FLOOR / 2 + 0.03, m]} size={[0.03, FLOOR - 0.06, 0.035]} />
+            </group>
+          ))}
         </group>
       ))}
       {n > 0 && ([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz]) => (
-        <Slab key={`${sx}${sz}`} pool={pool} material={pool.steel} position={[sx * inset, BASE + (n * FLOOR) / 2, sz * inset]} size={[0.14, n * FLOOR, 0.14]} />
+        <Slab key={`${sx}${sz}`} pool={pool} material={pool.steel} position={[sx * col, BASE + (n * FLOOR) / 2, sz * col]} size={[0.1, n * FLOOR, 0.1]} />
       ))}
-      <Slab pool={pool} material={pool.steelDark} position={[0, top + ROOF / 2, 0]} size={[FOOTPRINT + 0.5, ROOF, FOOTPRINT + 0.5]} />
-      <Slab pool={pool} material={pool.limestone} position={[0, top + ROOF + LANTERN / 2, 0]} size={[0.5, LANTERN, 0.5]} />
+      {/* Cantilevered steel roof, a limestone parapet ring and a low glass lantern: the same cap on every building. */}
+      <Slab pool={pool} material={pool.steelDark} position={[0, top + ROOF / 2, 0]} size={[F + 0.8, ROOF, F + 0.8]} />
+      {([[0, 1], [0, -1], [1, 0], [-1, 0]] as const).map(([ax, az]) => (
+        <Slab key={`p${ax}${az}`} pool={pool} material={pool.limestone} position={[ax * (F / 2 + 0.22), top + ROOF + 0.05, az * (F / 2 + 0.22)]} size={ax === 0 ? [F + 0.56, 0.1, 0.12] : [0.12, 0.1, F + 0.56]} />
+      ))}
+      <Slab pool={pool} material={pool.steel} position={[0, top + ROOF + LANTERN * 0.35, 0]} size={[0.9, LANTERN * 0.7, 0.9]} />
+      <Slab pool={pool} material={pool.glass} position={[0, top + ROOF + LANTERN * 0.85, 0]} size={[0.8, LANTERN * 0.3, 0.8]} />
     </group>
   );
 }
@@ -130,16 +156,23 @@ function Contents({ layout, selectedId, fit, onSelect, onHover }: { readonly lay
     <>
       <color attach="background" args={[GROUND]} />
       {/* One even light: nothing is lit more than anything else. */}
-      <ambientLight intensity={2.2} />
-      <directionalLight position={[8, 14, 6]} intensity={1.4} />
+      <hemisphereLight args={['#E9E7E1', '#15212B', 1.3]} />
+      <ambientLight intensity={0.5} />
+      <directionalLight position={[-6, 16, 12]} intensity={2.1} />
       <Rig fit={fit} />
       <Slab pool={pool} material={pool.plate} position={[(d.minX + d.maxX) / 2, -0.03, (d.minZ + d.maxZ) / 2]} size={[d.maxX - d.minX, 0.06, d.maxZ - d.minZ]} />
+      {Array.from({ length: Math.floor((d.maxX - d.minX) / 1.3) }, (_, i) => d.minX + (i + 1) * 1.3).map((x) => (
+        <Slab key={`gx${x}`} pool={pool} material={pool.grid} position={[x, 0.005, (d.minZ + d.maxZ) / 2]} size={[0.025, 0.01, d.maxZ - d.minZ]} />
+      ))}
+      {Array.from({ length: Math.floor((d.maxZ - d.minZ) / 1.3) }, (_, i) => d.minZ + (i + 1) * 1.3).map((z) => (
+        <Slab key={`gz${z}`} pool={pool} material={pool.grid} position={[(d.minX + d.maxX) / 2, 0.005, z]} size={[d.maxX - d.minX, 0.01, 0.025]} />
+      ))}
       {dashes.map((s, i) => (
         <Slab key={i} pool={pool} material={pool.dash} position={[s.x, 0.02, s.z]} size={s.axis === 'x' ? [s.length, 0.04, 0.1] : [0.1, 0.04, s.length]} />
       ))}
       {layout.bridges.map((b) => <Bridge key={b.productIds.join('|')} b={b} pool={pool} />)}
       {layout.buildings.map((b) => <Building key={b.id} b={b} pool={pool} onSelect={onSelect} onHover={onHover} />)}
-      {picked && <mesh position={[picked.x, 0.04, picked.z]} rotation={[-Math.PI / 2, 0, 0]} geometry={pool.ring} material={pool.select} />}
+      {picked && selectionOutline(picked.x, picked.z).map((o, i) => <Slab key={`sel${i}`} pool={pool} material={pool.select} position={[o.x, 0.03, o.z]} size={[o.sx, 0.03, o.sz]} />)}
     </>
   );
 }
@@ -170,6 +203,27 @@ export default function CityWebglCanvas({ city, layout, copy, selectedId, onSele
   const fit = useMemo(() => fitScene(layout, box.w, box.h), [layout, box]);
   const facts = useMemo(() => sceneFacts(layout, city), [layout, city]);
   const order = layout.buildings.map((b) => b.id);
+  const compact = box.w < 560;
+  const GAP = compact ? 18 : 30;
+  const anchors = useMemo(() => new Map(layout.buildings.map((b) => [b.id, fit.project(b.x, b.height + 0.05, b.z)] as const)), [layout, fit]);
+  // Label placement: each label sits GAP px above its roof on a leader line; overlapping labels are lifted, and every label is kept
+  // inside the stage. Placement moves labels only, never buildings, and depends on geometry alone.
+  const [place, setPlace] = useState<ReadonlyMap<string, readonly [number, number]>>(new Map());
+  // A label's width changes with the language and when the webfonts arrive, so placement is measured again then, not only on resize.
+  const [fontTick, setFontTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) setFontTick((t) => t + 1); });
+    return () => { alive = false; };
+  }, []);
+  useLayoutEffect(() => {
+    const items = layout.buildings.map((b) => {
+      const el = labels.current.get(b.id);
+      const [ax, ay] = anchors.get(b.id)!;
+      return { id: b.id, ax, ay, w: el?.offsetWidth ?? 80, h: el?.offsetHeight ?? 44 };
+    });
+    setPlace(placeLabels(items, box.w, GAP));
+  }, [anchors, layout, box.w, GAP, lang, fontTick]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape' && selectedId !== null) {
@@ -212,25 +266,36 @@ export default function CityWebglCanvas({ city, layout, copy, selectedId, onSele
           <Contents layout={layout} selectedId={selectedId} fit={fit} onSelect={onSelect} onHover={setHovered} />
         </Canvas>
       </div>
+      <svg className="city-leaders" aria-hidden="true" width={box.w} height={box.h}>
+        {layout.buildings.map((b) => {
+          const a = anchors.get(b.id)!;
+          const p = place.get(b.id);
+          const el = labels.current.get(b.id);
+          if (!p || !el) return null;
+          const lx = Math.min(Math.max(a[0], p[0] + 8), p[0] + el.offsetWidth - 8);
+          return <g key={b.id} data-selected={b.selected ? 'true' : undefined}><line x1={a[0]} y1={a[1]} x2={lx} y2={p[1] + el.offsetHeight} /><circle cx={a[0]} cy={a[1]} r="2.5" /></g>;
+        })}
+      </svg>
       {layout.buildings.map((b) => {
-        const [px, py] = clampLabelAnchor(...fit.project(b.x, b.height + 0.3, b.z), box.w, box.h);
+        const p = place.get(b.id);
         return (
           <button
             key={b.id}
             type="button"
             ref={(el) => { if (el) labels.current.set(b.id, el); else labels.current.delete(b.id); }}
             className="city-label"
-            style={{ left: px, top: py }}
+            style={{ left: p?.[0] ?? -9999, top: p?.[1] ?? 0 }}
             aria-pressed={b.selected}
             data-testid="city-scene-label"
             data-building={b.id}
+            data-compact={compact ? 'true' : undefined}
             data-hover={hovered === b.id ? 'true' : undefined}
             onClick={() => onSelect(b.selected ? null : b.id)}
             onFocus={() => setHovered(b.id)}
             onBlur={() => setHovered((cur) => (cur === b.id ? null : cur))}
           >
             <bdi dir="ltr" className="city-label-name">{b.name}</bdi>
-            <span className="city-label-meta">{sc.floorsLabel}: <bdi dir="ltr">{b.floors.length}</bdi></span>
+            <span className="city-label-meta">{b.floors.length === 0 ? copy.noFloorsShort : <>{sc.floorsLabel}: <bdi dir="ltr">{b.floors.length}</bdi></>}</span>
           </button>
         );
       })}
