@@ -7,7 +7,8 @@ const ORDER: readonly ContextKey[] = ['product', 'component', 'case', 'evidence'
 /**
  * BACK-124 (LI-B05): says so when part of the requested view (the context in the link) is not shown, instead of dropping it
  * silently. The line for a missing record and for one the viewer may not see is the same, so it never confirms a hidden record.
- * Nothing is rendered when the link asks for nothing the screen cannot show.
+ * The status region stays mounted and empty when there is nothing to say: a live region that is inserted already filled is often not
+ * announced by screen readers, so only its lines come and go.
  */
 export function ContextNotice() {
   const { shell, viewContext } = useApp();
@@ -15,13 +16,16 @@ export function ContextNotice() {
     const f = viewContext.fallbacks.find((x) => x.key === key);
     return f ? [{ key, text: shell.contextNotice[f.reason][key] }] : [];
   });
-  if (lines.length === 0) return null;
   return (
-    <div className="ctx-notice note" role="status" data-testid="context-notice">
-      <p><strong>{shell.contextNotice.title}</strong></p>
-      <ul>
-        {lines.map((l) => <li key={l.key} data-context-key={l.key}>{l.text}</li>)}
-      </ul>
+    <div role="status" data-testid="context-notice-region">
+      {lines.length > 0 && (
+        <div className="ctx-notice note" data-testid="context-notice">
+          <p><strong>{shell.contextNotice.title}</strong></p>
+          <ul>
+            {lines.map((l) => <li key={l.key} data-context-key={l.key}>{l.text}</li>)}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

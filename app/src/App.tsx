@@ -97,7 +97,9 @@ function MainApp() {
   const investigation = useMemo(() => authorizedInvestigation(INV_DEMO_7, persona), [persona]);
 
   // BACK-124: every link carries the view context of the current hash; the parts this screen cannot show are reported, not dropped.
-  const carry = useCallback((next: Route) => hrefCarrying(hash, next), [hash]);
+  // What a link carries is what the notice leaves standing (a part reported as ignored is not carried on to the next screen).
+  const carried = useMemo(() => carriedContextFor(hash, route), [hash, route]);
+  const carry = useCallback((next: Route) => carryContext(carried, next), [carried]);
   const viewContext = useMemo(() => viewContextFor(hash, route, world), [hash, route, world]);
 
   const setPersona = useCallback((p: Persona) => setState((s) => ({ ...s, persona: p })), []);

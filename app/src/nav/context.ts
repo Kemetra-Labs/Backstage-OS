@@ -136,7 +136,15 @@ function pathOwned(next: Route): readonly ContextKey[] {
  * left to the path, and `filter` stays with the screen that owns its vocabulary.
  */
 export function hrefCarrying(currentHash: string, next: Route): string {
-  const carried: Mutable = { ...readContext(currentHash).context };
+  return carryContext(readContext(currentHash).context, next);
+}
+
+/**
+ * The href for the next screen, carrying a context the caller has already judged (view/contextPolicy.ts carriedContextFor): the
+ * same path-owned and filter rules as hrefCarrying, for a context that is not simply what the hash says.
+ */
+export function carryContext(ctx: ViewContext, next: Route): string {
+  const carried: Mutable = { ...ctx };
   for (const key of [...pathOwned(next), 'filter' as const]) delete carried[key];
   return hrefWithContext(next, carried);
 }
