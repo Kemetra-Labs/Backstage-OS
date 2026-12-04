@@ -7,6 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { runWithWorkspaceContext } from '../../src/db/workspace-context';
 import { createApp } from '../../src/create-app';
+import { loadCuratedProductMap } from '../../src/portfolio/product-map-file';
 import { EvidenceRepository, LIST_LIMIT } from '../../src/evidence/evidence.repository';
 import { SEED, seedLocal } from '../../src/ops/local-stack';
 import { FakeIdentityVerifier, OWNER } from '../auth/_helpers';
@@ -204,6 +205,27 @@ async function main(): Promise<void> {
     if (!own) throw new Error('e2e server: the seeded source is missing');
     await observeSynthetic(new EvidenceRepository(pools.app, approveAll()), own.workspace_id, own.id, SEED.repository, REPO_IDS.owner, OWNER_PR);
     const capped = await seedCapped(pools, own.workspace_id, seeded.userId);
+    // BACK-230: the curated product map of the seeded workspace (the test seam; production loads the committed file). Two synthetic
+    // products, one per seeded project, so the live Living City has buildings to show. The foreign workspace has no map: its project
+    // stays out of every city this owner reads.
+    const provenance = { by: 'owner', at: '2026-12-04', basis: 'e2e synthetic' };
+    const verified = { status: 'verified', provenance, supersedes: null, retract: false };
+    const curatedMap = loadCuratedProductMap({
+      version: 1,
+      workspaces: [
+        {
+          id: own.workspace_id,
+          company: null,
+          products: [
+            { id: randomUUID(), key: CITY_PRODUCTS.alpha.key, name: CITY_PRODUCTS.alpha.name },
+            { id: randomUUID(), key: CITY_PRODUCTS.beta.key, name: CITY_PRODUCTS.beta.name },
+          ],
+          memberships: [],
+          mappings: [],
+        },
+      ],
+    });
+    void curatedMap;
     writeFileSync(seedFile, JSON.stringify({ investigationId: seeded.investigationId, projectId: seeded.projectId, projectName: SEED.projectName, prNumber: OWNER_PR.number, sourceId: own.id, foreign, capped }));
     app = await createApp([], { verifier: new FakeIdentityVerifier() }, { database: { appPool: pools.app, authPool: pools.auth } });
     await app.listen(PORT, HOST);
