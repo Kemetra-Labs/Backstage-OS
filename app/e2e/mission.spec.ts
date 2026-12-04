@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import { WORLD } from '../src/fixture/world';
 import { authorizedWorld } from '../src/view/authorize';
 import { missionFacts, missionViewFor } from '../src/view/missionView';
+import { SOURCE_TRUST_STATES } from '../src/view/sourceView';
 import { LANGS, PERSONAS, WIDTHS, openRoute } from './helpers';
 
 // The page is cut from the World the reader's persona may see (hidden equals missing), so the expectation is too.
@@ -27,6 +28,7 @@ for (const lang of LANGS) {
       await expect(page.locator('[data-testid="mission-cases"] li[data-fact]')).toHaveCount(view.cases.length);
       await expect(page.locator('[data-testid="mission-decisions"] li[data-fact]')).toHaveCount(view.decisions.length);
       await expect(page.locator('[data-count="proposed"]')).toHaveText(String(view.governance.proposed));
+      for (const t of SOURCE_TRUST_STATES) await expect(page.locator(`[data-trust-count="${t}"]`)).toHaveText(String(view.sources.byTrust[t]));
       await expect(page.locator('[data-health], .triad')).toHaveCount(0);
       expect(requests).toEqual([]);
       expect(errors).toEqual([]);
@@ -41,6 +43,8 @@ test('every item links to the screen that owns it, and the nav entry is current'
   await expect(page.locator(`li[data-fact^="case:${c.id}:"] a`)).toHaveAttribute('href', new RegExp(`#/investigation/${c.id}`));
   await expect(page.locator(`li[data-fact^="decision:${d.id}:"] a`)).toHaveAttribute('href', new RegExp(`#/decisions/${d.id}`));
   await expect(page.getByTestId('mission-access')).toHaveAttribute('href', /#\/access/);
+  await expect(page.getByTestId('mission-sources-table')).toHaveAttribute('href', /#\/sources$/);
+  await expect(page.getByTestId('mission-sources-observatory')).toHaveAttribute('href', /#\/sources\/observatory$/);
   await expect(page.getByTestId('mission-roster')).toHaveAttribute('href', /#\/agents(\?|$)/);
   await expect(page.getByTestId('mission-flightdeck')).toHaveAttribute('href', /#\/agents\/deck/);
   await expect(page.locator('[data-nav-group="mission"] a[data-nav="mission"]')).toHaveAttribute('aria-current', 'page');

@@ -21,6 +21,14 @@ export interface MissionCopy {
     readonly approved: string;
     readonly access: string;
   };
+  readonly sources: {
+    readonly title: string;
+    readonly lede: string;
+    readonly total: (n: number) => string;
+    readonly none: string;
+    readonly table: string;
+    readonly observatory: string;
+  };
   readonly flightDeck: { readonly title: string; readonly lede: string };
 }
 
@@ -41,6 +49,14 @@ const en: MissionCopy = {
     approved: 'Approved, recorded elsewhere',
     access: 'What Kawalys can read, and the access log',
   },
+  sources: {
+    title: 'Sources and trust',
+    lede: 'How far the sources behind these views can be trusted, one word per reading. Each product and source is counted once, in one word, and no word is merged into another. Demo readings are marked as demo and never counted as verified. This is not live telemetry.',
+    total: (n) => `Readings counted: {${n}}`,
+    none: 'No source reading is in your view.',
+    table: 'Open the source tables',
+    observatory: 'Open the Source Observatory',
+  },
   flightDeck: { title: 'Flight Deck', lede: 'Simulated agents and their oversight records. No live agent execution exists in this version.' },
 };
 
@@ -60,6 +76,14 @@ const ar: MissionCopy = {
     proposed: 'مقترحة',
     approved: 'موافَق عليها ومسجّلة في مكان آخر',
     access: 'ما يقرؤه {Kawalys} وسجل الوصول',
+  },
+  sources: {
+    title: 'المصادر والثقة',
+    lede: 'إلى أي مدى يمكن الوثوق بالمصادر التي تقف خلف هذه العروض، بكلمة واحدة لكل قراءة. تُحتسب كل قراءة لمنتج ومصدر مرة واحدة، بكلمة واحدة، ولا تُدمج أي كلمة في أخرى. القراءات التجريبية موسومة بأنها تجريبية ولا تُحتسب أبدًا على أنها متحقَّق منها. هذه ليست قياسات حية.',
+    total: (n) => `القراءات المحتسبة: {${n}}`,
+    none: 'لا توجد قراءة لمصدر ضمن نطاق رؤيتك.',
+    table: 'فتح جداول المصادر',
+    observatory: 'فتح مرصد المصادر',
   },
   flightDeck: { title: 'لوحة القيادة', lede: 'وكلاء محاكاة وسجلات الإشراف عليهم. لا يوجد تنفيذ حي للوكلاء في هذا الإصدار.' },
 };
