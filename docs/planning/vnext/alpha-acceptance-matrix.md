@@ -3,8 +3,9 @@
 Release: Living Intelligence Alpha (Jira version 10033). Work package: RP-09 Integrated Alpha Verification
 (BACK-51, BACK-125, BACK-174, BACK-226). Definitions: KAWALYS-VNEXT-MASTER-PACK-R1, Annex F (Confluence KMC 105971713).
 
-**Pinned revision: GitLab `qanater-group2/Kawalys` `main` `5b12a4cd`** (2026-12-03 21:50Z). Prepared 2026-12-03 ~22:10Z.
-Docs only: no test was run for this document, nothing here is new acceptance evidence, and no status changes because of it.
+**Pinned revision: GitLab `qanater-group2/Kawalys` `main` `e121e660648b82ee9ed4d4ae032911067a9d0dfc`** (2026-12-04 01:30Z, LI-B05 merge).
+First written 2026-12-03 at `5b12a4cd`; every row re-judged 2026-12-04 at `e121e660` after one full functional pipeline (below).
+This file adds no test of its own; the evidence is pipeline 3151440025 and CircleCI run a48d46d4.
 
 ## How to read this
 
@@ -22,14 +23,16 @@ Rules applied (constitutional D14, Master Pack section 5, FC-09, FR-05):
 - LI-A01 live rows stay NOT VERIFIED until the owner's pilot check (`LI-A01/owner-pilot-check.md` in the project files, not in this repository) is recorded on BACK-120.
 - AJ-04 stays NOT VERIFIED or GAP until a real case exists (FC-06). No fake case is created.
 
-## Why no row is PASS at `5b12a4cd`
+## Functional run at `e121e660` (2026-12-04)
 
-GitLab `main` push pipelines run classification and the security scanners only. Observed:
-pipeline [3150814330](https://gitlab.com/qanater-group2/Kawalys/-/pipelines/3150814330) at `5b12a4cd` (classify success, scanners
-running at time of writing) and [3150697727](https://gitlab.com/qanater-group2/Kawalys/-/pipelines/3150697727) at `bc133102`
-(classify + scanners, success). The functional suites (app unit/typecheck, app e2e chromium/webkit, live e2e, server on PostgreSQL,
-pilot smoke) run in MR pipelines, at MR head SHAs, with the heavy browser suite on CircleCI since !267. Those heads are not the
-`main` merge commits, so their results do not transfer (D14).
+GitLab `main` push pipelines run classification and the security scanners only, so one manual (API) pipeline was run on `main`:
+[3151440025](https://gitlab.com/qanater-group2/Kawalys/-/pipelines/3151440025), source `api`, sha `e121e660648b`, status **success**,
+child pipeline [3151443599](https://gitlab.com/qanater-group2/Kawalys/-/pipelines/3151443599) success: `app-check`,
+`app-e2e-circleci-verify`, `live-e2e`, `server` (real PostgreSQL), `g1`, `pilot-smoke`, all required and passing.
+The heavy browser suite ran on CircleCI run a48d46d4 (workflow `kawalys-heavy`, success): `app-e2e-chromium` 729 s, `app-e2e-webkit`
+5 nodes up to 1110 s, `app-e2e-complete` 26 s; every node asserted HEAD == CIRCLE_SHA1 == `e121e660648b`. Wall clock about 19 min.
+This is real CI at the exact SHA, but it runs fixture and synthetic-upstream suites: it proves engineering regression (QG-11) and
+nothing about real sources, the pilot, or the owner-run checks (D14). Earlier MR-head results still do not transfer to other SHAs.
 
 The Alpha experiences themselves (Living City, Product Workspace as a consolidated home, Mission Control on a real case) are not
 implemented at `5b12a4cd` (see `docs/planning/BACK-231/m7-retirement-inventory.md`), so most journey rows are GAP regardless of CI.
@@ -58,20 +61,23 @@ implemented at `5b12a4cd` (see `docs/planning/BACK-231/m7-retirement-inventory.m
 | QG-03 | Evidence Integrity (REM-D03, MG-03) | LI-A01 ledger criteria 1–2; BACK-143 field states; `server/test/evidence/*` (DB, synthetic) | **NOT VERIFIED**: owner pilot check pending | BACK-120 | Owner check recorded with PR #284 identity, read age, Not read fields |
 | QG-04 | Security & Privacy (X02/X04, MG-04, EV-01/02) | BACK-228 real pilot revoke; `server/test/auth/*`, `no-bypass.spec.ts`, `db-security.spec.ts`, `rls-coverage.invariant.spec.ts`, `http/host-check.spec.ts`, `origin-check.spec.ts`; MR scanners | **NOT VERIFIED**: EV-02 derived invalidation unproven; CircleCI token isolation is an accepted temporary risk (owner, 2026-12-03 17:37Z), canary required before any second developer | BACK-131, BACK-141, BACK-172 | LI-B02 merged and live revoke proof; isolation canary before onboarding |
 | QG-05 | Live/Demo Isolation (MG-03, CS-AC-08) | `app/e2e-live/demo-separation.spec.ts` (synthetic); `app/e2e/css-isolation.spec.ts` (fixture); LI-A01 ledger row 4 (PASS at `94a277b` on CI only) | **NOT VERIFIED**: no live check at this SHA | BACK-120 | Owner check: live mark, no demo badge, at an exact SHA |
-| QG-06 | Identity & Context (INT-D01/D04, MG-02) | LI-A02 identity contract (!268) with server tests; `server/test/portfolio/product-map.spec.ts`; `app/e2e/canonical-overlap.spec.ts` | **GAP**: curated loader and context continuity not merged | BACK-138 (LI-A05), BACK-124 (LI-B01), BACK-230 (LI-A03) | Those slices merged with their tests green at an exact SHA, then live use |
+| QG-06 | Identity & Context (INT-D01/D04, MG-02) | LI-A02 identity contract (!268), LI-A05 loader (!276, mapping file empty), LI-B01 context (!275), LI-B05 links on ViewContext (!282), LI-A03 city profile (!269); suites green in pipeline 3151440025 at `e121e660` (fixture/synthetic) | **NOT VERIFIED**: the slices are in `main` and CI is green at this SHA, but no real curated mapping exists (BACK-138 Q3 needs an owner-approved content MR) and no live walk was run | BACK-138, BACK-124, BACK-230 | Owner-approved real mapping content, then a live City → Workspace → Inspector walk at an exact SHA |
 | QG-07 | Visual Intelligence (VI-01..10, MG-05, R3) | Review Room WebGL (BACK-123); design direction files only; RP-05 held for the owner (GitHub #284) | **GAP** | BACK-225, BACK-230 | RP-05 visual foundation and city merged, VI checks recorded |
 | QG-08 | Accessibility & Localization (cross-screen UX, MG-06) | `app/e2e/a11y.spec.ts`, `arabic-copy.spec.ts`, `reflow-focus.spec.ts`, `scroll-regions.spec.ts` (fixture); BACK-223 live EN/AR | **GAP**: manual accessibility and bilingual acceptance not done | BACK-226 | BACK-226 manual pass on the shipped journeys at an exact SHA |
 | QG-09 | Performance & Efficiency (BACK-125/154, MG-06) | `docs/planning/BACK-125/quality-gate-report.md` (fixture preview, software WebGL, simulated network); `*.measure.ts` scripts | **GAP**: no city workload defined; physical Android and real Egypt → pilot network NOT RUN | BACK-125, BACK-154 | Device/workload and budgets defined, then measured on a real device and network |
 | QG-10 | Intelligence Governance (COG-01..12, W04-D03) | Learning dormant: `server/test/learning/learning.guard.spec.ts`, `learning.hardening.spec.ts`; `cognitive-core.guard.spec.ts`; `query-privacy.spec.ts` | **NOT VERIFIED**: CI only, not at this SHA; Brain-failure journey is AJ-09 | BACK-154 | Exact-SHA functional run plus AJ-09 |
-| QG-11 | Engineering Regression (MG-02/05/08, EP-06) | Full suites exist (CI section above); MR head pipelines green per merged MR | **NOT VERIFIED**: no functional run at `5b12a4cd` (main push pipelines run classify + scanners only) | RP-09 (BACK-51) | One full functional pipeline at the exact candidate SHA (a manual run selects every suite) |
+| QG-11 | Engineering Regression (MG-02/05/08, EP-06) | Pipeline 3151440025 + child 3151443599 (all suites) and CircleCI run a48d46d4 (chromium + webkit + completeness), all success at `e121e660` | **PASS** at `e121e660` (engineering regression only; not a release or acceptance claim, and it lapses at the next SHA) | RP-09 (BACK-51) | Re-run once per candidate SHA, not per docs merge |
 | QG-12 | Release & Recovery (MG-07/08, BACK-51/174) | `deploy/pilot/smoke.sh`, BACK-64 runbook, BACK-221 cutover pack and rollback runbook, `restore-rehearsal.spec.ts` | **NOT VERIFIED**: GitLab `main` is not deployed; pilot runs `94a277b` from the mirror | BACK-174, BACK-51, BACK-221 | Owner-approved deploy of an exact SHA, smoke and rollback drill recorded |
 
-## Totals at `5b12a4cd`
+## Totals at `e121e660`
 
 | | PASS | NOT VERIFIED | GAP |
 |---|---|---|---|
 | AJ-01..AJ-10 | 0 | 4 (AJ-05, 06, 07, 10) | 6 (AJ-01, 02, 03, 04, 08, 09) |
-| QG-01..QG-12 | 0 | 7 (QG-01, 03, 04, 05, 10, 11, 12) | 5 (QG-02, 06, 07, 08, 09) |
+| QG-01..QG-12 | 1 (QG-11) | 7 (QG-01, 03, 04, 05, 06, 10, 12) | 4 (QG-02, 07, 08, 09) |
+| Total | 1 | 11 | 10 |
+
+Changes since `5b12a4cd` (0 / 11 / 11): QG-11 NOT VERIFIED → PASS; QG-06 GAP → NOT VERIFIED. Every other row was re-judged and is unchanged.
 
 The Alpha is **not accepted**. This is expected at this stage: Alpha-specific slices are still in flight or queued.
 
@@ -79,9 +85,8 @@ The Alpha is **not accepted**. This is expected at this stage: Alpha-specific sl
 
 1. **Owner pilot check for LI-A01** (`LI-A01/owner-pilot-check.md` in the project files, not in this repository). Moves QG-03 and QG-05 toward PASS at `94a277b` (the pilot SHA,
    not GitLab `main`). About 30–45 minutes of owner time, no CI, no deploy.
-2. **One full functional pipeline at an exact `main` SHA** before any release candidate is named. Needed for QG-11 and QG-10.
-   Cost is one full run (about 2,000 CircleCI credits for the heavy browser suite, per the CI state of 2026-12-03). Run it once
-   per candidate SHA, not per docs merge.
+2. ~~One full functional pipeline at an exact `main` SHA~~ Done at `e121e660` (QG-11 PASS). QG-10 still needs AJ-09. Repeat once
+   per candidate SHA (about 1,900 CircleCI credits, estimated from node durations), not per docs merge.
 3. Merge the in-flight slices that own GAP rows: LI-A03/BACK-230, LI-A04/BACK-132, LI-B01/BACK-124, LI-B02/BACK-131, LI-A05/BACK-138.
 4. Owner-reserved steps, to batch into one decision brief: pilot deploy of a GitLab SHA (QG-12, AJ-10), live revoke of an open
    view (AJ-06), real case or scope narrowing (AJ-04).
