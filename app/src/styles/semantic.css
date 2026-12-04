@@ -2,10 +2,18 @@
    inside .kv2-scope. Nothing here has a value of its own, every role points at a token that already exists, so neither identity
    changes: host keeps its gold/green/coral truth and health colours, B+C keeps its cyan/teal ones. A shared component styled with
    these roles looks right in whichever surface it sits in. The host and map roles are dark only, like both sources.
-   LI-B04 (W03-D03): the --sem-cand-* roles carry the ratified W03 palette as CANDIDATES, one shared set: dark (the default, read by
-   the app shell's navigation and top bar ground) and a light variant (:root[data-theme="light"]) that is defined and
-   contrast-checked only. Nothing sets that attribute and no surface is light-ready yet (the host tokens around the shell are dark).
-   Not final tokens, no contrast certification: see contrast.test.ts. Unknown keeps its own neutral, never the verified green. */
+   V1 (LI-B04 W03-D03 Material Intelligence, BACK-225/86; ratified by the owner 2026-12-04): the --sem-v1-* roles are the final
+   names of the ratified palette, one shared set: dark (the default, read by the app shell's navigation and top bar ground) and a
+   light variant (:root[data-theme="light"]) that is defined and contrast-checked only. Nothing sets that attribute and no surface
+   is light-ready yet (the host tokens around the shell are dark). Each role points at a raw --w03-* token, which stays.
+   Usage rules (verified in contrast.test.ts, which holds the measured tables and the two failing pairs as negatives):
+   1. A status colour is text only where its -text role says so. On steel, a tinted status badge's label uses --sem-v1-ink and the
+      hue carries only the mark and the border (status text on a 13% tint over steel is 3.59 to 4.38, under AA).
+   2. A selected control in light is --sem-v1-selected-ink on --sem-v1-selected-fill (white on #3F6E66); the light selection fill
+      #518E85 stays a fill and a border, never behind slate text (4.33).
+   State is never shown by colour alone: Verified is a solid mark plus the word, Unknown a dashed outline plus the word, and
+   --sem-v1-unknown and --sem-v1-unknown-text never take the verified colour. --sem-v1-line is for decorative dividers only;
+   controls use --sem-v1-control-border. */
 :root {
   /* surfaces and text */
   --sem-ground: var(--bg);
@@ -35,27 +43,47 @@
   --sem-radius-md: var(--r-md);
   --sem-radius-lg: var(--r-lg);
   --sem-ease: var(--ease);
-  /* W03-D03 candidates, dark */
-  --sem-cand-ground: var(--w03-slate);
-  --sem-cand-surface: var(--w03-steel);
-  --sem-cand-line: var(--w03-steel);
-  --sem-cand-ink: var(--w03-limestone);
-  --sem-cand-selection: var(--w03-teal);
-  --sem-cand-selection-ink: var(--w03-teal);
-  --sem-cand-attention: var(--w03-amber);
-  --sem-cand-danger: var(--w03-red);
-  --sem-cand-verified: var(--w03-green);
-  --sem-cand-unknown: var(--w03-unknown);
+  /* V1 roles, dark */
+  --sem-v1-ground: var(--w03-slate);
+  --sem-v1-surface: var(--w03-steel);
+  --sem-v1-line: var(--w03-steel);
+  --sem-v1-ink: var(--w03-limestone);
+  --sem-v1-ink-muted: var(--w03-ink-muted);
+  --sem-v1-control-border: var(--w03-control);
+  --sem-v1-selection: var(--w03-teal);
+  --sem-v1-selection-ink: var(--w03-teal);
+  --sem-v1-selected-fill: var(--w03-teal);
+  --sem-v1-selected-ink: var(--w03-slate);
+  --sem-v1-attention: var(--w03-amber);
+  --sem-v1-attention-text: var(--w03-amber);
+  --sem-v1-danger: var(--w03-red);
+  --sem-v1-danger-text: var(--w03-red-text);
+  --sem-v1-verified: var(--w03-green);
+  --sem-v1-verified-text: var(--w03-green-text);
+  --sem-v1-unknown: var(--w03-unknown);
+  --sem-v1-unknown-text: var(--w03-unknown-text);
 }
 
-/* W03-D03 candidates, light: only the roles that differ from dark. Teal on limestone is too faint for text (1.69:1), so the
-   selected item's text is slate there and teal stays a fill and border. The status colours are not readable as text on limestone
-   either (recorded in contrast.test.ts, not fixed here). */
+/* V1 roles, light: only the roles that differ from dark. Teal on limestone is too faint for text (1.69:1), so the selected item's
+   text is the darker selection text variant there and the paler teal stays a fill and a border. */
 :root[data-theme="light"] {
-  --sem-cand-ground: var(--w03-limestone);
-  --sem-cand-surface: var(--w03-limestone);
-  --sem-cand-ink: var(--w03-slate);
-  --sem-cand-selection-ink: var(--w03-slate);
+  --sem-v1-ground: var(--w03-limestone);
+  --sem-v1-surface: var(--w03-limestone);
+  --sem-v1-ink: var(--w03-slate);
+  --sem-v1-ink-muted: var(--w03-light-ink-muted);
+  --sem-v1-control-border: var(--w03-light-control);
+  --sem-v1-selection: var(--w03-light-teal);
+  --sem-v1-selection-ink: var(--w03-light-teal-text);
+  --sem-v1-selected-fill: var(--w03-light-teal-text);
+  --sem-v1-selected-ink: var(--w03-white);
+  --sem-v1-attention: var(--w03-light-amber);
+  --sem-v1-attention-text: var(--w03-light-amber-text);
+  --sem-v1-danger: var(--w03-light-red);
+  --sem-v1-danger-text: var(--w03-light-red-text);
+  --sem-v1-verified: var(--w03-light-green);
+  --sem-v1-verified-text: var(--w03-light-green-text);
+  --sem-v1-unknown: var(--w03-light-unknown);
+  --sem-v1-unknown-text: var(--w03-light-unknown-text);
 }
 
 .kv2-scope {
