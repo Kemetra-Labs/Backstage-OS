@@ -66,8 +66,8 @@ GitHub Actions remains the required check for Kawalys until the mirror direction
 ### How routing works
 The child pipeline holds one fragment per selected suite (`.gitlab/ci/jobs/<suite>.yml`, written by `select-suites.sh`). With
 `executor: circleci` in `.circleci/heavy-suite.json`, a routed suite's fragment is swapped for its verifier fragment
-(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 15 minutes in `delayed` state (no runner, no compute minutes), then polls
-every 30 s on the small runner. On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
+(`.gitlab/ci/jobs/app-e2e-circleci.yml`). That job waits 12 minutes in `delayed` state (no runner, no compute minutes), then polls
+every 30 s on the small runner (12 is about when CircleCI finishes; a longer delay adds directly to the time to green). On CircleCI, `.circleci/config.yml` is only a setup workflow (`kawalys-select`, one small job):
 `.circleci/select.mjs` validates `heavy-suite.json`, stops when the executor is `native`, runs the Smart CI classifier with the
 base GitLab uses (merge base with `main` on a branch, the previous revision on `main`, a full run when none is known) and stops
 when `app_e2e=false`. Otherwise it continues the pipeline with `.circleci/heavy.yml` (`kawalys-heavy`), passing the sizing as
