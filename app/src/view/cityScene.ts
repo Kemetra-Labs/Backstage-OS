@@ -171,6 +171,8 @@ const LABEL_GAP = 6;
 /**
  * Where each label sits: `gap` px above its roof, kept inside the stage, and lifted until no two labels touch. Placement moves
  * labels only, never buildings, and reads geometry alone (no state, order or count of activity), so it cannot mean anything.
+ * Limit: a label lifted past the top edge is clamped to it without a second overlap check, so a very crowded stack there could touch;
+ * with the handful of products a view holds this does not occur, and the list below carries every name regardless.
  */
 export function placeLabels(items: readonly LabelBox[], width: number, gap: number): ReadonlyMap<string, readonly [number, number]> {
   const boxes = items

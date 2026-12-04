@@ -165,3 +165,42 @@ test('the Inspector names the selected building once', async ({ page }) => {
   await expect(page.getByTestId('city-inspector-name')).toHaveText(picked.name);
   await expect(inspector.getByText(picked.name, { exact: true })).toHaveCount(1);
 });
+
+test('toggling the language in place re-places the labels: still no overlap and inside the stage', async ({ page }) => {
+  await openRoute(page, '/city', { lang: 'en', persona: 'owner', width: 390, scene: 'webgl2' });
+  const stage = page.getByTestId('city-scene-stage');
+  if (!(await stage.isVisible())) return;
+  const labels = page.getByTestId('city-scene-label');
+  await expect(stage).toHaveAttribute('data-ready', 'true');
+  await page.getByRole('button', { name: 'عربي' }).click();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  const s = (await stage.boundingBox())!;
+  await expect.poll(async () => {
+    const boxes = await labels.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }));
+    const inside = boxes.every((b) => b.l >= s.x - 0.5 && b.r <= s.x + s.width + 0.5 && b.t >= s.y - 0.5 && b.b <= s.y + s.height + 0.5);
+    const apart = boxes.every((a, i) => boxes.every((c, j) => i === j || a.r <= c.l || c.r <= a.l || a.b <= c.t || c.b <= a.t));
+    return inside && apart;
+  }).toBe(true);
+  // Every leader line still ends on its label's bottom edge.
+  const ends = await page.evaluate(() => {
+    const labelBoxes = [...document.querySelectorAll('[data-testid=city-scene-label]')].map((e) => e.getBoundingClientRect());
+    const stageBox = document.querySelector('[data-testid=city-scene-stage]')!.getBoundingClientRect();
+    return [...document.querySelectorAll('.city-leaders line')].map((l) => {
+      const x = stageBox.left + Number(l.getAttribute('x2'));
+      const y = stageBox.top + Number(l.getAttribute('y2'));
+      return labelBoxes.some((r) => x >= r.left - 1 && x <= r.right + 1 && Math.abs(y - r.bottom) <= 1.5);
+    });
+  });
+  expect(ends).toHaveLength(WORLD.projects.length);
+  expect(ends.every(Boolean)).toBe(true);
+});
+
+test('the default List view keeps the standard panel; only the scene view uses the unframed city panel', async ({ page }) => {
+  await openRoute(page, '/city', { lang: 'en', persona: 'owner' });
+  await expect(page.getByTestId('city')).not.toHaveClass(/city-panel/);
+  const sw = page.getByTestId('city-view-switch');
+  await sw.getByRole('button', { name: 'City' }).click();
+  if (await page.getByTestId('city-scene').isVisible()) await expect(page.getByTestId('city')).toHaveClass(/city-panel/);
+  await sw.getByRole('button', { name: 'List' }).click();
+  await expect(page.getByTestId('city')).not.toHaveClass(/city-panel/);
+});

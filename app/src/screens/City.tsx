@@ -54,7 +54,7 @@ export function City() {
         id="city-main"
         title={<Text s={c.title} />}
         tone="raised"
-        className="city-panel"
+        className={sceneMode === 'webgl2' ? 'city-panel' : undefined}
         testId="city"
         live={LIVE}
         aside={LIVE ? <LiveMark testId="city-live" /> : <span className="demo" data-testid="city-demo">{c.demo}</span>}

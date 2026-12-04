@@ -209,6 +209,13 @@ export default function CityWebglCanvas({ city, layout, copy, selectedId, onSele
   // Label placement: each label sits GAP px above its roof on a leader line; overlapping labels are lifted, and every label is kept
   // inside the stage. Placement moves labels only, never buildings, and depends on geometry alone.
   const [place, setPlace] = useState<ReadonlyMap<string, readonly [number, number]>>(new Map());
+  // A label's width changes with the language and when the webfonts arrive, so placement is measured again then, not only on resize.
+  const [fontTick, setFontTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) setFontTick((t) => t + 1); });
+    return () => { alive = false; };
+  }, []);
   useLayoutEffect(() => {
     const items = layout.buildings.map((b) => {
       const el = labels.current.get(b.id);
@@ -216,7 +223,7 @@ export default function CityWebglCanvas({ city, layout, copy, selectedId, onSele
       return { id: b.id, ax, ay, w: el?.offsetWidth ?? 80, h: el?.offsetHeight ?? 44 };
     });
     setPlace(placeLabels(items, box.w, GAP));
-  }, [anchors, layout, box.w, GAP]);
+  }, [anchors, layout, box.w, GAP, lang, fontTick]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape' && selectedId !== null) {
