@@ -1,7 +1,7 @@
 // Workspace Anatomy, first slice: the anatomy is a strict subset of the city, in the city's order, for this product alone.
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../fixture/world';
-import { anatomyFacts, anatomyFor } from './anatomyView';
+import { anatomyFacts, anatomyFor, floorIdForBand } from './anatomyView';
 import { cityFacts, cityViewFor, cityViewFromWorld, type CityView } from './cityView';
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';

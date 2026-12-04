@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../app/AppContext';
 import { useLiveRead } from '../app/useLiveRead';
 import { LiveMark, LiveState } from '../components/LiveState';
@@ -11,6 +11,7 @@ import { LIVE, readCity, reviewSearchFor } from '../live/reads';
 import { anatomyFacts, anatomyFor } from '../view/anatomyView';
 import { cityViewFor, cityViewFromWorld, type CityView } from '../view/cityView';
 import { Location, Ref } from './city/CityList';
+import { Elevation } from './city/Elevation';
 import '../styles/screens/anatomy.css';
 import '../styles/screens/city.css';
 
@@ -30,6 +31,8 @@ export function Anatomy({ productId }: { readonly productId: string }) {
     () => (LIVE ? (live?.status === 'ok' ? cityViewFor(live.body) : null) : cityViewFromWorld(world)),
     [live, world],
   );
+  // The floor a reader picked on the drawing (pointer only). It counts only while the building still has that floor.
+  const [picked, setPicked] = useState<string | null>(null);
   const view = city?.state === 'ok' ? anatomyFor(city, productId) : null;
   const cityHref = carry({ name: 'city' });
   // The tab names the building the page is about; App leaves the title of this route to the page (it knows the name, App does not).
@@ -81,6 +84,12 @@ export function Anatomy({ productId }: { readonly productId: string }) {
 
             <section aria-labelledby="anatomy-floors-h" className="city-section">
               <h3 id="anatomy-floors-h">{a.floors.title}</h3>
+              {view.building.floors.length > 0 && (
+                <div className="anatomy-elevation" data-testid="anatomy-elevation">
+                  <Elevation floors={view.building.floors.length} label={c.scene.inspector.elevation} floorIds={view.building.floors.map((f) => f.id)} selectedId={picked} onSelect={setPicked} />
+                  <p className="note">{a.floors.elevationHint}</p>
+                </div>
+              )}
               {view.building.floors.length === 0 ? (
                 <p className="note">{c.noFloors}</p>
               ) : (
@@ -88,7 +97,7 @@ export function Anatomy({ productId }: { readonly productId: string }) {
                   {view.building.floors.map((f) => {
                     const href = !LIVE ? carry({ name: 'project', projectId: view.building.id, componentId: f.key }) : floorReview(f.id, carry);
                     return (
-                      <li key={f.id} className="city-floor" data-testid={`city-floor-${f.id}`} data-fact={`floor:${view.building.id}/${f.id}`}>
+                      <li key={f.id} className="city-floor" data-selected={picked === f.id ? 'true' : undefined} data-testid={`city-floor-${f.id}`} data-fact={`floor:${view.building.id}/${f.id}`}>
                         <span className="city-floor-name">{href ? <a href={href}><bdi dir="ltr">{f.name}</bdi></a> : <bdi dir="ltr">{f.name}</bdi>}</span>
                         <span className="note city-topology">{c.topology[f.topology]}</span>
                         {f.repositories.length > 0 && (
