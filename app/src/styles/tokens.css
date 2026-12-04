@@ -38,8 +38,9 @@
   --f-ar: "Cairo", "Inter", system-ui, sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --ease: cubic-bezier(.22, 1, .36, 1);
-  /* LI-B04 (W03-D03 Material Intelligence, BACK-225/86): the ratified palette as CANDIDATE values, not final tokens. Read only
-     through the --sem-cand-* roles in semantic.css; no contrast certification (contrast.test.ts records the measured pairs). */
+  /* LI-B04 / V1 (W03-D03 Material Intelligence, BACK-225/86; V1 ratified 2026-12-04): the raw palette. Read only through the
+     --sem-v1-* roles in semantic.css; contrast.test.ts holds the measured tables and the usage rules. -text tokens are for text,
+     the plain ones for marks, fills and borders (they differ where one value cannot do both). */
   --w03-slate: #15212B;
   --w03-steel: #263744;
   --w03-teal: #8BBDB5;
@@ -48,4 +49,22 @@
   --w03-red: #DC6666;
   --w03-green: #479B78;
   --w03-unknown: #8796A5;
+  --w03-ink-muted: #B9C0C6;
+  --w03-control: #6B8494;
+  --w03-red-text: #E38585;
+  --w03-green-text: #53B089;
+  --w03-unknown-text: #93A0AE;
+  --w03-white: #FFFFFF;
+  --w03-light-ink-muted: #4A5A66;
+  --w03-light-control: #7D848A;
+  --w03-light-teal: #518E85;
+  --w03-light-teal-text: #3F6E66;
+  --w03-light-amber: #A97A22;
+  --w03-light-amber-text: #85601B;
+  --w03-light-red: #D95A5A;
+  --w03-light-red-text: #C22C2C;
+  --w03-light-green: #429170;
+  --w03-light-green-text: #347158;
+  --w03-light-unknown: #748597;
+  --w03-light-unknown-text: #596877;
 }

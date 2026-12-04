@@ -142,13 +142,13 @@ describe('semantic roles', () => {
       return [k!.trim(), v!.trim()] as const;
     }),
   );
-  // LI-B04: the W03-D03 candidate roles (--sem-cand-*) are one shared set, so the map inherits them from :root; checked below.
-  const isCand = (k: string): boolean => k.startsWith('--sem-cand-');
+  // LI-B04: the V1 roles (--sem-v1-*) are one shared set, so the map inherits them from :root; checked below.
+  const isCand = (k: string): boolean => k.startsWith('--sem-v1-');
   const all = roles(':root');
   const host = new Map([...all].filter(([k]) => !isCand(k)));
   const map = roles('.kv2-scope');
 
-  it('is three rule sets, :root, the light candidate set and .kv2-scope, and sets only --sem-* properties', () => {
+  it('is three rule sets, :root, the light V1 set and .kv2-scope, and sets only --sem-* properties', () => {
     expect([...new Set(parsed.rules.map((r) => r.sel))].sort()).toEqual(['.kv2-scope', ':root', ':root[data-theme="light"]']);
     for (const k of [...all.keys(), ...map.keys(), ...roles(':root[data-theme="light"]').keys()]) expect(k.startsWith('--sem-'), k).toBe(true);
   });
@@ -195,7 +195,7 @@ describe('semantic roles', () => {
   });
 
   it('is loaded by the shell, not by the host entry, and that is safe: it holds custom properties only, so it restyles nothing by itself', () => {
-    // LI-B04: the shell reads the candidate roles on every screen, so AppShell imports the sheet. The .kv2-scope set only matches
+    // LI-B04: the shell reads the V1 roles on every screen, so AppShell imports the sheet. The .kv2-scope set only matches
     // inside a mounted lens, which imports the same sheet anyway. This custom-properties-only check is what keeps it harmless:
     // e2e/css-isolation.spec.ts cannot see this sheet any more, because its "before" measurement already includes it.
     expect(read('../main.tsx')).not.toMatch(/semantic\.css/);
