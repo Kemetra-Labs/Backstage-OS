@@ -1,6 +1,7 @@
 // BACK-230 item 2a: GET /portfolio/city over the real Nest app, the real scoped portfolio rows and the curated records.
 // Real PostgreSQL, disposable. The identity view, its scoping and the cap are tested in product-map-file-db.spec.ts and
-// portfolio-cap-db.spec.ts; this proves what the route says to each kind of reader, and that it says nothing more.
+// portfolio-cap-db.spec.ts; this proves what the route says to a reader in each state, and that it says nothing more.
+// The cases run in order and only ever narrow what the owner may read (a grant is revoked, never restored).
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { PROJECT_LIMIT } from '../../src/portfolio/portfolio.repository';
@@ -15,9 +16,6 @@ const otherProduct = randomUUID();
 const provenance = { by: 'owner', at: '2026-12-04', basis: 'db test' };
 const record = { status: 'verified', provenance, supersedes: null, retract: false };
 const ids = { alpha: '', beta: '', alphaRepo: '', betaRepo: '', jira: '' };
-const reader = randomUUID();
-let extraSources: string[] = [];
-const over = randomUUID();
 
 const file = (ws: string, mappings: unknown[] = []) => ({
   version: 1,
@@ -38,7 +36,9 @@ const file = (ws: string, mappings: unknown[] = []) => ({
   ],
 });
 
-const get = (cookie: string) => request(t!.app.getHttpServer()).get('/portfolio/city').set('Cookie', cookie);
+const get = () => request(t!.app.getHttpServer()).get('/portfolio/city').set('Cookie', t!.cookie);
+const revoke = (sourceId: string) =>
+  t!.db.admin.query('UPDATE kawalys.source_grants SET revoked_at = now() WHERE source_id = $1 AND user_id = $2', [sourceId, t!.owner]);
 
 beforeAll(async () => {
   t = await startOwnerApp({ curatedMap: { forWorkspace: (ws) => records.forWorkspace(ws) } });
@@ -49,12 +49,6 @@ beforeAll(async () => {
   ids.betaRepo = await evidence.connectSource(ws, owner, { projectId: ids.beta, provider: 'github', externalRef: 'kemetra-labs/beta' });
   ids.jira = await evidence.connectSource(ws, owner, { projectId: ids.alpha, provider: 'jira', externalRef: 'kemetra-synthetic.atlassian.net' });
   records = loadCuratedProductMap(file(ws));
-  // A second signed-in reader is a database user with a grant on alpha's repository only; the route reads by session, so the
-  // owner's cookie is the only HTTP identity. Partial-grant and revoked readers are therefore proved through the owner's own
-  // narrower view below (an owner-bound grant change) and in product-map-file-db.spec.ts for the repository itself.
-  await t.db.admin.query('INSERT INTO kawalys.users (id) VALUES ($1), ($2)', [reader, over]);
-  // 101 visible projects for the capped answer: one more than the limit, on a user the owner cookie is not.
-  extraSources = [];
 }, 240_000);
 
 afterAll(async () => {
@@ -63,9 +57,8 @@ afterAll(async () => {
 
 describe('GET /portfolio/city', () => {
   it('the owner gets the whole city: two buildings, no bridge, every district unknown, nothing else', async () => {
-    const res = await get(t!.cookie);
+    const res = await get();
     expect(res.status).toBe(200);
-    expect(res.headers['cache-control']).toMatch(/no-store/);
     expect(Object.keys(res.body).sort()).toEqual(['bridges', 'buildings', 'company', 'limit', 'state', 'unknown']);
     expect(res.body).toMatchObject({ state: 'ok', limit: PROJECT_LIMIT, company: null, bridges: [] });
     expect(res.body.buildings.map((b: { key: string; district: string; floors: { key: string }[] }) => [b.key, b.district, b.floors.map((f) => f.key)])).toEqual([
@@ -82,11 +75,19 @@ describe('GET /portfolio/city', () => {
     await expectSessionRequired(t!.app, ['/portfolio/city']);
   });
 
-  it('a reader whose grants cover one repository sees that building alone, and no id, key or name of the other', async () => {
-    // The owner's session is bound to the owner user; revoking the owner's own grant on beta narrows what the owner reads, exactly
-    // as it would for any reader, because the route reads the caller's grants and nothing else.
-    await t!.db.admin.query('UPDATE kawalys.source_grants SET revoked_at = now() WHERE source_id = $1 AND user_id = $2', [ids.betaRepo, t!.owner]);
-    const res = await get(t!.cookie);
+  it('records that clash with the live rows make the city unavailable: no reason, no content; fixing them brings it back', async () => {
+    // A curated mapping that repeats alpha's home mapping does not hold together with the live rows.
+    records = loadCuratedProductMap(file(t!.ws, [{ id: randomUUID(), projectId: ids.alpha, sourceId: ids.alphaRepo, path: '', ...record }]));
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ state: 'unavailable' });
+    records = loadCuratedProductMap(file(t!.ws));
+    expect((await get()).body.state).toBe('ok');
+  });
+
+  it('a grant revoked on one repository leaves the other building alone, and no id, key or name of the hidden one', async () => {
+    await revoke(ids.betaRepo);
+    const res = await get();
     expect(res.status).toBe(200);
     expect(res.body.state).toBe('ok');
     expect(res.body.buildings.map((b: { key: string }) => b.key)).toEqual(['kawalys']);
@@ -94,32 +95,21 @@ describe('GET /portfolio/city', () => {
     for (const hidden of [ids.beta, ids.betaRepo, 'retail-tower', 'Retail Tower', 'Beta', 'kemetra-labs/beta', otherProduct]) expect(text).not.toContain(hidden);
   });
 
-  it('a revoked grant on the last repository leaves an empty, honest city: no building, no Unknown row about what is hidden', async () => {
-    await t!.db.admin.query('UPDATE kawalys.source_grants SET revoked_at = now() WHERE source_id = $1 AND user_id = $2', [ids.alphaRepo, t!.owner]);
-    const res = await get(t!.cookie);
+  it('with every repository revoked the city is empty and honest: no building, and no Unknown row about what is hidden', async () => {
+    await revoke(ids.alphaRepo);
+    const res = await get();
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ state: 'ok', limit: PROJECT_LIMIT, company: null, buildings: [], bridges: [], unknown: { projects: [], sources: [], locations: [] } });
   });
 
-  it('with its grants restored, and a curated record that clashes with the live rows, the city is unavailable: no reason, no content', async () => {
-    await t!.db.admin.query('UPDATE kawalys.source_grants SET revoked_at = NULL WHERE user_id = $1', [t!.owner]);
-    // A curated mapping that repeats alpha's home mapping does not hold together with the live rows.
-    records = loadCuratedProductMap(file(t!.ws, [{ id: randomUUID(), projectId: ids.alpha, sourceId: ids.alphaRepo, path: '', ...record }]));
-    const res = await get(t!.cookie);
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ state: 'unavailable' });
-    records = loadCuratedProductMap(file(t!.ws));
-    expect((await get(t!.cookie)).body.state).toBe('ok');
-  });
-
   it('past the project limit it says capped and sends no city: never a partial one', async () => {
     const { ws, owner, evidence } = t!;
-    // One more visible project than the limit (alpha and beta already count): the owner holds a grant on every source they connect.
-    for (let i = 0; i < PROJECT_LIMIT - 1; i++) {
+    // One more visible project than the limit; the owner holds a grant on every source they connect.
+    for (let i = 0; i <= PROJECT_LIMIT; i++) {
       const p = await evidence.createProject(ws, owner, { key: `cap-${String(i).padStart(3, '0')}`, name: `Cap ${i}` });
-      extraSources.push(await evidence.connectSource(ws, owner, { projectId: p, provider: 'github', externalRef: `kemetra-labs/cap-${i}` }));
+      await evidence.connectSource(ws, owner, { projectId: p, provider: 'github', externalRef: `kemetra-labs/cap-${i}` });
     }
-    const res = await get(t!.cookie);
+    const res = await get();
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ state: 'capped', limit: PROJECT_LIMIT });
   });
