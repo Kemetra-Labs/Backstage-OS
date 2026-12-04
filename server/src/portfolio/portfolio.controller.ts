@@ -5,6 +5,7 @@ import { Controller, Get, Inject, NotFoundException, Param, Req, UseGuards } fro
 import { admitRead, EVIDENCE_READ_LIMITER, type EvidenceReadLimiter } from '../audit/evidence-read-limit';
 import { readLog } from '../audit/evidence-read-log';
 import { RequireCapability, WorkspaceGuard, type WorkspaceRequest } from '../auth/workspace.guard';
+import { cityRead, type CityRead } from './city-read';
 import { PortfolioRepository, PROJECT_LIMIT } from './portfolio.repository';
 
 export const PORTFOLIO_REPOSITORY = Symbol('KAWALYS_PORTFOLIO_REPOSITORY');
@@ -31,6 +32,18 @@ export class PortfolioController {
     const p = principalOf(req);
     const { projects, capped } = await this.repo.listPortfolio(p.workspaceId, p.userId);
     return { projects, limit: PROJECT_LIMIT, capped };
+  }
+
+  /**
+   * BACK-230 item 2a: the reader's Living City profile (buildings, bridges, Unknown), from the same scoped rows as the list. Declared
+   * before `:projectId` so `city` is never read as a project id. `capped` and `unavailable` are answers, never a partial city.
+   */
+  @Get('city')
+  @RequireCapability('evidence.read')
+  async city(@Req() req: WorkspaceRequest): Promise<CityRead> {
+    const p = principalOf(req);
+    const { view, capped } = await this.repo.identity(p.workspaceId, p.userId);
+    return cityRead(view, capped, PROJECT_LIMIT);
   }
 
   /** One visible project with the items of each source's latest read. */
