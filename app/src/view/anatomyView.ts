@@ -68,3 +68,11 @@ export function anatomyFacts(a: AnatomyView): readonly string[] {
   for (const x of a.bridges) facts.push(`bridge:${x.bridge.productIds[0]}|${x.bridge.productIds[1]}:${x.sourceIds.join(',')}`);
   return facts;
 }
+
+/**
+ * The floor a drawn band stands for. The Living City stacks floors from the ground up in the list's order (cityScene: floor k stands at
+ * BASE + k * FLOOR), so band 0 (the lowest) is the first floor of the list. Out of range is null: a band that names no floor selects nothing.
+ */
+export function floorIdForBand(floorIds: readonly string[], band: number): string | null {
+  return floorIds[band] ?? null;
+}

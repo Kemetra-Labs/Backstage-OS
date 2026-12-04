@@ -4,3 +4,15 @@
 .anatomy-back { margin-block-start: var(--sp-4, 16px); }
 
 .anatomy .city-section h3 { font-size: 17px; margin: 0; }
+
+/* The elevation beside the floor list: a band is a pointer target for its floor; the list stays the whole, keyboard-reachable answer. */
+.anatomy-elevation { display: grid; gap: var(--sp-2, 8px); justify-items: start; margin-block-end: var(--sp-3, 12px); }
+.anatomy-elevation .city-elev { direction: ltr; }
+.city-elev-band { cursor: pointer; }
+.city-elev-band:hover .city-elev-floor { stroke: var(--sem-v1-control-border); stroke-width: 1.5; }
+.city-elev .city-elev-band[data-selected="true"] .city-elev-floor { stroke: var(--sem-v1-selection); stroke-width: 3; }
+.anatomy .city-floor[data-selected="true"] {
+  background: color-mix(in srgb, var(--sem-v1-selection) 10%, transparent);
+  border-inline-start: 3px solid var(--sem-v1-selection);
+  padding-inline-start: var(--sp-2, 8px);
+}

@@ -1,7 +1,7 @@
 // Workspace Anatomy, first slice: the anatomy is a strict subset of the city, in the city's order, for this product alone.
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../fixture/world';
-import { anatomyFacts, anatomyFor } from './anatomyView';
+import { anatomyFacts, anatomyFor, floorIdForBand } from './anatomyView';
 import { cityFacts, cityViewFor, cityViewFromWorld, type CityView } from './cityView';
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -73,5 +73,19 @@ describe('anatomyFor', () => {
     expect(a.origin).toBe('demo');
     expect(a.bridges).toEqual([]);
     expect(anatomyFacts(a).every((f) => cityFacts(demo).includes(f))).toBe(true);
+  });
+});
+
+describe('floorIdForBand', () => {
+  it('stacks from the ground up in the list\'s order, as the city scene does: the lowest band is the first floor', () => {
+    const ids = ['f1', 'f2', 'f3'];
+    expect(floorIdForBand(ids, 0)).toBe('f1');
+    expect(floorIdForBand(ids, 1)).toBe('f2');
+    expect(floorIdForBand(ids, 2)).toBe('f3');
+  });
+  it('names no floor for a band that is not one, and none for an empty building', () => {
+    expect(floorIdForBand(['f1'], 1)).toBeNull();
+    expect(floorIdForBand(['f1'], -1)).toBeNull();
+    expect(floorIdForBand([], 0)).toBeNull();
   });
 });
