@@ -183,11 +183,24 @@ describe('V1 matrix, dark theme: state surfaces', () => {
     }
   });
 
-  it('rule 1: the status hue as a mark or border on those tints keeps 3:1', () => {
-    for (const [r, bg] of [['danger', TINTS.danger], ['verified', TINTS.verified], ['attention', TINTS.attention], ['selection', TINTS.selection], ['unknown', TINTS.danger]] as const) {
-      expect(ratio(dark.get(r)!, bg), r).toBeGreaterThanOrEqual(3);
+  // The matrix says the hue "carries the mark and the border (3:1 checked)". Measured here for every mark on every tint: a status
+  // colour keeps 3:1 on its own tint (and the selection and attention marks and the Unknown mark everywhere), but the danger and
+  // verified marks fall to 2.80 to 2.92 on the attention and selection tints. So a tinted badge carries its OWN status mark.
+  it('rule 1: a status mark or border keeps 3:1 on its own tint over steel, and the Unknown mark on every tint', () => {
+    for (const r of ['danger', 'verified', 'attention', 'selection']) expect(ratio(dark.get(r)!, TINTS[r as keyof typeof TINTS]), `${r} on its own tint`).toBeGreaterThanOrEqual(3);
+    for (const [tint, bg] of Object.entries(TINTS)) {
+      for (const r of ['attention', 'selection', 'unknown']) expect(ratio(dark.get(r)!, bg), `${r} on the ${tint} tint`).toBeGreaterThanOrEqual(3);
     }
   });
+
+  it.each([['danger', 'attention', 2.88], ['danger', 'selection', 2.8], ['verified', 'attention', 2.92], ['verified', 'selection', 2.84]] as const)(
+    'NEGATIVE: the %s mark on the %s tint over steel is under 3:1 (%s), so a badge never carries another status colour as its mark',
+    (mark, tint, measured) => {
+      const r = ratio(dark.get(mark)!, TINTS[tint]);
+      expect(r).toBe(measured);
+      expect(r).toBeLessThan(3);
+    },
+  );
 
   // The failing pairs, as negatives: status text on a tint over steel is under AA, so it is not used there.
   it.each([
