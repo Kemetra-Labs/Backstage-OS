@@ -6,7 +6,7 @@
 // `/api/governance` reads; everything else 404) so the GitHub read states are exact
 // (current, stale, unavailable, never read, nothing connected) and the file needs no database; the real-BFF suites in this folder
 // cover the real answers. The stubbed portfolio body has the shape of the committed fixture that server/test/portfolio pins.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openLive } from './helpers';
 
 type Row = { state: string; reason: string | null; lastReadAt: string | null };
@@ -258,5 +258,57 @@ for (const lang of ['en', 'ar'] as const) {
     await expect(table.locator('tr[data-source="KAW"] [data-dim="state"]')).toHaveText(lang === 'ar' ? 'لم يُقرأ بعد' : 'Not read yet');
     await expect(table.locator('tr[data-source="KAW"] [data-trust]')).toHaveCount(0);
     await expect(page.locator('main [data-health="healthy"]')).toHaveCount(0);
+  });
+}
+
+// ---- LI-A06 follow-up (BACK-132): the colour matches the word ---------------------------------------------------------------
+// Colour keys on the trust state the word shows, not on the old read state: Unknown is never the outage colour, Verified is plain
+// ink, stale and partial are amber, unavailable and read failed are coral. Compared with the tokens' computed values.
+
+const TRUST_TOKEN: Readonly<Record<string, string>> = { verified: '--ink', stale: '--amber', unknown: '--unk', unavailable: '--coral', failed: '--coral' };
+
+async function tokenColour(page: Page, token: string): Promise<string> {
+  return page.evaluate((t) => {
+    const probe = document.createElement('span');
+    probe.style.color = `var(${t})`;
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  }, token);
+}
+const colourOf = (l: Locator): Promise<string> => l.evaluate((e) => getComputedStyle(e).color);
+
+// A failure with a reason the app has no words for is read as unavailable but worded Unknown: the case the old colour got wrong.
+const ODD: Row = { state: 'error', reason: 'something_new', lastReadAt: null };
+const COLOUR_CASES = [...ONE_ROW_CASES.map((c) => ({ name: c.name, row: c.rows![0]!, state: c.state })), { name: 'a failure with an unrecognized reason', row: ODD, state: 'unknown' }];
+
+for (const lang of ['en', 'ar'] as const) {
+  for (const c of COLOUR_CASES) {
+    test(`LI-A06 colour matches the word on the Portfolio card and the room: ${c.name} (${lang})`, async ({ page }) => {
+      await stub(page, [c.row]);
+      await openLive(page, '/portfolio', { lang });
+      const card = page.getByTestId('portfolio-github').locator('.pf-gh-status');
+      await expect(card).toHaveAttribute('data-trust', c.state);
+      const want = await tokenColour(page, TRUST_TOKEN[c.state]!);
+      expect(await colourOf(card)).toBe(want);
+      if (c.state !== 'unavailable') expect(await colourOf(card)).not.toBe(await tokenColour(page, '--coral'));
+
+      await openLive(page, '/review', { project: PROJECT_ID, lang });
+      const room = page.getByTestId('review-source').locator('.pf-gh-status');
+      await expect(room).toHaveAttribute('data-trust', c.state);
+      expect(await colourOf(room)).toBe(await tokenColour(page, TRUST_TOKEN[c.state]!));
+    });
+  }
+
+  test(`LI-A06 colour matches the word on Access (${lang})`, async ({ page }) => {
+    await stubAccess(page);
+    await openLive(page, '/access', { persona: 'owner', lang });
+    const table = page.getByTestId('access-sources');
+    for (const c of ACCESS_CASES) {
+      const word = table.locator(`tr[data-source="${c.ref}"] [data-dim="state"]`);
+      await expect(word).toHaveAttribute('data-trust', c.trust);
+      expect(await colourOf(word), c.ref).toBe(await tokenColour(page, TRUST_TOKEN[c.trust]!));
+    }
   });
 }
