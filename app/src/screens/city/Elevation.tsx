@@ -5,8 +5,8 @@ interface Props {
   readonly floors: number;
   readonly label: string;
   /**
-   * Optional, for a page that lists the same floors (Workspace Anatomy): the floor ids in the list's order (top of the list = top
-   * band), the selected one, and a handler. A band is then a pointer target that selects its floor. The drawing stays role="img";
+   * Optional, for a page that lists the same floors (Workspace Anatomy): the floor ids in the list's order (the first floor is the lowest band,
+   * as in the city scene), the selected one, and a handler. A band is then a pointer target that selects its floor. The drawing stays role="img";
    * the list is the keyboard and assistive-technology way to every floor, so nothing is reachable only here.
    */
   readonly floorIds?: readonly string[];

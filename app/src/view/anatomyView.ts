@@ -70,9 +70,9 @@ export function anatomyFacts(a: AnatomyView): readonly string[] {
 }
 
 /**
- * The floor a drawn band stands for. The elevation draws its bands from the ground up and the list reads from the top, so band 0 (the
- * lowest) is the last floor of the list. Out of range is null: a band that names no floor selects nothing.
+ * The floor a drawn band stands for. The Living City stacks floors from the ground up in the list's order (cityScene: floor k stands at
+ * BASE + k * FLOOR), so band 0 (the lowest) is the first floor of the list. Out of range is null: a band that names no floor selects nothing.
  */
 export function floorIdForBand(floorIds: readonly string[], band: number): string | null {
-  return floorIds[floorIds.length - 1 - band] ?? null;
+  return floorIds[band] ?? null;
 }

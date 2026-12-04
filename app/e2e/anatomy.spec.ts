@@ -87,12 +87,17 @@ test('the elevation draws one band per floor, and picking a band marks its floor
     await expect(elev).toHaveAttribute('data-floors', String(product.floors.length));
     await expect(elev).toHaveAttribute('role', 'img');
     await expect(page.locator('[data-testid^="city-elev-band-"]')).toHaveCount(product.floors.length);
+    // Same building, same order as the city scene: floor k stands above floor k-1, so the first floor's band is the lowest on screen.
+    const ys = await Promise.all(product.floors.map(async (f) => Number(await page.getByTestId(`city-elev-band-${f.id}`).locator('rect').first().getAttribute('y'))));
+    expect(ys.length).toBeGreaterThan(1);
+    for (let k = 1; k < ys.length; k++) expect(ys[k]!).toBeLessThan(ys[k - 1]!);
     const before = await page.locator('[data-fact]').evaluateAll((els) => els.map((e) => e.getAttribute('data-fact')));
     expect(before).toEqual(facts);
     for (const f of product.floors) {
       await page.getByTestId(`city-elev-band-${f.id}`).click();
       await expect(page.locator('li.city-floor[data-selected="true"]')).toHaveCount(1);
       await expect(page.getByTestId(`city-floor-${f.id}`)).toHaveAttribute('data-selected', 'true');
+      await expect(page.getByTestId(`city-floor-${f.id}`)).toHaveAttribute('aria-current', 'true');
       await expect(page.getByTestId(`city-elev-band-${f.id}`)).toHaveAttribute('data-selected', 'true');
     }
     // A second pick of the selected band clears it; the facts the page tells never change.

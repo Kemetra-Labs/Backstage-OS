@@ -97,7 +97,7 @@ export function Anatomy({ productId }: { readonly productId: string }) {
                   {view.building.floors.map((f) => {
                     const href = !LIVE ? carry({ name: 'project', projectId: view.building.id, componentId: f.key }) : floorReview(f.id, carry);
                     return (
-                      <li key={f.id} className="city-floor" data-selected={picked === f.id ? 'true' : undefined} data-testid={`city-floor-${f.id}`} data-fact={`floor:${view.building.id}/${f.id}`}>
+                      <li key={f.id} className="city-floor" data-selected={picked === f.id ? 'true' : undefined} aria-current={picked === f.id ? 'true' : undefined} data-testid={`city-floor-${f.id}`} data-fact={`floor:${view.building.id}/${f.id}`}>
                         <span className="city-floor-name">{href ? <a href={href}><bdi dir="ltr">{f.name}</bdi></a> : <bdi dir="ltr">{f.name}</bdi>}</span>
                         <span className="note city-topology">{c.topology[f.topology]}</span>
                         {f.repositories.length > 0 && (

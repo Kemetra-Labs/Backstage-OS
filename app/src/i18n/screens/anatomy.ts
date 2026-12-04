@@ -24,7 +24,7 @@ const en: AnatomyCopy = {
   back: 'Back to the Living City',
   open: 'Open anatomy',
   counts: { label: 'In this building', floors: 'Floors', repositories: 'Repositories', linkedSources: 'Linked sources', bridges: 'Bridges' },
-  floors: { title: 'Floors: the known parts', elevationHint: 'One band per floor, in the list\'s order. Select a band to mark its floor in the list.' },
+  floors: { title: 'Floors: the known parts', elevationHint: 'One band per floor, the first in the list at the bottom, as in the city. Select a band to mark its floor in the list.' },
   bridges: { title: 'Bridges from this building', to: (name) => `To {${name}}`, none: 'No link from this building has evidence.' },
   notFound: {
     title: 'This building is not in your view',
@@ -39,7 +39,7 @@ const ar: AnatomyCopy = {
   back: 'العودة إلى المدينة الحية',
   open: 'فتح التشريح',
   counts: { label: 'في هذا المبنى', floors: 'الطوابق', repositories: 'المستودعات', linkedSources: 'مصادر مرتبطة', bridges: 'الجسور' },
-  floors: { title: 'الطوابق: الأجزاء المعروفة', elevationHint: 'شريط لكل طابق بترتيب القائمة. اختر شريطًا لتمييز طابقه في القائمة.' },
+  floors: { title: 'الطوابق: الأجزاء المعروفة', elevationHint: 'شريط لكل طابق، والأول في القائمة في الأسفل كما في المدينة. اختر شريطًا لتمييز طابقه في القائمة.' },
   bridges: { title: 'الجسور من هذا المبنى', to: (name) => `إلى {${name}}`, none: 'لا يوجد رابط من هذا المبنى له دليل.' },
   notFound: {
     title: 'هذا المبنى ليس ضمن نطاق رؤيتك',
