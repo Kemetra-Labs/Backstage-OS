@@ -1,6 +1,6 @@
 // BACK-51 P1: the live-mode switch and the two live reads. The fetcher is injected: nothing here touches the network.
 import { describe, expect, it, vi } from 'vitest';
-import { CITED_RESOLVE_MAX, citationsToResolve, investigationIdFrom, LIVE, liveMode, liveStateKind, projectIdFrom, readAccess, reviewSearchFor, readCognitionSearches, readInvestigation, readPortfolio, searchQueriesFrom } from './reads';
+import { CITED_RESOLVE_MAX, citationsToResolve, investigationIdFrom, LIVE, liveMode, liveStateKind, projectIdFrom, readAccess, reviewSearchFor, readCity, readCognitionSearches, readInvestigation, readPortfolio, searchQueriesFrom } from './reads';
 
 const ID = '00000000-0000-4000-8000-000000000004';
 
@@ -51,6 +51,18 @@ describe('readPortfolio', () => {
       throw new DOMException('aborted', 'AbortError');
     });
     expect(await readPortfolio(new AbortController().signal, f)).toBeNull();
+  });
+});
+
+describe('readCity', () => {
+  it('reads GET /api/portfolio/city, and only that path', async () => {
+    const f = routes({ '/api/portfolio/city': [200, '{"state":"unavailable"}'] });
+    expect(await readCity(undefined, f)).toEqual({ status: 'ok', body: { state: 'unavailable' } });
+  });
+
+  it('a failure keeps its kind, never an empty city', async () => {
+    expect(await readCity(undefined, routes({ '/api/portfolio/city': [404, ''] }))).toEqual({ status: 'failed', failure: 'not_found' });
+    expect(await readCity(undefined, routes({}))).toEqual({ status: 'failed', failure: 'unavailable' });
   });
 });
 

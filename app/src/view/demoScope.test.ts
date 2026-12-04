@@ -17,7 +17,7 @@ describe('demoScopeFor (BACK-49)', () => {
   });
 
   it('puts no demo marker on the screens that read the server or show a state in words', () => {
-    for (const h of ['#/access', '#/shadow', '#/review', '#/nope/nothing']) expect(scope(h), h).toBe('live');
+    for (const h of ['#/access', '#/shadow', '#/review', '#/city', '#/nope/nothing']) expect(scope(h), h).toBe('live');
   });
 
   it('banners a screen it has never heard of (deny by default)', () => {
