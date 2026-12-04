@@ -70,7 +70,7 @@ const en: CityCopy = {
   repository: { label: 'Repository', whole: 'Whole repository', path: 'Path' },
   linkedSources: 'Linked sources',
   noFloors: 'No floor is recorded for this building.',
-  noFloorsShort: 'No known part',
+  noFloorsShort: 'No known parts',
   bridges: {
     title: 'Bridges',
     between: (a, b) => `{${a}} and {${b}}`,
@@ -148,7 +148,7 @@ const ar: CityCopy = {
   repository: { label: 'المستودع', whole: 'المستودع كاملاً', path: 'المسار' },
   linkedSources: 'مصادر مرتبطة',
   noFloors: 'لا يوجد طابق مسجل لهذا المبنى.',
-  noFloorsShort: 'لا جزء معروف',
+  noFloorsShort: 'لا توجد أجزاء معروفة',
   bridges: {
     title: 'الجسور',
     between: (a, b) => `{${a}} و{${b}}`,
