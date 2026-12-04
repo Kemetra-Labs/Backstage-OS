@@ -69,7 +69,7 @@ test('the tab title names the building and follows the way back, and the heading
   await expect(page).toHaveTitle(`Kawalys · تشريح ${product.name}`);
   await page.getByTestId('anatomy-back').click();
   await expect(page.getByTestId('city-list')).toBeVisible();
-  expect(await page.title()).not.toContain(product.name);
+  await expect.poll(() => page.title()).not.toContain(product.name);
 });
 
 test('a floor on the anatomy page links to its component page', async ({ page }) => {
